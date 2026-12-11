@@ -38,6 +38,14 @@ with repeated events, read the first item.
   In every other state, also for the moment after an edit, after another
   file is opened or after the last CCF group is removed, the top bar says
   "updating" and the Node Details and the tree row show no bare number.
+  A confirmed answer from the server always wins over the page's own
+  reading of the tree.
+- "Export events CSV" on the Report tab has a new last column,
+  `calculatedProbabilityNote`. It marks the top event's calculated
+  probability as the tree-walk value whenever the top-event probability is
+  something else. The other columns and their order are unchanged.
+- The diagram's top box shows "n/a (incomplete)" instead of the tree walk
+  when the summary fails on a tree that may need cut sets.
 - The top event's row in the tree panel marks its value as the tree-walk
   value whenever the top-event probability is something else, with a tooltip
   that says where the top-event probability is shown.

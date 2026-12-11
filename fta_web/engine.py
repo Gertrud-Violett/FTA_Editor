@@ -1018,8 +1018,9 @@ def diagram_summary(tree: Any, analysis: Optional[Dict[str, Any]] = None,
                     mode: Any = "FTA") -> Optional[Dict[str, Any]]:
     """The :func:`summary` behind the diagram's labels (the headline and,
     with CCF groups, ``ccfGates``), or None where :func:`diagram_headline` is
-    None: ETA mode, a tree whose headline is the tree walk, a summary that
-    raised. Same cache, same rules."""
+    None: ETA mode, a tree whose headline is the tree walk. A summary that
+    raised on a tree that may need cut sets gives the incomplete record
+    (reason ``error``). Same cache, same rules."""
     if canonical_mode(mode) == "ETA" or not may_need_cut_sets(tree, analysis):
         return None
     with _headline_lock:
@@ -1028,7 +1029,9 @@ def diagram_summary(tree: Any, analysis: Optional[Dict[str, Any]] = None,
     try:
         result = summary_with_cut_sets(tree, analysis)[0]
     except Exception:  # noqa: BLE001 -- a label must never fail the diagram
-        return None
+        # The tree may need cut sets (checked above), so its tree walk is not known to be
+        # exact: the top box says "incomplete" instead of printing the bare tree walk.
+        return {"headlineMethod": "incomplete", "incompleteReason": "error", "treeWalk": None}
     if "time" not in (result.get("truncatedBy") or []):
         try:
             entry = [copy.deepcopy(tree), copy.deepcopy(analysis), result]

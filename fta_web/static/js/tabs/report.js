@@ -67,10 +67,24 @@ const CSV_COLUMNS = [
   'id', 'name', 'parentId', 'depth', 'nodeType', 'gateType', 'k', 'eventKind', 'model',
   'lambda', 'T', 'tau', 'mu', 'mttr', 'probability', 'calculatedProbability',
   'requirementId', 'testRef', 'owner', 'status', 'tags', 'fmeaId', 'rpn',
+  'calculatedProbabilityNote',
 ];
 
-/** The tree as CSV text (one row per node, pre-order). */
-export function eventsCsv(tree) {
+/**
+ * The note beside the ROOT's calculatedProbability, which is the tree-walk value:
+ * '' where it is the top-event probability (shell.rootHeadline() is null), otherwise
+ * the words that say it is not (English: the columns of this file are not localised).
+ */
+export function rootCalculatedNote(head) {
+  if (!head) return '';
+  const unknown = head.pending || head.unchecked || head.updating;
+  return unknown
+    ? 'tree-walk value, not confirmed as the top-event probability'
+    : 'tree-walk value, not the top-event probability';
+}
+
+/** The tree as CSV text (one row per node, pre-order); `rootNote` goes in the root's note column. */
+export function eventsCsv(tree, rootNote = '') {
   const lines = [CSV_COLUMNS.join(',')];
   const stack = tree ? [[tree, '', 0]] : [];
   while (stack.length) {
@@ -104,6 +118,7 @@ export function eventsCsv(tree) {
       tags: trace.tags,
       fmeaId: fmea.id,
       rpn: fmea.rpn,
+      calculatedProbabilityNote: depth === 0 ? rootNote : '',
     };
     lines.push(CSV_COLUMNS.map((c) => csvCell(row[c])).join(','));
     for (let i = children.length - 1; i >= 0; i -= 1) {
@@ -385,7 +400,8 @@ export function mount(panel, ctx) {
       return;
     }
     // BOM so Excel opens Japanese names as UTF-8.
-    const blob = new Blob(['﻿' + eventsCsv(tree)], { type: 'text/csv;charset=utf-8' });
+    const rootNote = rootCalculatedNote(window.ftaShell?.rootHeadline?.());
+    const blob = new Blob(['﻿' + eventsCsv(tree, rootNote)], { type: 'text/csv;charset=utf-8' });
     const name = safeStem(ctx.store?.metadata?.().title) + '_events.csv';
     offer(blob, name);
     ctx.toast(t('report.saved', { name }), 'ok');

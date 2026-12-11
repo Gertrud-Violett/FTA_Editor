@@ -1293,8 +1293,9 @@ function ccfInfoIsCurrent() {
  * positively known cases, no in every other:
  *   (0) an event tree: no cut sets exist, the tree walk is the value;
  *   (a) the tree on screen does not need cut sets (treeMayNeedCutSets): its tree
- *       walk is exact, whatever the headline on screen says or has said (except
- *       a current headline that says a CCF group applies: then no);
+ *       walk is exact, whatever an earlier headline said (except a current headline
+ *       that says a CCF group applies, or is the MCUB, incomplete, unchecked or of a
+ *       method added later: a fresh answer of the server beats the client's scan);
  *   (b) the headline is current (tree AND analysis) and says the tree walk is the
  *       headline, with no CCF flag and no applied group in the CCF status.
  * A pending, unchecked, incomplete, MCUB, CCF or unknown headline, a stale one or
@@ -1306,6 +1307,10 @@ function rootMayShowTreeWalk() {
   const current = headlineIsCurrent();
   // An answer for this very tree that says a CCF group applies beats what the client guessed.
   if (current && (Number(headline.ccfApplied) > 0 || headline.ccfIncomplete)) return false;
+  // A fresh answer of the server for this tree that is not the tree walk (MCUB, incomplete,
+  // unchecked, a method added later) beats the client's scan, which may disagree with the
+  // server on hand-edited input. Only the placeholder `pending` leaves the decision to the scan.
+  if (current && headline.method !== 'treeWalk' && headline.method !== 'pending') return false;
   if (!currentTreeMayNeedCutSets()) return true;
   if (!current || headline.eta || headline.method !== 'treeWalk') return false;
   return !(ccfInfoIsCurrent() && ccfInfo.applied.length > 0);
@@ -1327,6 +1332,9 @@ function treeMayNeedCutSets(tree, ccfMayApply) {
   const truthy = (v) => (Array.isArray(v) ? v.length > 0
     : v && typeof v === 'object' ? Object.keys(v).length > 0 : Boolean(v));
   const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  // What Python's str.strip() removes (str.isspace): JS trim() differs (it keeps \x1c-\x1f and
+  // \x85, and removes the BOM, U+FEFF).
+  const PY_STRIP = /^[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
   const seen = new Set();
   const stack = isObject(tree) && Object.keys(tree).length > 0 ? [tree] : [];
   while (stack.length) {
@@ -1336,7 +1344,7 @@ function treeMayNeedCutSets(tree, ccfMayApply) {
     if (seen.has(nodeId) || truthy(node.links)) return true;
     seen.add(nodeId);
     for (const key of ['gateType', 'logicGate']) {
-      const gate = String(truthy(node[key]) ? node[key] : '').trim().toUpperCase();
+      const gate = String(truthy(node[key]) ? node[key] : '').replace(PY_STRIP, '').toUpperCase();
       if (gate === 'XOR' || gate === 'TRANSFER') return true;
     }
     if (node.transferTo !== undefined && node.transferTo !== null && node.transferTo !== '') return true;

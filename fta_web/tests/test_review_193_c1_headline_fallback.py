@@ -363,6 +363,37 @@ class TestADeepTreeNeverFailsTheDiagramLabel:
         assert summary is not None and summary["headlineMethod"] == "incomplete"
         assert head["method"] == "incomplete" and head["reason"] == "error"
 
+    def test_a_summary_that_raises_on_a_tree_that_may_need_cut_sets_is_incomplete_not_the_tree_walk(
+            self, monkeypatch):
+        """Was: None, so the top box printed the bare (possibly wrong) tree walk."""
+        def boom(*args, **kwargs):
+            raise RuntimeError("the summary failed")
+        monkeypatch.setattr(engine, "summary_with_cut_sets", boom)
+        tree = node("root", type="Root", logicGate="OR", probability=1.0,
+                    children=[repeated_branch(), node("raise-z", probability=0.2)])
+        assert engine.may_need_cut_sets(tree) is True
+
+        summary = engine.diagram_summary(tree, None, "FTA")
+        head = engine.diagram_headline(tree, None, "FTA")
+
+        assert summary["headlineMethod"] == "incomplete" and summary["incompleteReason"] == "error"
+        assert head["method"] == "incomplete" and head["reason"] == "error" and "value" not in head
+        core = simple_core(tree)
+        dot, _ids, root_head = diagram_dot.document_dot(core, style="compact", sig_figs=3)
+        assert root_head == head
+        assert diagram_dot.INCOMPLETE_NA in root_block(dot, "root")
+
+    def test_a_summary_that_raises_on_an_exact_tree_keeps_the_tree_walk(self, monkeypatch):
+        def boom(*args, **kwargs):
+            raise RuntimeError("the summary failed")
+        monkeypatch.setattr(engine, "summary_with_cut_sets", boom)
+        tree = node("raise-exact", type="Root", logicGate="OR", probability=1.0,
+                    children=[node("raise-a", probability=0.01), node("raise-b", probability=0.02)])
+        assert engine.may_need_cut_sets(tree) is False
+
+        assert engine.diagram_summary(tree, None, "FTA") is None
+        assert engine.diagram_headline(tree, None, "FTA") is None
+
     def test_a_deep_chain_of_a_few_hundred_levels(self):
         head = engine.diagram_headline(deep_chain(300), None, "FTA")
 
@@ -455,6 +486,7 @@ class TestTheTextsFitBothCases:
 # The browser's rules, run in node
 # ---------------------------------------------------------------------------------------
 
+import csv  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
@@ -646,6 +678,14 @@ MAY_NEED_TREES = [
     _plain("r", [_plain("a"), _plain("b")], gateType=None, logicGate=None),
     _plain("r", [_plain("a"), _plain("b")], gateType=0, logicGate=[]),
     _plain("r", [_plain("a"), _plain("b")], gateType="XORX"),
+    # characters Python's str.strip() removes and JS trim() does not (the server says XOR), and the
+    # one JS trim() removes and Python does not (the server says no XOR)
+    _plain("r", [_plain("a"), _plain("b")], gateType="XOR\u001f"),
+    _plain("r", [_plain("a"), _plain("b")], gateType="\u0085XOR"),
+    _plain("r", [_plain("a"), _plain("b")], logicGate="\u001c\u001dtransfer\u001e"),
+    _plain("r", [_plain("a"), _plain("b")], gateType=chr(0x3000) + "XOR" + chr(0x2003) + chr(0xA0)),
+    _plain("r", [_plain("a"), _plain("b")], gateType=chr(0xFEFF) + "XOR"),
+    _plain("r", [_plain("a"), _plain("b")], gateType=chr(0x180E) + "XOR"),
     # transferTo: set, empty, null, 0
     _plain("r", [_plain("a", transferTo="other"), _plain("b")]),
     _plain("r", [_plain("a", transferTo=""), _plain("b")]),
@@ -990,7 +1030,10 @@ function state() {
 }
 
 for (const prevName of Object.keys(PREVIOUS)) {
-  for (const fresh of (PREVIOUS[prevName] ? [false, true] : [false])) {
+  // false: computed for an earlier tree and analysis; true: for the tree and analysis on screen;
+  // 'otherAnalysis': for the SAME tree object but another analysis (a CCF edit): stale as well.
+  for (const variant of (PREVIOUS[prevName] ? [false, true, 'otherAnalysis'] : [false])) {
+    const fresh = variant === true;
     for (const treeName of %s) {
       for (const infoName of %s) {
         const analysis = {id: 'now'}; const oldAnalysis = {id: 'before'};
@@ -1005,7 +1048,8 @@ for (const prevName of Object.keys(PREVIOUS)) {
           : infoName === 'oldApplied' ? {tree: oldTree, analysis: oldAnalysis, applied: [{id: 'g1'}], notApplied: []}
           : current;
         headline = PREVIOUS[prevName]
-          ? {...PREVIOUS[prevName], tree: fresh ? tree : oldTree, analysis: fresh ? analysis : oldAnalysis} : null;
+          ? {...PREVIOUS[prevName], tree: fresh || variant === 'otherAnalysis' ? tree : oldTree,
+             analysis: fresh ? analysis : oldAnalysis} : null;
         dom = {};
         renderHeadline();
         const barBefore = bar();
@@ -1013,7 +1057,7 @@ for (const prevName of Object.keys(PREVIOUS)) {
         headlineTimer = null;
         scheduleHeadline();   // what the page does when the document changes (a no-op for a current headline)
         dom = {}; renderHeadline();
-        out.push({prev: prevName, fresh, tree: treeName, info: infoName, barBefore, before,
+        out.push({prev: prevName, fresh, variant, tree: treeName, info: infoName, barBefore, before,
           after: state(), bar: bar(), method: headline.method, afterFresh: headlineIsCurrent(),
           needsCuts: currentTreeMayNeedCutSets()});
       }
@@ -1042,6 +1086,10 @@ def _grid_plain_allowed(prev, fresh, tree, info):
     flags = prev in ("treeWalkCcf", "mcubCcf", "incompleteCcf")
     if fresh and flags:
         return False
+    if fresh and prev not in ("pending", "treeWalk"):
+        # A fresh answer of the server that is not the tree walk (MCUB, incomplete, unchecked, a
+        # method added later) wins over the client's scan, even where the scan says "exact".
+        return False
     if not _grid_needs_cuts(tree, info):
         return True  # (a) the tree walk is exact
     applied_known = info == "current" and tree == "applied"
@@ -1060,8 +1108,9 @@ class TestTheWholeGridOfStatesNeverShowsABareNumber:
     is fresh and says the tree walk'."""
 
     def test_the_grid_has_every_cell(self, cells):
-        expected = (len(GRID_PREVIOUS) - 1) * 2 + 1
-        assert len(cells) == expected * len(GRID_TREES) * len(GRID_INFO) == 336
+        expected = (len(GRID_PREVIOUS) - 1) * 3 + 1  # stale, fresh, same tree with another analysis
+        assert len(cells) == expected * len(GRID_TREES) * len(GRID_INFO) == 496
+        assert {c["variant"] for c in cells} == {False, True, "otherAnalysis"}
         assert {c["info"] for c in cells} == set(GRID_INFO) and {c["tree"] for c in cells} == set(GRID_TREES)
         assert any(_grid_plain_allowed(c["prev"], c["fresh"], c["tree"], c["info"]) for c in cells)
         assert not all(_grid_plain_allowed(c["prev"], c["fresh"], c["tree"], c["info"]) for c in cells)
@@ -1099,6 +1148,32 @@ class TestTheWholeGridOfStatesNeverShowsABareNumber:
                 cell = next(c for c in cells if (c["prev"], c["fresh"], c["tree"], c["info"]) == (prev, False, "links", info))
                 assert cell["before"]["plain"] is False, cell
                 assert cell["before"]["details"]["text"] == "—" and cell["before"]["row"]["marked"] is True, cell
+
+    @pytest.mark.parametrize("prev", ["mcub", "mcubCapped", "incomplete", "unchecked", "unknown"])
+    def test_a_fresh_answer_that_is_not_the_tree_walk_beats_a_client_scan_that_says_exact(self, cells, prev):
+        """The scan may disagree with the server on hand-edited input (a gate type the server
+        strips and the browser does not): the root then showed the bare tree walk for good."""
+        found = [c for c in cells if c["prev"] == prev and c["fresh"] and c["tree"] == "exact"]
+
+        assert len(found) == len(GRID_INFO)
+        for c in found:
+            assert c["needsCuts"] is False, c  # the client scan says "exact" ...
+            assert c["before"]["plain"] is False and c["after"]["plain"] is False, c  # ... the answer wins
+            assert c["before"]["details"]["text"] != "WALK" and c["before"]["row"]["marked"] is True, c
+
+    def test_a_headline_for_the_same_tree_but_another_analysis_is_stale(self, cells):
+        """Removing the analysis comparison from headlineIsCurrent() must fail a test: an exact
+        tree walk of the same tree object under another analysis is not current."""
+        found = [c for c in cells if c["variant"] == "otherAnalysis"]
+
+        assert found and all(c["fresh"] is False for c in found)
+        for c in found:
+            if c["tree"] == "links" and c["prev"] in ("treeWalk", "mcub", "incomplete"):
+                assert c["before"]["plain"] is False, c
+                assert c["before"]["details"]["text"] != "WALK", c
+            if c["tree"] == "exact" and c["prev"] in ("mcub", "incomplete", "unchecked"):
+                # stale: the exact tree on screen shows its tree walk at once (not the old answer)
+                assert c["before"]["plain"] is True, c
 
     def test_the_top_bar_has_no_number_and_none_of_the_old_document_while_it_waits(self, cells):
         for c in cells:
@@ -1211,3 +1286,74 @@ class TestACcfTreeThatCannotBeCompiled:
         assert out["ccfGates"] == {"root": {"method": "na"}}
         # the diagram's top box is covered by the same gate value: no tree walk there either
         assert engine.root_headline(out) is None
+
+
+# ---------------------------------------------------------------------------------------
+# The Report tab's "Export events CSV": the root's calculatedProbability is the tree-walk value
+# ---------------------------------------------------------------------------------------
+
+REPORT_JS = STATIC / "tabs" / "report.js"
+
+
+def _csv_run(head_json, tree):
+    """The REAL csvCell, CSV_COLUMNS, rootCalculatedNote and eventsCsv of report.js, fed the
+    answer of shell.rootHeadline() the way the button's click handler does; the rows by header."""
+    report = REPORT_JS.read_text(encoding="utf-8")
+    common = (STATIC / "tabs" / "analysis_common.js").read_text(encoding="utf-8")
+
+    def function(src, name):
+        found = re.search(r"^(?:export )?function %s\(.*?\n\}" % name, src, re.S | re.M)
+        return found.group(0).replace("export ", "", 1)
+
+    script = (
+        function(common, "csvCell") + "\n"
+        + re.search(r"const CSV_COLUMNS = \[.*?\];", report, re.S).group(0) + "\n"
+        + function(report, "rootCalculatedNote") + "\n" + function(report, "eventsCsv") + "\n"
+        + "const head = %s;\n" % head_json + "const tree = %s;\n" % json.dumps(tree)
+        + "console.log(JSON.stringify(eventsCsv(tree, rootCalculatedNote(head))));\n"
+    )
+    text = _run(script)
+    header, *rows = list(csv.reader(io.StringIO(text)))
+    return header, [dict(zip(header, row)) for row in rows]
+
+
+@needs_node
+class TestTheEventsCsvMarksTheRootsTreeWalk:
+    TREE = {"id": "root", "name": "Top", "logicGate": "OR", "probability": 1, "calculatedProbability": 0.25,
+            "children": [{"id": "root_0", "name": "A", "probability": 0.1, "calculatedProbability": 0.1,
+                          "children": []}]}
+
+    def test_the_note_is_a_new_last_column_and_the_other_columns_keep_their_order(self):
+        header, _rows = _csv_run("null", self.TREE)
+
+        assert header[-1] == "calculatedProbabilityNote"
+        assert header[:23] == ["id", "name", "parentId", "depth", "nodeType", "gateType", "k", "eventKind",
+                               "model", "lambda", "T", "tau", "mu", "mttr", "probability",
+                               "calculatedProbability", "requirementId", "testRef", "owner", "status",
+                               "tags", "fmeaId", "rpn"]
+
+    def test_where_the_tree_walk_is_the_top_event_probability_there_is_no_note(self):
+        _header, rows = _csv_run("null", self.TREE)
+
+        assert [r["calculatedProbabilityNote"] for r in rows] == ["", ""]
+        assert rows[0]["calculatedProbability"] == "0.25"
+
+    @pytest.mark.parametrize("head,word", [
+        ('{"value": 0.07, "capped": false}', "not the top-event probability"),
+        ('{"value": null, "incomplete": true, "updating": false}', "not the top-event probability"),
+        ('{"value": null, "pending": true, "unchecked": false}', "not confirmed"),
+        ('{"value": null, "pending": false, "unchecked": true}', "not confirmed"),
+        ('{"value": null, "incomplete": true, "updating": true}', "not confirmed"),
+    ])
+    def test_the_root_row_says_the_value_is_not_the_top_event_probability(self, head, word):
+        _header, rows = _csv_run(head, self.TREE)
+
+        assert word in rows[0]["calculatedProbabilityNote"]
+        assert rows[0]["calculatedProbability"] == "0.25"  # the number itself is unchanged
+        assert rows[1]["calculatedProbabilityNote"] == "" and rows[1]["calculatedProbability"] == "0.1"
+
+    def test_the_click_handler_asks_the_shell_for_the_root_headline(self):
+        report = REPORT_JS.read_text(encoding="utf-8")
+
+        assert "rootCalculatedNote(window.ftaShell?.rootHeadline?.())" in report
+        assert "eventsCsv(tree, rootNote)" in report
