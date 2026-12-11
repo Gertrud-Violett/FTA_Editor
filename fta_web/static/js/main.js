@@ -423,6 +423,10 @@ const STRINGS = {
     'ai.model.loading': 'Loading the model list...',
     'ai.model.fallback': 'Built-in defaults, not the live list: {warning}',
     'ai.model.fallbackPlain': 'Built-in defaults, not the live list.',
+    'ai.model.endpointDiffers':
+      'This endpoint is not the saved one, so the saved key was not sent to it. '
+      + 'These are the built-in defaults. Enter the key and press Test & Save to '
+      + 'store the endpoint and key together; then the live list can be loaded.',
     'ai.model.failed': 'The model list could not be loaded: {error}',
     'ai.model.refresh': 'Reload',
     'ai.model.refreshTitle': 'Ask the provider which models the key can use',
@@ -860,6 +864,10 @@ const STRINGS = {
     'ai.model.loading': 'モデル一覧を読み込んでいます...',
     'ai.model.fallback': '最新の一覧ではなく組み込みの既定値です: {warning}',
     'ai.model.fallbackPlain': '最新の一覧ではなく組み込みの既定値です。',
+    'ai.model.endpointDiffers':
+      'このエンドポイントは保存済みのものと異なるため、保存済みのキーは送信していません。'
+      + '表示は組み込みの既定値です。キーを入力して「接続テストして保存」を押すと、'
+      + 'エンドポイントとキーを一緒に保存でき、その後に最新の一覧を取得できます。',
     'ai.model.failed': 'モデル一覧を読み込めませんでした: {error}',
     'ai.model.refresh': '再読込',
     'ai.model.refreshTitle': 'このキーで使えるモデルをプロバイダーに問い合わせます',
