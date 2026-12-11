@@ -20,7 +20,7 @@ function leaf(id, name, probability, extra) {
   return Object.assign({ id, name, type: 'Event', probability, logicGate: 'OR', notes: '', links: [], children: [] }, extra || {});
 }
 
-function documentText(title) {
+function documentText(title, linked) {
   const voters = [];
   for (let i = 0; i < 25; i += 1) voters.push(leaf('v' + i, 'Voter ' + i, 1e-4));
   const tree = leaf('root', 'Top', 1.0, {
@@ -30,7 +30,7 @@ function documentText(title) {
         type: 'Gate', logicGate: 'AND',
         children: [
           leaf('g2', 'Either of A, B', 1.0, { type: 'Gate', logicGate: 'OR', children: [leaf('A', 'Event A', 0.01), leaf('B', 'Event B', 0.001)] }),
-          leaf('g3', 'C or A', 1.0, { type: 'Gate', logicGate: 'OR', links: [{ target_id: 'A', relation: 'OR' }], children: [leaf('C', 'Event C', 0.001)] }),
+          leaf('g3', 'C or A', 1.0, { type: 'Gate', logicGate: 'OR', links: linked === false ? [] : [{ target_id: 'A', relation: 'OR' }], children: [leaf('C', 'Event C', 0.001)] }),
         ],
       }),
       leaf('V', 'Voting gate', 1.0, { type: 'Gate', gateType: 'KOFN', k: 5, logicGate: 'OR', children: voters }),
@@ -164,6 +164,74 @@ async function run(url, label, root) {
   L.check('failed request: the top bar says it could not be checked, with no number and a labelled tree walk',
     noNumber(bar.value) && /could not be checked/.test(bar.ccf || '') && bar.walkHidden === false && /not confirmed/.test(bar.walkLabel || ''), bar);
   L.check('failed request: the root shows a dash and says it could not be checked', noNumber(det.value) && /could not be checked/.test(det.note), det);
+
+  // ---- 6. an exact tree becomes the example tree, the new answer is held back ---------------------------
+  // The review's last gap: the answer on screen is an exact tree walk (no link yet). A link to A is
+  // added; the tree walk of the tree now on screen is wrong (1.2e-4 against 1.0e-2), and nothing may
+  // show it as the top event while the new answer is on its way: not the top bar, not Node Details
+  // of the root, and the root's row in the tree panel is marked as the tree-walk value.
+  const exactFile = 'incomplete_exact_' + label + '.json';
+  fs.writeFileSync(path.join(root, exactFile), documentText('Exact first', false));
+  await page.unroute(/\/api\/analysis\/summary/);
+  await page.route(/\/api\/analysis\/summary/, async (route) => { await route.continue().catch(() => {}); });
+  const openedExact = await app.api('post', '/file/open', { path: path.join(root, exactFile), force: true });
+  L.check('exact first: the document opened', !openedExact.__error, openedExact);
+  await page.reload();
+  await L.waitBoot(page);
+  await app.waitDiagram(60000);
+  await app.settle(1500);
+  await showRoot();
+  bar = await topBar();
+  det = await rootDetails();
+  const rowOf = () => page.evaluate(() => {
+    const e = document.querySelector('#tree-root li.fta-tree-item[data-id="root"] > .fta-tree-row .fta-tree-prob');
+    return e ? { text: e.textContent.trim(), walk: e.dataset.walk || null, title: e.title || '' } : null;
+  });
+  let row = await rowOf();
+  L.check('exact first: the top bar shows the exact number, with no "no number" label',
+    !noNumber(bar.value) && hasDigitsOfAProbability(bar.value) && !/no number|updating/.test(bar.ccf || ''), bar);
+  L.check('exact first: the root of Node Details shows a number and no pending note',
+    !noNumber(det.value) && hasDigitsOfAProbability(det.value) && !/updating|no number/.test(det.note), det);
+  L.check('exact first: the root row of the tree panel is not marked', row && !row.walk, row);
+
+  let release3 = () => {};
+  const held3 = new Promise((resolve) => { release3 = resolve; });
+  let hold3 = true;
+  await page.unroute(/\/api\/analysis\/summary/);
+  await page.route(/\/api\/analysis\/summary/, async (route) => {
+    if (hold3) await Promise.race([held3, new Promise((r) => setTimeout(r, 8000))]);
+    await route.continue().catch(() => {});
+  });
+  const linkedNow = await app.api('patch', '/nodes/g3', { links: [{ target_id: 'A', relation: 'OR' }] });
+  L.check('exact first: the link to A was added through the API', !linkedNow.__error, linkedNow);
+  await page.evaluate(() => window.ftaShell.refresh()); // the page takes the new tree; its answer is held back
+  await page.waitForTimeout(300);
+  await showRoot();
+  bar = await topBar();
+  det = await rootDetails();
+  row = await rowOf();
+  await app.shot('incomplete_exact_to_linked_waiting_' + label);
+  L.check('link added, answer held back: the top bar has no number and says updating',
+    noNumber(bar.value) && /updating/.test(bar.ccf || ''), bar);
+  L.check('link added, answer held back: the root of Node Details shows a dash with the pending note',
+    noNumber(det.value) && /updating/.test(det.note), det);
+  L.check('link added, answer held back: the root row is marked as a tree-walk value, with the words in its tooltip',
+    row && !!row.walk && /not the top-event probability/.test(row.title) && /bar at the top/.test(row.title), row);
+  // no place shows the old exact number, or the wrong tree walk, as the top event
+  L.check('link added, answer held back: neither the bar nor Details shows a digit as the top-event value',
+    !hasDigitsOfAProbability(bar.value) && !hasDigitsOfAProbability(det.value), { bar, det });
+
+  hold3 = false;
+  release3();
+  await app.settle(1500);
+  await showRoot();
+  bar = await topBar();
+  det = await rootDetails();
+  row = await rowOf();
+  L.check('link added, answer arrived: no number in the bar and a dash on the root, no longer updating',
+    noNumber(bar.value) && !/updating/.test(bar.ccf || '') && noNumber(det.value) && !/updating/.test(det.note), { bar, det });
+  L.check('link added, answer arrived: the root row is still marked, since there is no top-event probability',
+    row && !!row.walk, row);
 
   await app.context.close();
 }

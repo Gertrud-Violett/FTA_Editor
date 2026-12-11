@@ -472,18 +472,43 @@ def _fn_source(name, is_async=False):
 
 
 def _run(script):
-    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True,
+    # The script goes in on stdin: a long one (a deep tree) would not fit a Windows command line.
+    out = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True,
                          text=True, encoding="utf-8", check=True, timeout=60).stdout
     return json.loads(out)
 
 
-def _root_headline(headline, same_tree=True):
+#: The tree on screen after an edit that added an OR-link to A (the review's example, in short):
+#: a tree that may need cut sets.
+LINKED_TREE = {"id": "r", "children": [
+    {"id": "g1", "children": [{"id": "A"}, {"id": "B"}]},
+    {"id": "g2", "children": [{"id": "C"}], "links": [{"target_id": "A", "relation": "OR"}]}]}
+#: ... and a tree whose tree walk is exact.
+EXACT_TREE = {"id": "r", "children": [{"id": "A"}, {"id": "B"}]}
+
+
+def _shell_stubs(ccf_groups=0, ccf_info=None, eta=False):
+    """What main.js's rootHeadline() and currentTreeMayNeedCutSets() read: the real copy of
+    the server's rule, with stand-ins for the CCF state."""
+    return (
+        "const ccfGroupsStored = () => new Array(%d).fill({});\n" % ccf_groups
+        # (an answer of GET /api/ccf/groups for the very tree and analysis on screen, or none)
+        + "const info = %s;\n" % json.dumps(ccf_info)
+        + "let ccfInfo = info ? Object.assign({}, info, {tree: store.state.tree, analysis: store.state.analysis}) : null;\n"
+        + "const isEtaMode = () => %s;\n" % ("true" if eta else "false")
+        + _fn_source("treeMayNeedCutSets") + "\n" + _fn_source("currentTreeMayNeedCutSets") + "\n"
+    )
+
+
+def _root_headline(headline, same_tree=True, current=LINKED_TREE, ccf_groups=0, ccf_info=None):
+    """rootHeadline() for a headline computed for tree A while the tree on screen is A
+    (``same_tree``) or the tree ``current`` (an edit or another file was opened)."""
     script = (
-        "const treeA = {id: 'r'}; const treeB = {id: 'r'};\n"
-        "const store = {state: {tree: %s}};\n"
-        "const headline = %s ? Object.assign({}, %s, {tree: treeA}) : null;\n"
-        % ("treeA" if same_tree else "treeB", "true" if headline is not None else "false",
-           json.dumps(headline))
+        "const treeA = {id: 'r'}; const treeB = %s;\n" % json.dumps(current)
+        + "const store = {state: {tree: %s}};\n" % ("treeA" if same_tree else "treeB")
+        + "const headline = %s ? Object.assign({}, %s, {tree: treeA}) : null;\n"
+        % ("true" if headline is not None else "false", json.dumps(headline))
+        + _shell_stubs(ccf_groups, ccf_info)
         + _fn_source("rootHeadline")
         + "\nconsole.log(JSON.stringify(rootHeadline()));\n"
     )
@@ -516,14 +541,161 @@ class TestTheRootNeverShowsABareNumberWhileTheAnswerIsMissing:
         assert _root_headline(dict(head, capped=True), same_tree=False) == {
             "value": None, "capped": True, "updating": True}
 
-    def test_an_exact_tree_walk_keeps_showing_the_number(self):
-        assert _root_headline({"method": "treeWalk", "value": 0.28}, same_tree=False) is None
+    def test_an_exact_tree_walk_of_this_tree_keeps_showing_the_number(self):
         assert _root_headline({"method": "treeWalk", "value": 0.28}, same_tree=True) is None
+        assert _root_headline({"method": "treeWalk", "value": 0.28}, same_tree=True, current=LINKED_TREE) is None
+
+    def test_an_exact_tree_walk_of_an_earlier_tree_is_judged_by_the_tree_on_screen(self):
+        """The review's last gap: the answer on screen was an exact tree walk, then an edit
+        added a link (or another file was opened). The tree walk of the tree now on screen is
+        wrong, so the root must not print it: no number, marked as pending. If the tree on
+        screen is still exact, its tree walk shows at once."""
+        head = {"method": "treeWalk", "value": 0.28}
+
+        assert _root_headline(head, same_tree=False, current=LINKED_TREE) == {
+            "value": None, "pending": True, "unchecked": False}
+        assert _root_headline(head, same_tree=False, current=EXACT_TREE) is None
+
+    @pytest.mark.parametrize("head", [
+        {"method": "mcub", "value": 0.0684}, {"method": "mcub", "value": 0.0684, "capped": True},
+        {"method": "incomplete", "value": None, "incompleteReason": "error"}])
+    def test_an_earlier_answer_of_any_kind_gives_way_to_a_tree_that_is_exact_now(self, head):
+        assert _root_headline(head, same_tree=False, current=EXACT_TREE) is None
+
+    def test_an_event_tree_headline_is_never_pending(self):
+        head = {"method": "treeWalk", "value": 0.28, "eta": True}
+
+        assert _root_headline(head, same_tree=False, current=LINKED_TREE) is None
+
+    def test_a_ccf_group_that_may_be_applied_counts_as_needing_cut_sets(self):
+        head = {"method": "treeWalk", "value": 0.28}
+        pending = {"value": None, "pending": True, "unchecked": False}
+
+        # one group stored, the server has not said yet whether it applies: wait
+        assert _root_headline(head, same_tree=False, current=EXACT_TREE, ccf_groups=1) == pending
+        # the server said, for this very tree: nothing is applied -> exact
+        none_applied = {"applied": [], "notApplied": [{"id": "g1"}]}
+        assert _root_headline(head, same_tree=False, current=EXACT_TREE, ccf_groups=1,
+                              ccf_info=none_applied) is None
+        applied = {"applied": [{"id": "g1"}], "notApplied": []}
+        assert _root_headline(head, same_tree=False, current=EXACT_TREE, ccf_groups=1,
+                              ccf_info=applied) == pending
 
     def test_nothing_without_a_headline_and_with_a_ccf_gate(self):
         assert _root_headline(None) is None
         assert _root_headline({"method": "mcub", "value": 0.1, "ccfApplied": 1}, same_tree=False) is None
         assert _root_headline({"method": "incomplete", "ccfIncomplete": True, "value": None}) is None
+
+
+def _plain(node_id, children=None, **extra):
+    out = {"id": node_id, "children": children or []}
+    out.update(extra)
+    return out
+
+
+def _chain(depth, link=False):
+    top = _plain("e0", links=[{"target_id": "x"}] if link else [])
+    for i in range(1, depth):
+        top = _plain("e%d" % i, [top])
+    return top
+
+
+#: Trees fed to engine.may_need_cut_sets and to its copy in main.js; the answers must agree.
+MAY_NEED_TREES = [
+    None, {}, [], "x", 5, _plain("r"),
+    _plain("r", [_plain("a"), _plain("b", [_plain("c")])]),
+    # an id used twice: beside each other, deep, as a number and as a string
+    _plain("r", [_plain("a"), _plain("a")]),
+    _plain("r", [_plain("g", [_plain("a")]), _plain("h", [_plain("i", [_plain("a")])])]),
+    _plain("r", [_plain("r")]),
+    _plain("r", [_plain(1), _plain("1")]),
+    _plain("r", [{"children": []}, {"children": []}]),  # no id at all, twice
+    # links: a list, an empty list, an empty/non-empty object, a string, 0
+    _plain("r", [_plain("a", links=[{"target_id": "b", "relation": "OR"}]), _plain("b")]),
+    _plain("r", [_plain("a", links=[]), _plain("b")]),
+    _plain("r", [_plain("a", links={}), _plain("b")]),
+    _plain("r", [_plain("a", links={"x": 1}), _plain("b")]),
+    _plain("r", [_plain("a", links="x"), _plain("b")]),
+    _plain("r", [_plain("a", links=0), _plain("b")]),
+    _plain("r", [_plain("a", links=None), _plain("b")]),
+    # XOR and TRANSFER in either gate field, with case and blanks
+    _plain("r", [_plain("a"), _plain("b")], gateType="XOR"),
+    _plain("r", [_plain("a"), _plain("b")], logicGate="XOR"),
+    _plain("r", [_plain("a"), _plain("b")], logicGate=" xor "),
+    _plain("r", [_plain("g", [_plain("a")], gateType="Transfer"), _plain("b")]),
+    _plain("r", [_plain("a"), _plain("b")], gateType="TRANSFER", logicGate="OR"),
+    _plain("r", [_plain("a"), _plain("b")], gateType="KOFN", logicGate="OR", k=1),
+    _plain("r", [_plain("a"), _plain("b")], gateType="", logicGate="AND"),
+    _plain("r", [_plain("a"), _plain("b")], gateType=None, logicGate=None),
+    _plain("r", [_plain("a"), _plain("b")], gateType=0, logicGate=[]),
+    _plain("r", [_plain("a"), _plain("b")], gateType="XORX"),
+    # transferTo: set, empty, null, 0
+    _plain("r", [_plain("a", transferTo="other"), _plain("b")]),
+    _plain("r", [_plain("a", transferTo=""), _plain("b")]),
+    _plain("r", [_plain("a", transferTo=None), _plain("b")]),
+    _plain("r", [_plain("a", transferTo=0), _plain("b")]),
+    # children that are not nodes, or not a list
+    _plain("r", [None, "x", 3, [], _plain("a")]),
+    _plain("r", [None, "x", _plain("a"), _plain("a")]),
+    {"id": "r", "children": "ab"}, {"id": "r", "children": {"a": 1}}, {"id": "r", "children": None},
+    # deep chains: exact, and with a link at the bottom
+    _chain(400), _chain(400, link=True),
+]
+
+
+@needs_node
+class TestTheClientRuleIsTheServers:
+    """main.js treeMayNeedCutSets() is a copy of engine.may_need_cut_sets(): the same trees go
+    through both and the answers are compared."""
+
+    def test_the_same_trees_give_the_same_answers(self):
+        script = (
+            _fn_source("treeMayNeedCutSets")
+            + "\nconst trees = %s;\n" % json.dumps(MAY_NEED_TREES)
+            + "console.log(JSON.stringify(trees.map((t) => [treeMayNeedCutSets(t, false), treeMayNeedCutSets(t, true)])));\n"
+        )
+
+        client = _run(script)
+
+        server = [engine.may_need_cut_sets(tree) for tree in MAY_NEED_TREES]
+        assert [c[0] for c in client] == server
+        assert all(c[1] is True for c in client)
+        assert True in server and False in server  # the list covers both answers
+
+    def test_an_applied_ccf_group_makes_both_answer_true(self):
+        tree = _plain("root", [_plain("G1", [_plain("A", probability=1e-3), _plain("B", probability=1e-3)],
+                                      logicGate="AND", probability=1.0), _plain("C", probability=0.0)],
+                      logicGate="OR", probability=1.0, type="Root")
+        group = {"id": "g1", "name": "Feed pumps", "model": "beta", "beta": 0.1, "alpha": None,
+                 "testing": None, "members": ["A", "B"], "source": "test"}
+        tree = _with_basics(tree)
+
+        assert engine.may_need_cut_sets(tree) is False
+        assert engine.may_need_cut_sets(tree, {"ccfGroups": [group]}) is True
+        # a group that is not applied (a beta that is no number) changes nothing
+        assert engine.may_need_cut_sets(tree, {"ccfGroups": [dict(group, beta="abc")]}) is False
+        script = (
+            _fn_source("treeMayNeedCutSets")
+            + "\nconst tree = %s;\n" % json.dumps(tree)
+            + "console.log(JSON.stringify([treeMayNeedCutSets(tree, false), treeMayNeedCutSets(tree, true)]));\n"
+        )
+        assert _run(script) == [False, True]
+
+
+def _with_basics(tree):
+    """``tree`` with the fields a real node has (name, type, notes, links)."""
+    import copy
+    out = copy.deepcopy(tree)
+    stack = [out]
+    while stack:
+        n = stack.pop()
+        n.setdefault("name", n["id"])
+        n.setdefault("type", "Event")
+        n.setdefault("notes", "")
+        n.setdefault("links", [])
+        n.setdefault("logicGate", "OR")
+        stack.extend(n["children"])
+    return out
 
 
 def _headline_script(headline, sig="3"):
@@ -590,9 +762,10 @@ def _schedule_script(first, eta, state_tree="'T'"):
         "const store = {state: {tree: %s}};\n" % state_tree
         + "let headline = %s; let headlineTimer = null; const HEADLINE_DEBOUNCE_MS = 400;\n" % json.dumps(first)
         + "const window = {clearTimeout() {}, setTimeout() { return 1; }};\n"
-        "const isEtaMode = () => %s; const ccfEtaFields = () => ({});\n" % ("true" if eta else "false")
+        "const ccfEtaFields = () => ({});\n"
         + "const rootCalculated = () => 0.00012; const refreshHeadline = () => {};\n"
         "function setHeadline(h) { calls.push(h); headline = h; }\n"
+        + _shell_stubs(eta=eta)
         + _fn_source("scheduleHeadline")
         + "\nscheduleHeadline();\nconsole.log(JSON.stringify(calls));\n"
     )
@@ -605,8 +778,32 @@ class TestTheHeadlineStatesInTheShell:
 
         assert len(calls) == 1 and calls[0]["method"] == "pending" and calls[0]["value"] is None
 
-    def test_a_later_schedule_keeps_the_previous_answer(self):
-        assert _run(_schedule_script({"method": "mcub", "value": 0.1}, eta=False)) == []
+    def test_a_later_schedule_keeps_an_answer_that_has_no_number_anyway(self):
+        linked = json.dumps(LINKED_TREE)
+        for head in ({"method": "incomplete", "value": None}, {"method": "unchecked", "value": None},
+                     {"method": "pending", "value": None}):
+            assert _run(_schedule_script(head, eta=False, state_tree=linked)) == [], head
+
+    def test_after_an_edit_to_a_tree_that_may_need_cut_sets_the_old_number_is_replaced_by_updating(self):
+        """The top bar never keeps the PREVIOUS tree's number while a new answer is pending."""
+        linked = json.dumps(LINKED_TREE)
+        for head in ({"method": "mcub", "value": 0.1, "alt": 0.2, "tree": "other"},
+                     {"method": "mcub", "value": 0.1, "capped": True},
+                     {"method": "treeWalk", "value": 0.28}):
+            calls = _run(_schedule_script(head, eta=False, state_tree=linked))
+
+            assert len(calls) == 1, head
+            assert calls[0]["method"] == "pending" and calls[0]["value"] is None, head
+
+    def test_after_an_edit_to_a_tree_that_is_exact_its_tree_walk_shows_at_once(self):
+        exact = json.dumps(EXACT_TREE)
+        for head in ({"method": "mcub", "value": 0.1}, {"method": "treeWalk", "value": 0.28},
+                     {"method": "incomplete", "value": None}, {"method": "unchecked", "value": None}):
+            calls = _run(_schedule_script(head, eta=False, state_tree=exact))
+
+            assert len(calls) == 1, head
+            assert calls[0]["method"] == "treeWalk" and calls[0]["value"] == 0.00012, head
+            assert not calls[0].get("eta"), head
 
     def test_an_event_tree_shows_its_tree_walk_at_once(self):
         calls = _run(_schedule_script(None, eta=True))
@@ -637,6 +834,32 @@ class TestTheHeadlineStatesInTheShell:
         assert calls[0]["method"] == "unchecked" and calls[0]["value"] is None
         assert calls[0]["walk"] == 0.00012
 
+    @pytest.mark.parametrize("edit_meanwhile, expected_calls", [(False, 1), (True, 0)])
+    def test_an_answer_for_an_earlier_tree_never_reaches_the_screen(self, edit_meanwhile, expected_calls):
+        """An edit lands while the request is out: the answer is for the tree before it. It must not
+        be shown (as the old MCUB, unmarked) nor combined with the new tree's value."""
+        script = (
+            "const calls = [];\n"
+            "const store = {state: {tree: {id: 'r'}, analysis: {}}};\n"
+            "let headline = null; let headlineTimer = null; let headlineSeq = 0; let sessionLost = false;\n"
+            "const isEtaMode = () => false; const ccfEtaFields = () => ({});\n"
+            "const rootCalculated = () => 0.00012;\n"
+            "const ccfHeadlineFields = () => ({});\n"
+            "const api = {get: async () => {\n"
+            "  if (%s) store.state = Object.assign({}, store.state, {tree: {id: 'r'}});\n"
+            "  return {headlineMethod: 'mcub', headline: 0.0684, treeWalk: 0.03, repeatedEvents: [{id: 'A'}]};\n"
+            "}};\n"
+            "function setHeadline(h) { calls.push(h); headline = h; }\n" % ("true" if edit_meanwhile else "false")
+            + _fn_source("refreshHeadline", is_async=True)
+            + "\nawait refreshHeadline();\nconsole.log(JSON.stringify(calls));\n"
+        )
+
+        calls = _run(script)
+
+        assert len(calls) == expected_calls
+        if calls:
+            assert calls[0]["method"] == "mcub" and calls[0]["value"] == 0.0684
+
     def test_the_source_reads_the_way_the_tests_above_assume(self):
         main = MAIN_JS.read_text(encoding="utf-8")
         details = (STATIC / "details.js").read_text(encoding="utf-8")
@@ -644,3 +867,71 @@ class TestTheHeadlineStatesInTheShell:
         assert "setHeadline({ value: rootCalculated(), method: 'treeWalk' });" not in main
         assert "'details.calc' + headKey" in details and "details.calcUpdating" in details
         assert "head.updating" in details and "noValue ? '—'" in details
+
+
+# ---------------------------------------------------------------------------------------
+# Review round 2: the root row of the tree panel, a CCF tree too deep to compile, the texts
+# ---------------------------------------------------------------------------------------
+
+UX3 = STATIC / "i18n" / "ux3.js"
+
+
+def _catalog_line(lang_block, key):
+    """The text of ``key`` in the ``en`` or ``ja`` block of ux3.js."""
+    source = UX3.read_text(encoding="utf-8")
+    start = source.index("\n  " + lang_block + ": {")
+    end = source.index("\n  },", start)
+    match = re.search(r"^\s*'%s': '(.*)',$" % re.escape(key), source[start:end], re.M)
+    assert match, (lang_block, key)
+    return match.group(1)
+
+
+class TestTheRootRowOfTheTreePanelIsMarked:
+    def test_the_tooltip_says_in_words_what_the_value_is_and_where_the_probability_is(self):
+        en = _catalog_line("en", "tree.probWalkTitle")
+        ja = _catalog_line("ja", "tree.probWalkTitle")
+
+        assert "{value}" in en and "{value}" in ja
+        assert "Tree-walk value" in en and "not the top-event probability" in en
+        assert "bar at the top" in en and "Node Details" in en
+        assert "ツリー計算値" in ja and "頂上事象の確率ではありません" in ja
+        assert "画面上部のバー" in ja and "詳細" in ja
+        assert _catalog_line("en", "tree.probWalkMark") and _catalog_line("ja", "tree.probWalkMark")
+
+    def test_only_the_root_row_gets_the_mark_and_it_follows_the_root_headline(self):
+        tree = (STATIC / "tree.js").read_text(encoding="utf-8")
+        item = re.search(r"^  function buildItem\(.*?\n  \}", tree, re.S | re.M).group(0)
+
+        assert "id === ctx.rootId && rootMarked" in item
+        assert "rootMarked = !ctx.eta && rootShowsHeadline();" in item
+        assert "shell.rootHeadline()" in tree and "dataset: { walk: shown.mark }" in item
+        assert ".fta-tree-prob[data-walk]::before" in tree
+        # the headline arrives after the tree: the row is redrawn when the mark changes
+        assert "window.addEventListener('fta:headline', onRootMark);" in tree
+        assert "window.removeEventListener('fta:headline', onRootMark);" in tree
+
+
+class TestACcfTreeThatCannotBeCompiled:
+    def test_the_root_has_no_number_when_the_structure_is_too_deep(self, monkeypatch):
+        """An applied CCF group, cut sets that fail, and a tree too deep to compile: no gate is
+        known, but the root must not fall back to the bare tree walk in Node Details."""
+        from fta_web import logic
+
+        def too_deep(*args, **kwargs):
+            raise RecursionError("too deep")
+
+        monkeypatch.setattr(logic, "compile_tree", too_deep)
+        group = {"id": "g1", "name": "Feed pumps", "model": "beta", "beta": 0.1, "alpha": None,
+                 "testing": None, "members": ["A", "B"], "source": "test"}
+        tree = _with_basics(_plain("root", [
+            _plain("G1", [_plain("A", probability=1e-3), _plain("B", probability=1e-3)],
+                   logicGate="AND", probability=1.0),
+            _plain("C", probability=0.0)], logicGate="OR", probability=1.0, type="Root"))
+
+        out = engine.summary(tree, {"ccfGroups": [group]})
+
+        assert out["headlineMethod"] == "incomplete" and out["headline"] is None
+        assert out["ccfIncomplete"] is True
+        assert out["ccfGates"] == {"root": {"method": "na"}}
+        # the diagram's top box is covered by the same gate value: no tree walk there either
+        assert engine.root_headline(out) is None

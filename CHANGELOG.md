@@ -30,7 +30,13 @@ with repeated events, read the first item.
   first answer, while an edit is being recalculated or after a failed
   request. They show a dash, a note and the tree-walk value labelled "not
   confirmed". The AI context says that there is no top-event probability
-  instead of passing the tree-walk number on.
+  instead of passing the tree-walk number on. The page decides this from
+  the tree on screen (repeated events, links, XOR, transfers, an applied CCF
+  group), so it also holds for the moment after an edit or after another
+  file is opened.
+- The top event's row in the tree panel marks its value as the tree-walk
+  value whenever the top-event probability is something else, with a tooltip
+  that says where the top-event probability is shown.
 - A timeout on a tree whose tree walk is exact is no longer marked as a
   capped estimate, and a tree too deep to summarise no longer breaks the
   diagram's top label.

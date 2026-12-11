@@ -364,6 +364,15 @@ const TREE_CSS = `
   font-variant-numeric: tabular-nums;
   color: var(--fta-muted-fg, #5d6a78);
 }
+/* The root's tree-walk value where the top-event probability is something else: a short mark. */
+.fta-tree-prob[data-walk]::before {
+  content: attr(data-walk);
+  margin-right: 0.35em;
+  padding: 0 0.25em;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 0.85em;
+}
 .fta-tree-row.is-full .fta-tree-prob { color: inherit; font-weight: inherit; }
 .fta-tree-row.is-zero .fta-tree-prob { color: inherit; }
 
@@ -1170,6 +1179,17 @@ export function initTree(container) {
   }
 
   /**
+   * True when the root must not show its own tree-walk value as the top-event
+   * probability: the shell's rootHeadline() says the headline is an MCUB, has no
+   * number (yet, or at all) or is from an earlier tree that may need cut sets.
+   */
+  let rootMarked = false;
+  function rootShowsHeadline() {
+    const shell = window.ftaShell;
+    return Boolean(shell && typeof shell.rootHeadline === 'function' && shell.rootHeadline());
+  }
+
+  /**
    * Tell the shell how many rows are selected (`fta:selection` {ids, lead}),
    * whenever that set changes: the header of the bottom panel says "3
    * selected" instead of naming one node as if it were the only one.
@@ -1272,7 +1292,16 @@ export function initTree(container) {
     const isFull = Number(node.probability) === 1 && !isBranch;
     const name = sanitizeName(node.name);
     const gateChip = ctx.eta ? null : gateLabel(node, isBranch);
-    const shown = ccfRowProbability(id, node, isBranch, ctx) || rowProbability(node, isBranch, ctx.eta);
+    let shown = ccfRowProbability(id, node, isBranch, ctx);
+    if (id === ctx.rootId) rootMarked = !ctx.eta && rootShowsHeadline();
+    if (!shown) {
+      shown = rowProbability(node, isBranch, ctx.eta);
+      // The root's own value is the tree walk. Where the top-event probability is
+      // something else (MCUB, no number yet, incomplete...) it is marked as such.
+      if (shown && id === ctx.rootId && rootMarked) {
+        shown = { text: shown.text, key: 'tree.probWalkTitle', mark: t('tree.probWalkMark') };
+      }
+    }
     const ccfBadges = ccfBadgesOf(id, ctx);
     const isSelected = selection.has(id);
     const isLead = id === ctx.selectedId;
@@ -1341,7 +1370,12 @@ export function initTree(container) {
         ),
         fvBar,
         shown
-          ? el('span', { class: 'fta-tree-prob', title: t(shown.key, { value: shown.text }), text: shown.text })
+          ? el('span', {
+              class: 'fta-tree-prob',
+              title: t(shown.key, { value: shown.text }),
+              text: shown.text,
+              ...(shown.mark ? { dataset: { walk: shown.mark } } : {}),
+            })
           : null,
         el('span', {
           class: 'fta-tree-mark',
@@ -2661,6 +2695,12 @@ export function initTree(container) {
   };
   window.addEventListener('fta:ccf', onCcf);
   window.addEventListener('fta:headline', onCcf);
+  // The root's value is marked as a tree-walk value while the headline is not an exact
+  // tree walk: redraw when that changes (the headline arrives after the tree).
+  const onRootMark = () => {
+    if (!destroyed && rootShowsHeadline() !== rootMarked) render();
+  };
+  window.addEventListener('fta:headline', onRootMark);
 
   render();
 
@@ -2678,6 +2718,7 @@ export function initTree(container) {
       window.removeEventListener('fta:reveal', onReveal);
       window.removeEventListener('fta:ccf', onCcf);
       window.removeEventListener('fta:headline', onCcf);
+      window.removeEventListener('fta:headline', onRootMark);
       if (revealTimer) window.clearTimeout(revealTimer);
       if (typeof unHighlight === 'function') unHighlight();
       if (typeof unOverlay === 'function') unOverlay();

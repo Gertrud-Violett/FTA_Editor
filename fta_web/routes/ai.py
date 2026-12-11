@@ -284,8 +284,10 @@ def _with_results(handler, tree: Any, mode: str, analysis: Any, func):
     never told the headline (the MCUB) and reported the double counting the
     tool already corrects. ``ai_bridge.analysis_section`` is computed here,
     on the request thread and from the snapshot -- not under the document
-    lock, and at most the summary's 2 s -- and is empty in ETA mode or when
-    the cut sets fail, which leaves the context exactly as it was.
+    lock, and at most the summary's 2 s. It is empty in ETA mode, or when the
+    cut sets fail on a tree whose tree walk is exact: the context is then
+    exactly as it was. When they fail on any other tree (repeated events, XOR)
+    the section is not empty: it says there is no top-event probability and why.
     """
     section = ai_bridge.analysis_section(tree, mode, analysis)
     return ai_bridge.with_analysis(handler, section, func)

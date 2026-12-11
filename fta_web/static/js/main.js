@@ -1246,24 +1246,83 @@ function setHeadline(next) {
  * request (`unchecked`) there is no number. After an edit the headline on screen
  * was computed for an earlier tree (it is refreshed ~0.4 s later): the previous
  * state (MCUB, capped, incomplete) stays, marked `updating`, with no number --
- * never an MCUB of another document. Null (the number stays) only where the last
- * answer was an exact tree walk, a CCF headline covers the root, or ETA.
+ * never an MCUB of another document. When the headline is from an earlier tree
+ * the CURRENT tree decides (treeMayNeedCutSets, the copy of the server's
+ * engine.may_need_cut_sets): if its tree walk is exact the root shows it at once
+ * (null); if not, the root shows no number (an old exact tree walk becomes
+ * `pending`). Null (the number stays) also where a CCF headline covers the root,
+ * or in ETA.
  */
 function rootHeadline() {
   if (!headline) return null;
   const method = headline.method;
+  // The headline is from an earlier tree (or analysis) than the one on screen.
+  const stale = !store.state || headline.tree !== store.state.tree
+    || (headline.analysis !== undefined && headline.analysis !== store.state.analysis);
   // A CCF incomplete headline is covered by ccfGate().
   const noNumber = method === 'incomplete' && !headline.ccfIncomplete;
   const unknown = method === 'pending' || method === 'unchecked';
-  if (method !== 'mcub' && !noNumber && !unknown) return null;
+  if (method !== 'mcub' && !noNumber && !unknown) {
+    // An exact tree walk of an earlier tree stays only while the tree on screen is exact too.
+    if (method !== 'treeWalk' || headline.eta || isEtaMode() || !stale) return null;
+    return currentTreeMayNeedCutSets() ? { value: null, pending: true, unchecked: false } : null;
+  }
   // A document with an applied CCF group: the root is covered by ccfGate().
   if (Number(headline.ccfApplied) > 0) return null;
   if (unknown) return { value: null, pending: method === 'pending', unchecked: method === 'unchecked' };
-  const stale = !store.state || headline.tree !== store.state.tree;
+  if (stale && !currentTreeMayNeedCutSets()) return null; // the tree on screen is exact: its tree walk is the answer
   if (noNumber) return { value: null, incomplete: true, updating: stale };
   if (stale) return { value: null, capped: Boolean(headline.capped), updating: true };
   if (typeof headline.value !== 'number' || !Number.isFinite(headline.value)) return null;
   return { value: headline.value, capped: Boolean(headline.capped) };
+}
+
+/**
+ * False when `tree` certainly has no repeated event and no XOR gate, so its tree
+ * walk is exact and its headline is the tree walk. A copy of the server's
+ * engine.may_need_cut_sets (fta_web/engine.py): the same conservative scan -- an
+ * id used twice, a link, a transfer (gateType, logicGate or transferTo) or an
+ * XOR answers true. `ccfMayApply`: a CCF group may be applied (the server's
+ * `ccf.any_applied`; the headline is then the MCUB whatever the tree looks like).
+ * Keep it identical to the Python one: tests/test_review_193_c1_headline_fallback.py
+ * feeds the same trees to both.
+ */
+function treeMayNeedCutSets(tree, ccfMayApply) {
+  if (ccfMayApply) return true;
+  // Python truthiness: an empty list, object or string, 0 and null are false.
+  const truthy = (v) => (Array.isArray(v) ? v.length > 0
+    : v && typeof v === 'object' ? Object.keys(v).length > 0 : Boolean(v));
+  const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  const seen = new Set();
+  const stack = isObject(tree) && Object.keys(tree).length > 0 ? [tree] : [];
+  while (stack.length) {
+    const node = stack.pop();
+    if (!isObject(node)) continue;
+    const nodeId = String(node.id);
+    if (seen.has(nodeId) || truthy(node.links)) return true;
+    seen.add(nodeId);
+    for (const key of ['gateType', 'logicGate']) {
+      const gate = String(truthy(node[key]) ? node[key] : '').trim().toUpperCase();
+      if (gate === 'XOR' || gate === 'TRANSFER') return true;
+    }
+    if (node.transferTo !== undefined && node.transferTo !== null && node.transferTo !== '') return true;
+    if (Array.isArray(node.children)) for (const child of node.children) stack.push(child);
+  }
+  return false;
+}
+
+/**
+ * Whether the tree on screen may need cut sets for its headline (see
+ * treeMayNeedCutSets): a repeated id, a link, XOR, a transfer, or a CCF group that
+ * is, or may be, applied. A document with CCF groups counts as "may" until
+ * GET /api/ccf/groups has answered for this very tree and analysis.
+ */
+function currentTreeMayNeedCutSets() {
+  const state = store.state;
+  if (!state || !state.tree) return false;
+  const known = ccfInfo && ccfInfo.tree === state.tree && ccfInfo.analysis === state.analysis;
+  const ccfMayApply = ccfGroupsStored().length > 0 && !(known && ccfInfo.applied.length === 0);
+  return treeMayNeedCutSets(state.tree, ccfMayApply);
 }
 
 function renderHeadline() {
@@ -1489,10 +1548,11 @@ async function refreshCcfInfo() {
     return;
   }
   const forTree = store.state.tree;
+  const forAnalysis = store.state.analysis;
   try {
     const res = await api.get('/ccf/groups');
     if (seq !== ccfInfoSeq) return;
-    const next = { tree: forTree, applied: [], notApplied: [] };
+    const next = { tree: forTree, analysis: forAnalysis, applied: [], notApplied: [] };
     for (const g of Array.isArray(res.groups) ? res.groups : []) {
       const status = g.status || {};
       if (status.applied) {
@@ -1592,11 +1652,28 @@ function onDocumentMaybeChanged(state) {
 function scheduleHeadline() {
   if (headlineTimer) window.clearTimeout(headlineTimer);
   // Before the first server answer the top bar says it is updating, with no
-  // number (the tree walk is wrong for a tree with repeated events or XOR gates);
-  // afterwards the previous figure stays until the new one arrives. An event
-  // tree has no cut sets: its tree-walk value is shown at once.
+  // number (the tree walk is wrong for a tree with repeated events or XOR gates).
+  // After an edit the headline on screen is from the EARLIER tree: the current
+  // tree decides. If it may need cut sets (a repeated id, a link, XOR, a transfer,
+  // an applied CCF group) the old MCUB or tree walk is replaced by "updating", no
+  // number, until the new answer arrives; if its tree walk is exact the number
+  // shows at once. An answer that already has no number (incomplete, could not be
+  // checked) stays: it is labelled, not a bare number. An event tree has no cut
+  // sets: its tree-walk value is shown at once.
+  const tree = store.state && store.state.tree;
+  const analysis = store.state && store.state.analysis;
   if (isEtaMode()) setHeadline({ value: rootCalculated(), method: 'treeWalk', eta: true, ...ccfEtaFields() });
-  else if (!headline || headline.eta) setHeadline({ value: null, method: 'pending', tree: store.state && store.state.tree });
+  else if (!headline || headline.eta) setHeadline({ value: null, method: 'pending', tree, analysis });
+  else if (headline.method !== 'pending') {
+    const exact = !currentTreeMayNeedCutSets();
+    const keeps = headline.method === 'incomplete' || headline.method === 'unchecked';
+    if (exact || !keeps) {
+      const walk = rootCalculated();
+      setHeadline(exact && walk !== null
+        ? { value: walk, method: 'treeWalk', tree, analysis }
+        : { value: null, method: 'pending', tree, analysis });
+    }
+  }
   headlineTimer = window.setTimeout(refreshHeadline, HEADLINE_DEBOUNCE_MS);
 }
 
@@ -1614,8 +1691,12 @@ async function refreshHeadline() {
     // was when the request left (no edit can land in between without making
     // this request stale).
     const forTree = store.state.tree;
+    const forAnalysis = store.state.analysis;
     const res = await api.get('/analysis/summary');
     if (seq !== headlineSeq) return; // a newer request superseded this one
+    // An edit landed while the request was out: this answer is for the earlier tree and
+    // must not reach the screen as the answer for the new one (a new request is scheduled).
+    if (!store.state || store.state.tree !== forTree || store.state.analysis !== forAnalysis) return;
     // CCF (F2): with an applied group whose cut sets are incomplete there is no
     // headline number; the tree-walk value is shown beside it, labelled.
     // No number at all ('incomplete'): either a CCF group's cut sets were cut short
@@ -1645,6 +1726,7 @@ async function refreshHeadline() {
       capped: fromCutSets && Boolean(res.capped),
       truncated: fromCutSets && docTruncated,
       tree: forTree,
+      analysis: forAnalysis,
       ...(res.ccf ? ccfHeadlineFields(res, ccfIncomplete) : {}),
       ...(noNumber && !ccfIncomplete
         ? {
@@ -1657,7 +1739,7 @@ async function refreshHeadline() {
     if (seq !== headlineSeq) return;
     // No toast, but never a bare number either: the top bar says the top-event
     // probability could not be checked, with the tree-walk value labelled as not confirmed.
-    setHeadline({ value: null, method: 'unchecked', walk: rootCalculated(), tree: store.state && store.state.tree });
+    setHeadline({ value: null, method: 'unchecked', walk: rootCalculated(), tree: store.state && store.state.tree, analysis: store.state && store.state.analysis });
   }
 }
 

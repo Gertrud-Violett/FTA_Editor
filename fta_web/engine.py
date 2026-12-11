@@ -788,9 +788,10 @@ def summary(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None) -> 
 
     If the cut sets fail (a voting gate too large, a tree too deep) or time
     out, ``mcub``/``rareEvent`` are None and ``truncated`` is True (as in
-    1.7.0); a timeout also sets ``capped``. The tree walk is then the headline
-    only for a tree without repeated events and XOR gates, where it is exact.
-    For any other tree there is no number: ``headlineMethod`` is
+    1.7.0). The tree walk is then the headline only for a tree without repeated
+    events and XOR gates, where it is exact (``capped`` is False: nothing is
+    estimated, ``truncatedBy`` still says ``time`` or ``error``). For any other
+    tree there is no number (a timeout then also sets ``capped``): ``headlineMethod`` is
     ``incomplete``, ``headline`` is None and ``incompleteReason`` (``time`` or
     ``error``) says why; ``repeatedEvents`` / ``nonCoherent`` are still read
     from the compiled structure, and ``treeWalk`` stays as its own field.
@@ -887,14 +888,26 @@ def summary_with_cut_sets(tree: Dict[str, Any], analysis: Optional[Dict[str, Any
             # as its own labelled field, and no gate above a member shows a value.
             out.update({"headline": None, "headlineMethod": "incomplete",
                         "mcub": None, "rareEvent": None})
-            out["ccfGates"] = ccf.na_gates(structure) if structure is not None else {}
+            out["ccfGates"] = _na_gates_of(tree, structure)
         elif structure is not None and expanders and result is not None:
             # Computed after ``compute`` returned, so the top uses the headline's own MCUB.
             out["ccfGates"] = ccf.gate_values(structure, expanders[0], result["mcub"])
         else:
-            out["ccfGates"] = ccf.na_gates(structure) if structure is not None else {}
+            out["ccfGates"] = _na_gates_of(tree, structure)
     out["elapsedMs"] = round((_time.perf_counter() - started) * 1000.0, 1)
     return out, result
+
+
+def _na_gates_of(tree: Any, structure: Any) -> Dict[str, Dict[str, str]]:
+    """``ccfGates`` of an applied CCF group whose cut sets are incomplete: every
+    gate above a member is ``n/a`` (:func:`ccf.na_gates`). When the structure
+    could not be compiled (a tree too deep) no gate is known, but the root is
+    still above every member, so it alone is ``n/a``: the root's Node Details
+    and tree row must not fall back to the bare tree walk."""
+    if structure is not None:
+        return ccf.na_gates(structure)
+    root_id = tree.get("id") if isinstance(tree, dict) else None
+    return {} if root_id is None else {str(root_id): {"method": "na"}}
 
 
 # ---- the top event's value, wherever the root node is shown --------------------------
