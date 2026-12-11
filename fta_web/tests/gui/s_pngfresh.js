@@ -31,7 +31,7 @@ async function run(url, label, root) {
   const file = 'pngfresh_' + label + '.json';
   fs.writeFileSync(path.join(root, file), documentText('PngFresh'));
 
-  const app = await L.openApp(url, { viewport: { width: 1600, height: 1000 }, prefs: { 'fta.advanced': '0' } });
+  const app = await L.openApp(url, { viewport: { width: 1600, height: 1000 }, prefs: { 'fta.advanced': '1' } });
   const { page } = app;
   const opened = await app.api('post', '/file/open', { path: path.join(root, file), force: true });
   L.check('pngfresh: the document opened', !opened.__error, opened);
@@ -41,9 +41,11 @@ async function run(url, label, root) {
 
   // The standard symbols are drawn in the browser, so Render image rasterises the preview.
   await page.locator('#diagram-root [data-role="diagram-settings"]').click();
-  await page.locator('.diagram__popover select').nth(0).selectOption('symbols');
+  await page.locator('.diagram__popover select:has(option[value="symbols"])').selectOption('symbols');
   await page.keyboard.press('Escape');
   await app.waitDiagram();
+  L.check('pngfresh: the diagram style is the standard symbols',
+    (await page.locator('.diagram__popover select:has(option[value="symbols"])').inputValue()) === 'symbols');
 
   // Record the SVG every picture is made from (words only).
   await page.evaluate(() => {
@@ -113,12 +115,13 @@ async function run(url, label, root) {
   // ---- Report -----------------------------------------------------------------------------------------
   await app.clickTab('report');
   await page.locator('#tabpanel-report [data-report-generate]').waitFor({ state: 'visible' });
-  if (await page.locator('#tabpanel-report [data-report-generate]').isEnabled()) {
-    const sent = [];
-    await page.route('**/api/report/docx', async (route) => {
-      sent.push(route.request().postDataJSON());
-      await route.fulfill({ status: 200, contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', headers: { 'Content-Disposition': 'attachment; filename="pngfresh_report.docx"' }, body: 'PK-not-a-real-report' });
-    });
+  const docxOk = await page.locator('#tabpanel-report [data-report-generate]').isEnabled();
+  const sent = [];
+  await page.route('**/api/report/docx', async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', headers: { 'Content-Disposition': 'attachment; filename="pngfresh_report.docx"' }, body: 'PK-not-a-real-report' });
+  });
+  if (docxOk) {
     const beforeReport = await screenWords();
     delayMs = 0;
     await setUp('root_1', '0.0291');
@@ -142,26 +145,42 @@ async function run(url, label, root) {
   }
 
   // ---- the redraw cannot be finished in time: no stale picture ------------------------------------------
+  const waitToast = async (pattern, limitMs) => {
+    const t0 = Date.now();
+    for (;;) {
+      if ((await toasts()).some((t) => pattern.test(t))) return true;
+      if (Date.now() - t0 > limitMs) return false;
+      await page.waitForTimeout(250);
+    }
+  };
   await app.clickTab('details');
   await setUp('root_2', '0.0123');
-  delayMs = 40000;
+  delayMs = 60000;
   await clearToasts();
   const count = (await pictures()).length;
   let downloaded = false;
   const onDownload = () => { downloaded = true; };
   page.on('download', onDownload);
   await page.locator('.actionbar [data-action="render"]').click();
-  const warned = await (async () => {
-    const t0 = Date.now();
-    for (;;) {
-      if ((await toasts()).some((t) => /still being redrawn/.test(t))) return true;
-      if (Date.now() - t0 > 25000) return false;
-      await page.waitForTimeout(250);
-    }
-  })();
+  const warned = await waitToast(/still being redrawn/, 25000);
   page.off('download', onDownload);
   L.check('render: when the diagram cannot be brought up to date in time, there is an error message', warned, await toasts());
   L.check('render: and no picture was saved or made from the old diagram', !downloaded && (await pictures()).length === count, { downloaded, made: (await pictures()).length - count });
+
+  // The redraw is still held: Generate cannot get a picture of the screen either, the server draws its
+  // own, and the user is told so (in the report, not silently).
+  if (docxOk) {
+    await clearToasts();
+    const requests = sent.length;
+    await app.clickTab('report');
+    await page.locator('#tabpanel-report [data-report-generate]').waitFor({ state: 'visible' });
+    await page.locator('#tabpanel-report [data-report-generate]').click();
+    const told = await waitToast(/drawn by the server/, 25000);
+    L.check('report: when no current picture can be made, the user is told the server drew the diagram', told, await toasts());
+    await page.waitForFunction(() => !document.querySelector('#tabpanel-report [data-report-generate]').disabled, null, { timeout: 20000 }).catch(() => {});
+    L.check('report: and the request goes without a picture of the old diagram',
+      sent.length === requests + 1 && !sent[sent.length - 1].diagramPng, { sent: sent.length - requests, hasPng: typeof (sent[sent.length - 1] || {}).diagramPng });
+  }
 
   delayMs = 0;
   releaseAll();

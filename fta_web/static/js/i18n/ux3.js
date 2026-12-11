@@ -56,6 +56,7 @@ export default {
 
     'report.fvDiagram': 'Colour the diagram by Fussell-Vesely importance',
     'report.fvUnavailable': 'The importance measures could not be computed, so the diagram in the report is not coloured.',
+    'report.diagramByServer': 'The diagram on screen was not up to date, so the diagram in the report was drawn by the server (its shapes can differ from the symbols on screen). Generate the report again in a moment if you want the picture from the screen.',
 
     'ai.chat.stop': 'Stop',
     'ai.chat.stopTitle': 'Stop waiting for this answer',
@@ -129,6 +130,7 @@ export default {
 
     'report.fvDiagram': '図を Fussell-Vesely 重要度で色分けする',
     'report.fvUnavailable': '重要度を計算できなかったため、レポートの図は色分けされていません。',
+    'report.diagramByServer': '画面の図が最新の状態ではなかったため、レポートの図はサーバーが描きました（図形が画面のシンボルと異なる場合があります）。画面と同じ図が必要な場合は、しばらくしてからもう一度レポートを作成してください。',
 
     'ai.chat.stop': '中止',
     'ai.chat.stopTitle': 'この回答を待つのをやめる',

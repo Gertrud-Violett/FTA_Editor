@@ -25,6 +25,15 @@ with repeated events, read the first item.
   what-if and the command line. A tree without repeated events and XOR gates
   keeps the tree walk, which is exact there. Results that earlier
   releases gave for trees of this kind should be checked again.
+- The same holds while a result is not there yet: the top bar and the Node
+  Details of the top event no longer show a bare tree-walk number before the
+  first answer, while an edit is being recalculated or after a failed
+  request. They show a dash, a note and the tree-walk value labelled "not
+  confirmed". The AI context says that there is no top-event probability
+  instead of passing the tree-walk number on.
+- A timeout on a tree whose tree walk is exact is no longer marked as a
+  capped estimate, and a tree too deep to summarise no longer breaks the
+  diagram's top label.
 - When the summary's own cap cuts the cut sets short, the diagram's top box
   now shows the MCUB estimate marked "(MCUB, capped)", as the top bar does,
   instead of the unlabelled tree walk.
@@ -32,7 +41,8 @@ with repeated events, read the first item.
   only after a value just typed in Details has been saved and the diagram has
   been redrawn. Before, a click without Enter first could give a picture of
   the old tree beside new tables. If the diagram cannot be brought up to date
-  within 15 seconds, no stale picture is used.
+  within 15 seconds, no stale picture is used: Render image shows an error,
+  and the report says that its diagram was drawn by the server.
 
 ### Security
 
@@ -44,7 +54,8 @@ with repeated events, read the first item.
 - The editor's whole per-user folder (`~/.fta_editor`: the saved AI key,
   preferences, recovery copies) can no longer be opened, listed, saved into
   or replaced through the file dialogs and their endpoints. Before, only the
-  recovery folder was out of reach.
+  recovery folder was out of reach. A hard link to one of these files is
+  refused like the file itself.
 - Save As never replaces a file silently. The server answers
   `409 FILE_EXISTS` unless the request carries `overwrite: true`, and the page
   asks "Replace?" on that answer. Before, the question depended on the file

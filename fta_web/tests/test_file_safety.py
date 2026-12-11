@@ -168,6 +168,82 @@ def test_a_symlink_into_the_per_user_folder_is_refused(client, home):
     assert _error(response)["detail"]["reason"] == "reserved"
 
 
+def _hard_link(source: Path, link: Path) -> None:
+    try:
+        os.link(source, link)
+    except (OSError, NotImplementedError, AttributeError):
+        pytest.skip("creating hard links is not possible here")
+
+
+@pytest.mark.parametrize("name", ["ai_credentials.json", "other.json"])
+def test_a_hard_link_to_a_file_of_the_per_user_folder_is_refused(client, home, name):
+    """A hard link is another name for the same file: the folder check by name
+    cannot see it, the file's identity can."""
+    (home / "docs").mkdir()
+    link = home / "docs" / "innocent.json"
+    _hard_link(_per_user(home) / name, link)
+    before = (_per_user(home) / name).read_bytes()
+
+    opened = client.post("/api/file/open", json={"path": str(link)})
+    saved_as = client.post("/api/file/save-as", json={"path": str(link), "overwrite": True})
+
+    for response in (opened, saved_as):
+        assert response.status_code == 400
+        assert _error(response)["detail"]["reason"] == "reserved"
+        assert FAKE_KEY not in response.get_data(as_text=True)
+    assert get_state().current_path is None
+    assert (_per_user(home) / name).read_bytes() == before
+    assert link.read_bytes() == before
+
+
+def test_a_plain_save_onto_a_hard_link_to_the_credentials_is_refused(client, home):
+    link = home / "innocent.json"
+    _hard_link(_per_user(home) / "ai_credentials.json", link)
+    before = link.read_bytes()
+    get_state().current_path = link  # as if it had been set earlier
+
+    response = client.post("/api/file/save")
+
+    assert response.status_code == 400
+    assert _error(response)["detail"]["reason"] == "reserved"
+    assert (_per_user(home) / "ai_credentials.json").read_bytes() == before
+
+
+def test_a_hard_link_to_the_credentials_file_elsewhere_is_refused(client, home, monkeypatch):
+    """CREDENTIALS_FILE outside the per-user folder is compared on its own."""
+    elsewhere = home / "keys"
+    elsewhere.mkdir()
+    (elsewhere / "ai_credentials.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        AICredentialManager, "CREDENTIALS_FILE", elsewhere / "ai_credentials.json"
+    )
+    link = home / "innocent.json"
+    _hard_link(elsewhere / "ai_credentials.json", link)
+    response = client.post("/api/file/open", json={"path": str(link)})
+    assert response.status_code == 400
+    assert _error(response)["detail"]["reason"] == "reserved"
+
+
+def test_files_with_more_than_one_name_and_a_missing_credentials_file_still_work(
+    client, home
+):
+    # Not the editor's file: two names of an ordinary document open and save.
+    document = _write_doc(home / "plain.json", title="Plain")
+    twin = home / "twin.json"
+    _hard_link(document, twin)
+    assert client.post("/api/file/open", json={"path": str(twin)}).status_code == 200
+    assert client.post("/api/file/save").status_code == 200
+    # No credentials file (never saved, or removed): nothing to compare, no error.
+    (_per_user(home) / "ai_credentials.json").unlink()
+    assert client.post("/api/file/open", json={"path": str(document)}).status_code == 200
+    assert client.post("/api/file/save-as", json={"path": str(home / "new.json")}).status_code == 200
+    # ... and with no per-user folder at all
+    for child in list(_per_user(home).rglob("*"))[::-1]:
+        child.unlink() if child.is_file() else child.rmdir()
+    _per_user(home).rmdir()
+    assert client.post("/api/file/open", json={"path": str(twin)}).status_code == 200
+
+
 @pytest.mark.skipif(os.name != "nt", reason="case-insensitive file names")
 def test_a_differently_cased_path_is_refused_on_windows(client, home):
     cased = str(_per_user(home) / "ai_credentials.json").upper()

@@ -341,6 +341,8 @@ export function mount(panel, ctx) {
         }
         const png = await ctx.diagramPng({ overlay });
         if (png) body.diagramPng = await blobToBase64(png);
+        // No picture of the current diagram: the server draws its own, and says so.
+        else ctx.toast(t('report.diagramByServer'), 'warn');
       }
       const { blob, filename } = await ctx.api.download('POST', '/report/docx', body);
       const name = filename || safeStem(ctx.store?.metadata?.().title) + '_report.docx';
