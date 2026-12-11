@@ -1,6 +1,6 @@
 # API Reference
 
-**Version**: 1.9.2 | **Updated**: November 17, 2026
+**Version**: 1.9.3 | **Updated**: December 11, 2026
 
 Complete API documentation for programmatic use of FTA/ETA Editor.
 

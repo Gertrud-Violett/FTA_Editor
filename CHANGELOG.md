@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.3] - 2026-12-11
+
+Fixes from an independent review of 1.9.2. If you use voting gates together
+with repeated events, read the first item.
+
+### Fixed
+
+- **A top-event probability that could be far too low, without a warning.**
+  When the cut sets could not be computed (a voting gate that expands to more
+  than 20,000 combinations, the time budget, a tree deeper than about 250
+  levels), the headline fell back to the tree walk even for a tree with
+  repeated events or XOR gates, where the tree walk is not valid. In the
+  reviewed example the exact value is 1.0e-2 and 1.2e-4 was shown. Such a tree
+  now shows "incomplete" with the reason in the top bar, the diagram's top
+  box, Validation (`CUTSETS_TRUNCATED`), the Word report, the Excel export,
+  what-if and the command line. A tree without repeated events and XOR gates
+  keeps the tree walk, which is exact there. Results that earlier
+  releases gave for trees of this kind should be checked again.
+- When the summary's own cap cuts the cut sets short, the diagram's top box
+  now shows the MCUB estimate marked "(MCUB, capped)", as the top bar does,
+  instead of the unlabelled tree walk.
+- The diagram picture for "Render image" and for the Word report is taken
+  only after a value just typed in Details has been saved and the diagram has
+  been redrawn. Before, a click without Enter first could give a picture of
+  the old tree beside new tables. If the diagram cannot be brought up to date
+  within 15 seconds, no stale picture is used.
+
+### Security
+
+- The saved AI API key is sent only to the endpoint it was saved with. Before,
+  typing another endpoint in the AI settings and reloading the model list
+  sent the saved key to that address before anything was saved. The dialog
+  now shows the built-in model list and asks you to save the endpoint and the
+  key together first.
+- The editor's whole per-user folder (`~/.fta_editor`: the saved AI key,
+  preferences, recovery copies) can no longer be opened, listed, saved into
+  or replaced through the file dialogs and their endpoints. Before, only the
+  recovery folder was out of reach.
+- Save As never replaces a file silently. The server answers
+  `409 FILE_EXISTS` unless the request carries `overwrite: true`, and the page
+  asks "Replace?" on that answer. Before, the question depended on the file
+  list, which leaves out hidden files and stops at 1000 entries.
+
 ## [1.9.2] - 2026-11-17
 
 ### Security
