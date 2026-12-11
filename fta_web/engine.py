@@ -1017,7 +1017,11 @@ def diagram_summary(tree: Any, analysis: Optional[Dict[str, Any]] = None,
     except Exception:  # noqa: BLE001 -- a label must never fail the diagram
         return None
     if "time" not in (result.get("truncatedBy") or []):
-        entry = [copy.deepcopy(tree), copy.deepcopy(analysis), result]
+        try:
+            entry = [copy.deepcopy(tree), copy.deepcopy(analysis), result]
+        except Exception:  # noqa: BLE001 -- RecursionError on a tree too deep to copy
+            # A label must never fail the diagram: the answer stands, only the cache is skipped.
+            return result
         with _headline_lock:
             _headline_cache[:] = entry
     return result
@@ -1077,6 +1081,11 @@ def _fallback_summary(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]],
     if walk_failed or not compiled or out["repeatedEvents"] or out["nonCoherent"]:
         out.update({"headline": None, "headlineMethod": "incomplete",
                     "mcub": None, "rareEvent": None, "incompleteReason": failure})
+    else:
+        # The tree walk is exact here and is the headline: nothing is estimated,
+        # so a timeout must not mark it "capped" (a quick estimate). ``truncatedBy``
+        # still says the cut-set list is unavailable.
+        out["capped"] = False
     return out
 
 

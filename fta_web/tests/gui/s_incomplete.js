@@ -1,0 +1,171 @@
+// The top event never shows a bare, possibly wrong number (second review of C1, 1.9.3).
+//   node s_incomplete.js <url> <label> <root>
+//
+// The tree is the review's example: a repeated event (A is linked into a second branch)
+// beside a 5-of-25 voting gate. The cut sets fail on it (too many combinations), and the
+// tree walk, 1.2e-4 here, is wrong (the exact value is 1.0e-2). So there is NO top-event
+// probability, and no place may show the tree walk as if it were one:
+//   * the top bar says "no number" and labels the tree-walk value it shows;
+//   * Node Details of the root shows a dash, not the tree walk, in every state: after the
+//     answer has arrived, right after an edit while the new answer is held back
+//     (/api/analysis/summary is delayed here), after a reload before the first answer, and
+//     after a request that failed.
+// "A bare number" is tested as: the root's value and the top bar's value are a dash.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const L = require('./lib');
+
+function leaf(id, name, probability, extra) {
+  return Object.assign({ id, name, type: 'Event', probability, logicGate: 'OR', notes: '', links: [], children: [] }, extra || {});
+}
+
+function documentText(title) {
+  const voters = [];
+  for (let i = 0; i < 25; i += 1) voters.push(leaf('v' + i, 'Voter ' + i, 1e-4));
+  const tree = leaf('root', 'Top', 1.0, {
+    type: 'Root',
+    children: [
+      leaf('g1', 'Both branches', 1.0, {
+        type: 'Gate', logicGate: 'AND',
+        children: [
+          leaf('g2', 'Either of A, B', 1.0, { type: 'Gate', logicGate: 'OR', children: [leaf('A', 'Event A', 0.01), leaf('B', 'Event B', 0.001)] }),
+          leaf('g3', 'C or A', 1.0, { type: 'Gate', logicGate: 'OR', links: [{ target_id: 'A', relation: 'OR' }], children: [leaf('C', 'Event C', 0.001)] }),
+        ],
+      }),
+      leaf('V', 'Voting gate', 1.0, { type: 'Gate', gateType: 'KOFN', k: 5, logicGate: 'OR', children: voters }),
+    ],
+  });
+  return JSON.stringify({ title, date: '2026-12-11', mode: 'FTA', tree }, null, 2);
+}
+
+async function run(url, label, root) {
+  L.setSection('incomplete[' + label + ']');
+  const file = 'incomplete_' + label + '.json';
+  fs.writeFileSync(path.join(root, file), documentText('Incomplete'));
+
+  const app = await L.openApp(url, { viewport: { width: 1600, height: 1000 }, prefs: { 'fta.advanced': '1' } });
+  const { page } = app;
+
+  // /api/analysis/summary: pass or hold back for delayMs (a failing route is set up in step 5).
+  let delayMs = 0;
+  let releaseAll = () => {};
+  const released = new Promise((resolve) => { releaseAll = resolve; });
+  await page.route(/\/api\/analysis\/summary/, async (route) => {
+    if (delayMs > 0) await Promise.race([released, new Promise((r) => setTimeout(r, delayMs))]);
+    await route.continue().catch(() => {});
+  });
+
+  const opened = await app.api('post', '/file/open', { path: path.join(root, file), force: true });
+  L.check('incomplete: the document opened', !opened.__error, opened);
+  await page.reload();
+  await L.waitBoot(page);
+  await app.waitDiagram(60000);
+
+  const topBar = () => page.evaluate(() => {
+    const t = (s) => { const e = document.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; };
+    const walk = document.getElementById('headline-walk');
+    return {
+      value: t('#headline-value'), ccf: t('#headline-ccf'), walkHidden: walk ? walk.hidden : null,
+      walkLabel: t('#headline-walk .headline__walk-label'), walkValue: t('#headline-walk .headline__walk-value'),
+    };
+  });
+  const rootDetails = () => page.evaluate(() => {
+    const meta = document.querySelector('#details-root .fta-details-meta');
+    const out = meta && meta.querySelector('span:nth-of-type(2) b');
+    const note = meta && meta.querySelector('.fta-details-calc-note');
+    return {
+      value: out ? out.textContent.trim() : null,
+      note: note && !note.hidden ? note.textContent.replace(/\s+/g, ' ').trim() : '',
+    };
+  });
+  const showRoot = async () => {
+    await app.clickTab('details');
+    await app.selectTreeNode('root');
+  };
+  const noNumber = (v) => v === '—';
+  const hasDigitsOfAProbability = (v) => /\d/.test(String(v));
+
+  // ---- 1. the answer has arrived --------------------------------------------------------------------
+  await app.settle(1200);
+  await showRoot();
+  let bar = await topBar();
+  let det = await rootDetails();
+  await app.shot('incomplete_answered_' + label);
+  L.check('answered: the top bar says there is no number, with no number', noNumber(bar.value) && /no number/.test(bar.ccf || ''), bar);
+  L.check('answered: the top bar labels the tree-walk value as not confirmed', bar.walkHidden === false && /not confirmed/.test(bar.walkLabel || '') && hasDigitsOfAProbability(bar.walkValue), bar);
+  L.check('answered: the root of Node Details shows a dash, not the tree walk', noNumber(det.value) && /no number/.test(det.note) && /not confirmed/.test(det.note) && !/updating/.test(det.note), det);
+
+  // ---- 2. right after an edit, the new answer is on its way ------------------------------------------
+  delayMs = 4000;
+  await app.clickTab('details');
+  await app.selectTreeNode('C');
+  const field = page.locator('#details-root .fta-details-form .fta-field').filter({ has: page.locator('label', { hasText: 'Probability' }) }).first();
+  const control = field.locator('input').first();
+  await control.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('0.002', { delay: 3 });
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(300);
+  await showRoot();
+  bar = await topBar();
+  det = await rootDetails();
+  await app.shot('incomplete_edited_' + label);
+  const served = await app.api('get', '/state');
+  const nodeC = JSON.stringify(served.tree).includes('"id":"C"') ? JSON.stringify(served.tree).match(/"id":"C"[^}]*?"probability":([0-9.e-]+)/) : null;
+  L.check('edited: the edit reached the server (the check is not vacuous)', !!nodeC && Number(nodeC[1]) === 0.002, nodeC && nodeC[1]);
+  L.check('edited: the root shows a dash, marked updating, while the answer is held back', noNumber(det.value) && /updating/.test(det.note) && /no number/.test(det.note), det);
+  L.check('edited: the top bar still says no number', noNumber(bar.value) && /no number/.test(bar.ccf || ''), bar);
+
+  // ---- 3. the answer arrives -----------------------------------------------------------------------------
+  delayMs = 0;
+  releaseAll();
+  await app.settle(1500);
+  await showRoot();
+  bar = await topBar();
+  det = await rootDetails();
+  L.check('answer after the edit: no number in the top bar and a dash on the root, no longer updating',
+    noNumber(bar.value) && /no number/.test(bar.ccf || '') && noNumber(det.value) && !/updating/.test(det.note) && /no number/.test(det.note), { bar, det });
+
+  // ---- 4. a reload, before the first answer ------------------------------------------------------------
+  let release2 = () => {};
+  const held = new Promise((resolve) => { release2 = resolve; });
+  await page.unroute(/\/api\/analysis\/summary/);
+  await page.route(/\/api\/analysis\/summary/, async (route) => {
+    await Promise.race([held, new Promise((r) => setTimeout(r, 6000))]);
+    await route.continue().catch(() => {});
+  });
+  await page.reload();
+  await L.waitBoot(page);
+  await page.waitForTimeout(700); // past the debounce: the request is out and held back
+  bar = await topBar();
+  await showRoot();
+  det = await rootDetails();
+  await app.shot('incomplete_reloaded_' + label);
+  L.check('reload: before the first answer the top bar says updating, with no number', noNumber(bar.value) && /updating/.test(bar.ccf || ''), bar);
+  L.check('reload: before the first answer the root shows a dash, marked as not confirmed', noNumber(det.value) && /updating/.test(det.note) && /not confirmed/.test(det.note), det);
+  release2();
+  await app.settle(1500);
+  await showRoot();
+  bar = await topBar();
+  det = await rootDetails();
+  L.check('reload: after the answer it says no number, in the top bar and on the root', noNumber(bar.value) && /no number/.test(bar.ccf || '') && noNumber(det.value) && /no number/.test(det.note) && !/updating/.test(det.note), { bar, det });
+
+  // ---- 5. the request fails --------------------------------------------------------------------------------
+  await page.unroute(/\/api\/analysis\/summary/);
+  await page.route(/\/api\/analysis\/summary/, async (route) => { await route.abort('failed').catch(() => {}); });
+  await page.reload();
+  await L.waitBoot(page);
+  await app.settle(1500);
+  bar = await topBar();
+  await showRoot();
+  det = await rootDetails();
+  await app.shot('incomplete_unchecked_' + label);
+  L.check('failed request: the top bar says it could not be checked, with no number and a labelled tree walk',
+    noNumber(bar.value) && /could not be checked/.test(bar.ccf || '') && bar.walkHidden === false && /not confirmed/.test(bar.walkLabel || ''), bar);
+  L.check('failed request: the root shows a dash and says it could not be checked', noNumber(det.value) && /could not be checked/.test(det.note), det);
+
+  await app.context.close();
+}
+
+L.runSection('incomplete', run);

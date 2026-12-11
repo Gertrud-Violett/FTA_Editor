@@ -815,7 +815,7 @@ export function initDiagram(container) {
     caption.textContent = captionCcf
       ? t('diagram.ccfGates', 'Boxes above or linking to a CCF member show the min-cut upper bound (MCUB) of the expanded tree, or n/a (CCF) when the cut sets are incomplete. Other boxes show tree-walk values. indep. = independent part.')
       : captionOn && captionKind === 'incomplete'
-      ? t('diagram17.rootIncomplete', 'Top box: no number, the cut sets could not be completed and the tree walk is wrong for this tree (repeated events or XOR). Other boxes: tree-walk values.')
+      ? t('diagram17.rootIncomplete', 'Top box: no number, the cut sets could not be completed and the tree-walk value is not confirmed for this tree (it is wrong with repeated events or XOR). Other boxes: tree-walk values.')
       : captionOn && captionKind === 'capped'
       ? t('diagram17.rootCapped', 'Top box: quick estimate by MCUB from the cut sets the summary kept (capped), with its tree-walk value. Other boxes: tree-walk values.')
       : captionOn

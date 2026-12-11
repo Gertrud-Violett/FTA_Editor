@@ -125,14 +125,18 @@ def test_summary_fallback_on_error_is_truncated_but_not_capped():
     assert out["headlineMethod"] == "treeWalk" and out["mcub"] is None
 
 
-def test_summary_timeout_is_capped(monkeypatch):
+def test_summary_timeout_on_an_exact_tree_walk_is_truncated_but_not_capped(monkeypatch):
+    """Review 193 (second review of C1): on a coherent tree without repeated events the
+    tree walk is exact, so a timeout leaves a correct headline: it is no estimate and
+    is not marked capped. The cut-set list is still unavailable (truncatedBy time)."""
     def slow(*_args, **_kwargs):
         raise cutsets.CutsetError("time", "Cut set analysis exceeded its time budget.")
 
     monkeypatch.setattr(cutsets, "compute", slow)
     out = engine.summary(gate("root", "OR", [leaf("a", 0.1)]), None)
-    assert out["truncated"] is True and out["capped"] is True
-    assert out["headline"] == pytest.approx(0.1)
+    assert out["truncated"] is True and out["truncatedBy"] == ["time"]
+    assert out["capped"] is False
+    assert out["headlineMethod"] == "treeWalk" and out["headline"] == pytest.approx(0.1)
 
 
 # ---- Monte Carlo with an extreme error factor ----------------------------------------

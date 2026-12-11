@@ -44,7 +44,10 @@ export default {
     'headline.cappedNote': 'Quick estimate (summary capped at 2000 cut sets / 2 s) — open the Cut Sets tab for the full result',
     'headline.truncatedNote': 'Cut sets truncated by the document limits',
     'headline.incomplete': 'no number: the cut sets could not be completed',
-    'headline.incomplete.walk': 'tree walk, not valid for this tree (repeated events or XOR); cut sets failed ({reason})',
+    'headline.incomplete.walk': 'tree walk, not confirmed and may be wrong for this tree; cut sets could not be computed ({reason})',
+    'headline.updating': 'updating: no top-event probability yet',
+    'headline.unchecked': 'the top-event probability could not be checked',
+    'headline.unchecked.walk': 'tree walk, not confirmed (the analysis request failed)',
     'headline.incomplete.reason.time': 'time limit',
     'headline.incomplete.reason.error': 'error, e.g. too many voting-gate combinations or a tree that is too deep',
 
@@ -93,7 +96,10 @@ export default {
     'headline.cappedNote': '簡易見積もりです(サマリーはカットセット 2000 件 / 2 秒で打ち切り)— 完全な結果はカットセットタブで確認してください',
     'headline.truncatedNote': 'ドキュメントの制限によりカットセットが打ち切られています',
     'headline.incomplete': '数値なし: カットセットを完了できませんでした',
-    'headline.incomplete.walk': 'ツリー計算(重複事象または XOR のあるこの木では正しくありません)、カットセットが失敗しました({reason})',
+    'headline.incomplete.walk': 'ツリー計算値(未確認で、この木では誤っている可能性があります)、カットセットの計算に失敗しました({reason})',
+    'headline.updating': '更新中: 頂上事象の確率はまだありません',
+    'headline.unchecked': '頂上事象の確率を確認できませんでした',
+    'headline.unchecked.walk': 'ツリー計算値(未確認、解析の要求に失敗しました)',
     'headline.incomplete.reason.time': '時間切れ',
     'headline.incomplete.reason.error': 'エラー(例: 組み合わせ数が多すぎる投票ゲート、深すぎる木)',
 

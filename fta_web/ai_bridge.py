@@ -200,8 +200,12 @@ class WebAgentHandler(AIAgentHandler):
         if self.analysis_section:
             # The summary's first line calls the root's tree-walk value the
             # top-level probability; with the headline below it, say which.
+            # With no headline at all (the cut sets failed on a tree where the
+            # tree walk is wrong) it must not read as the result either.
+            label = (ANALYSIS_NO_NUMBER_LABEL if ANALYSIS_NO_NUMBER in self.analysis_section
+                     else "(tree walk)")
             self.current_fta_context = self.current_fta_context.replace(
-                "- Top-level Probability: ", "- Top-level Probability (tree walk): ", 1
+                "- Top-level Probability: ", "- Top-level Probability %s: " % label, 1
             ) + "\n\n" + self.analysis_section
 
 
@@ -943,6 +947,17 @@ ANALYSIS_NAME_CHARS = 48
 ANALYSIS_HEADER = "--- Analysis results (computed by FTA Editor; use these, do not recompute) ---"
 ANALYSIS_FOOTER = "--- End of analysis results ---"
 
+#: The section when the cut sets failed on a tree where the tree walk is wrong or
+#: not confirmed (``headlineMethod`` "incomplete"): no headline. The handler
+#: relabels the vendored "Top-level Probability" line with ANALYSIS_NO_NUMBER_LABEL.
+ANALYSIS_NO_NUMBER = "Top event probability (headline): none."
+ANALYSIS_NO_NUMBER_LABEL = "(tree walk, not valid for this tree; there is no top-event probability)"
+_INCOMPLETE_REASON_TEXT = {
+    "time": "the time limit was reached",
+    "error": "an error, for example a voting gate with too many combinations or a tree "
+             "that is too deep",
+}
+
 _APPROXIMATION_TEXT = {
     "PAND_APPROX": "priority-AND gate %s is computed as product/n! (the sequence is not "
                    "modelled; the cut sets treat it as AND)",
@@ -970,13 +985,57 @@ def _named(node_id: Any, name: Any) -> str:
     return '%s "%s"' % (node_id, text)
 
 
+def _tree_walk_is_exact(tree: Any, analysis: Any) -> bool:
+    """True when the tree walk is the exact probability of ``tree`` (no repeated
+    event, no XOR gate, no CCF); False when that cannot be shown."""
+    try:
+        try:
+            from .cutsets import _tree_walk_is_exact as exact
+        except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
+            from cutsets import _tree_walk_is_exact as exact  # type: ignore[no-redef]
+        return bool(exact(tree, analysis))
+    except Exception:  # noqa: BLE001 -- the section must never cost the user their AI call
+        return False
+
+
+def _incomplete_section(summary: Dict[str, Any], analysis: Any) -> str:
+    """The section for a headline that is "incomplete": there is no top-event
+    probability, and the tree-walk value is named as not valid for this tree."""
+    reason = _INCOMPLETE_REASON_TEXT["time" if summary.get("incompleteReason") == "time" else "error"]
+    lines = [ANALYSIS_HEADER,
+             "%s The cut sets could not be completed (%s), so there is no top-event "
+             "probability for this tree." % (ANALYSIS_NO_NUMBER, reason)]
+    walk = summary.get("treeWalk")
+    lines.append("Tree walk: %s, not valid for this tree: it takes every branch as independent, "
+                 "which is wrong for a tree with repeated events or XOR gates, and it is not "
+                 "confirmed for any other. Do not report it as the top-event probability; the "
+                 "'Top-level Probability' and every 'Calculated Probability' above are tree-walk "
+                 "values." % (_six(walk) if walk is not None else "not available"))
+    repeated = [e for e in summary.get("repeatedEvents") or [] if isinstance(e, dict)]
+    if repeated:
+        shown = "; ".join(_named(e.get("id"), e.get("name"))
+                          for e in repeated[:ANALYSIS_MAX_REPEATED])
+        more = len(repeated) - ANALYSIS_MAX_REPEATED
+        lines.append("Repeated events (%d), each reached by more than one branch: %s%s."
+                     % (len(repeated), shown, "; and %d more" % more if more > 0 else ""))
+    settings = analysis if isinstance(analysis, dict) else {}
+    lines.append("Mission time: %s h (shown to the user in %s)."
+                 % (_six(settings.get("missionTime")), settings.get("timeUnit") or "h"))
+    lines.append(ANALYSIS_FOOTER)
+    return "\n".join(lines)
+
+
 def analysis_section(tree: Any, mode: Any = "FTA", analysis: Any = None) -> str:
     """The "Analysis results" text appended to the model's context, or "".
 
     "" -- nothing is added, the context is the vendored handler's -- in ETA
     mode (an event tree has no cut sets) and when the cut sets cannot be had
-    (a voting gate too large, the 2 s budget, any failure): the section must
-    never cost the user their AI call.
+    on a tree whose tree walk is exact (a voting gate too large, the 2 s
+    budget, any failure): the section must never cost the user their AI call.
+    When the cut sets cannot be had on any other tree (repeated events, XOR)
+    the section says there is no top-event probability and why, and the
+    handler labels the "Top-level Probability" line as a tree-walk value that
+    is not valid for this tree.
 
     Otherwise, in this order: the headline and its method, with one sentence
     saying that an MCUB headline already counts each repeated event once; the
@@ -990,7 +1049,13 @@ def analysis_section(tree: Any, mode: Any = "FTA", analysis: Any = None) -> str:
     try:
         summary, cut = summary_with_cut_sets(tree, analysis)
     except Exception:  # noqa: BLE001 -- see the docstring
-        return ""
+        # Nothing is known about the cut sets: the vendored context stands only
+        # where the tree walk is exact; otherwise say there is no number.
+        if _tree_walk_is_exact(tree, analysis):
+            return ""
+        return _incomplete_section({"incompleteReason": "error"}, analysis)
+    if isinstance(summary, dict) and summary.get("headlineMethod") == "incomplete":
+        return _incomplete_section(summary, analysis)
     if not isinstance(cut, dict) or not isinstance(summary, dict):
         return ""
 

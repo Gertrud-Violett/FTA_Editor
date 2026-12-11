@@ -341,11 +341,11 @@ NA_COMMENT = ("The cut sets are incomplete, so the probability of this gate with
 TREE_WALK_NOTE = "the Events sheet shows this value for the top event"
 
 #: The top event's cells when the headline is incomplete (the cut sets failed
-#: or timed out on a tree where the tree walk is wrong), and the note on the
+#: or timed out on a tree where the tree walk is not confirmed), and the note on the
 #: Analysis sheet's "Tree walk" row then.
 INCOMPLETE_TEXT = "n/a (incomplete)"
-INCOMPLETE_WALK_NOTE = ("not the top-event probability: the cut sets are incomplete and the "
-                        "tree walk is wrong for this tree")
+INCOMPLETE_WALK_NOTE = ("not the top-event probability: the cut sets are incomplete, so this "
+                        "tree-walk value is not confirmed and may be wrong")
 
 
 def document_summary(core) -> Optional[Dict[str, Any]]:
@@ -449,9 +449,9 @@ def _replace_sheet(wb, title: str):
 def root_comment(head: Dict[str, Any]) -> str:
     """The comment on the root's "Calculated probability" cell."""
     if head.get("method") == "incomplete":
-        return ("No number: the cut sets could not be completed (%s), and the tree walk is "
-                "wrong for a tree with repeated events or XOR gates, so the top-event "
-                "probability is not available. See the %s sheet."
+        return ("No number: the cut sets could not be completed (%s), so the tree-walk value is "
+                "not confirmed and may be wrong (it is wrong for a tree with repeated events "
+                "or XOR gates); the top-event probability is not available. See the %s sheet."
                 % (head.get("reason") or "error", ANALYSIS_SHEET))
     text = ("Tree-walk value. The top-event probability (headline) is %r by MCUB, "
             "which counts each repeated event once: see the %s sheet."
@@ -516,7 +516,7 @@ def _write_events(wb, tree: Any, sig_figs: int, head: Optional[Dict[str, Any]] =
 
         cell = ws.cell(row=2, column=EVENT_HEADERS.index("Calculated probability") + 1)
         if head.get("method") == "incomplete":
-            cell.value = INCOMPLETE_TEXT  # no number: the tree walk is wrong for this tree
+            cell.value = INCOMPLETE_TEXT  # no number: the tree walk is not confirmed for this tree
         cell.comment = Comment(root_comment(head), "FTA Editor")
     ws.freeze_panes = "C2"
     ws.auto_filter.ref = "A1:%s%d" % (get_column_letter(len(EVENT_HEADERS)), max(ws.max_row, 1))

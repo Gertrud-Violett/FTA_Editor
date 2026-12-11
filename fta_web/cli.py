@@ -532,10 +532,10 @@ def human_block(entry: Dict[str, Any], command: str, rows: List[Dict[str, Any]],
             if s.get(key) is not None:
                 lines.append("  %-10s %s" % (key, format_prob(s.get(key), sf)))
         if s.get("headlineMethod") == "incomplete" and s.get("incompleteReason"):
-            # No number: the cut sets failed (reason "time" or "error") and the tree walk
-            # is wrong for a tree with repeated events or XOR gates.
-            lines.append("  No top-event probability: the cut sets are incomplete (%s) and the "
-                         "tree walk is wrong for this tree." % s["incompleteReason"])
+            # No number: the cut sets failed (reason "time" or "error"), so the tree-walk
+            # value is not confirmed (it is wrong for a tree with repeated events or XOR).
+            lines.append("  No top-event probability: the cut sets are incomplete (%s); the "
+                         "tree-walk value is not confirmed and may be wrong." % s["incompleteReason"])
         elif s.get("capped") and s.get("headlineMethod") == "mcub":
             lines.append("  Estimate: the summary's caps cut the cut sets short; "
                          "run 'cutsets' for the full result.")

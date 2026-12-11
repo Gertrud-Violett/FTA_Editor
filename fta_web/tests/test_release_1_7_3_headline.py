@@ -81,11 +81,12 @@ class TestRootHeadlineRule:
 
         core = core_of(CHALLENGER)
         monkeypatch.setattr(cutsets, "compute", lambda *a, **k: (_ for _ in ()).throw(
-            cutsets.CutsetError("out of time")))
+            cutsets.CutsetError("time", "out of time")))
 
         head = engine.diagram_headline(core.get_data(), core.analysis, core.mode)
 
         assert head["method"] == "incomplete"
+        assert head["reason"] == "time"  # the real path (CutsetError("time", ...)), not a TypeError
         assert "value" not in head
 
     def test_the_cheap_check_never_misses_an_mcub_headline(self):
@@ -513,14 +514,17 @@ class TestTheFrontendFollowsTheSameRule:
 
     def test_the_shell_rule_is_the_servers(self):
         """main.js rootHeadline(): MCUB (a capped one marked as such) or no number at
-        all, a finite number, and computed for the tree on screen."""
+        all, a finite number, and computed for the tree on screen. (Review 193 C1: for
+        another tree it is no longer null -- the previous state stays, marked
+        updating, with no number; the behaviour is run in
+        test_review_193_c1_headline_fallback.py.)"""
         source = (STATIC / "main.js").read_text(encoding="utf-8")
         fn = re.search(r"^function rootHeadline\(\) \{(.*?)\n\}", source, re.S | re.M).group(1)
 
-        assert "headline.method !== 'mcub' && !noNumber" in fn
+        assert "method !== 'mcub' && !noNumber && !unknown" in fn
         assert "capped: Boolean(headline.capped)" in fn
         assert "Number.isFinite(headline.value)" in fn
-        assert "headline.tree !== store.state.tree" in fn
+        assert "headline.tree !== store.state.tree" in fn and "updating: true" in fn
         assert "tree: forTree," in source
         assert "window.dispatchEvent(new CustomEvent('fta:headline'));" in source
 

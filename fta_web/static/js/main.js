@@ -572,8 +572,13 @@ const STRINGS = {
     'details.calcMcubTitle': 'The top event shows the headline: the min-cut upper bound (MCUB), which counts each repeated event once. The tree walk takes every branch as independent.',
     'details.calcCapped': '(MCUB, estimate: cut sets capped) · tree walk {walk}',
     'details.calcCappedTitle': 'The top event shows the headline, a quick estimate by the min-cut upper bound (MCUB) from the cut sets the summary kept (capped at 2000 sets / 2 s). Open the Cut Sets tab for the full result.',
-    'details.calcIncomplete': '(no number: cut sets incomplete) · tree walk {walk}, not valid for this tree',
-    'details.calcIncompleteTitle': 'The cut sets could not be completed, and the tree walk is wrong for a tree with repeated events or XOR gates, so the top event has no probability.',
+    'details.calcIncomplete': '(no number: cut sets incomplete) · tree walk {walk}, not confirmed',
+    'details.calcIncompleteTitle': 'The cut sets could not be completed, so the tree walk is not confirmed (it is wrong for a tree with repeated events or XOR gates) and the top event has no probability.',
+    'details.calcPending': '(updating: no top-event probability yet) · tree walk {walk}, not confirmed',
+    'details.calcPendingTitle': 'The top-event probability is being calculated. The tree walk is not shown as the result, because it is wrong for a tree with repeated events or XOR gates.',
+    'details.calcUnchecked': '(could not be checked) · tree walk {walk}, not confirmed',
+    'details.calcUncheckedTitle': 'The analysis request failed, so the top-event probability could not be checked. The tree walk is not confirmed and may be wrong for a tree with repeated events or XOR gates.',
+    'details.calcUpdating': 'updating…',
 
     'dialog.title': 'Dialog',
     'dialog.confirmTitle': 'Confirm',
@@ -1013,8 +1018,13 @@ const STRINGS = {
     'details.calcMcubTitle': '頂上事象には、重複事象を1回だけ数える最小カット上限（MCUB）を表示しています。ツリー計算はすべての枝を独立として扱います。',
     'details.calcCapped': '（MCUB、推定値: カットセット打ち切り）・ツリー計算値 {walk}',
     'details.calcCappedTitle': '頂上事象には、サマリーが残したカットセットから求めた最小カット上限（MCUB）の簡易見積もりを表示しています（2000 件 / 2 秒で打ち切り）。完全な結果はカットセットタブで確認してください。',
-    'details.calcIncomplete': '（数値なし: カットセット不完全）・ツリー計算値 {walk}（この木では正しくありません）',
-    'details.calcIncompleteTitle': 'カットセットを完了できず、重複事象または XOR ゲートのある木ではツリー計算が正しくないため、頂上事象の確率はありません。',
+    'details.calcIncomplete': '（数値なし: カットセット不完全）・ツリー計算値 {walk}（未確認）',
+    'details.calcIncompleteTitle': 'カットセットの計算を完了できず、ツリー計算値は未確認です（重複事象または XOR ゲートのある木では正しくありません）。そのため頂上事象の確率はありません。',
+    'details.calcPending': '（更新中: 頂上事象の確率はまだありません）・ツリー計算値 {walk}（未確認）',
+    'details.calcPendingTitle': '頂上事象の確率を計算しています。重複事象または XOR ゲートのある木ではツリー計算値は正しくないため、結果としては表示しません。',
+    'details.calcUnchecked': '（確認できませんでした）・ツリー計算値 {walk}（未確認）',
+    'details.calcUncheckedTitle': '解析の要求に失敗したため、頂上事象の確率を確認できませんでした。ツリー計算値は未確認で、重複事象または XOR ゲートのある木では誤っている可能性があります。',
+    'details.calcUpdating': '更新中…',
 
     'dialog.title': 'ダイアログ',
     'dialog.confirmTitle': '確認',
@@ -1225,24 +1235,33 @@ function setHeadline(next) {
 }
 
 /**
- * The MCUB headline the root node shows instead of its own tree-walk value,
- * as `{value}`, or null: the same rule as the server's `engine.root_headline`
- * (the diagram's top box) -- the headline is the MCUB and the summary's own
- * caps did not cut it short. Null also while the headline on screen was
- * computed for an earlier tree (it is refreshed ~0.4 s after an edit): the
- * root then shows its tree-walk value, never an MCUB of another document.
+ * What the root node shows instead of its own tree-walk value, as
+ * `{value, capped?, incomplete?, pending?, unchecked?, updating?}`, or null: the
+ * same rule as the server's `engine.root_headline` (the diagram's top box) --
+ * the MCUB (marked when the summary's own caps cut it short) or no number at
+ * all (`value` null: the cut sets failed on a tree where the tree walk is wrong).
+ *
+ * The root never shows a bare tree-walk number while the answer for the tree on
+ * screen is not in. Before the first answer (`pending`) and after a failed
+ * request (`unchecked`) there is no number. After an edit the headline on screen
+ * was computed for an earlier tree (it is refreshed ~0.4 s later): the previous
+ * state (MCUB, capped, incomplete) stays, marked `updating`, with no number --
+ * never an MCUB of another document. Null (the number stays) only where the last
+ * answer was an exact tree walk, a CCF headline covers the root, or ETA.
  */
 function rootHeadline() {
   if (!headline) return null;
-  // No number (the cut sets failed on a tree where the tree walk is wrong): the
-  // root shows a dash, never its tree-walk value. (A CCF incomplete headline is
-  // covered by ccfGate().)
-  const noNumber = headline.method === 'incomplete' && !headline.ccfIncomplete;
-  if (headline.method !== 'mcub' && !noNumber) return null;
+  const method = headline.method;
+  // A CCF incomplete headline is covered by ccfGate().
+  const noNumber = method === 'incomplete' && !headline.ccfIncomplete;
+  const unknown = method === 'pending' || method === 'unchecked';
+  if (method !== 'mcub' && !noNumber && !unknown) return null;
   // A document with an applied CCF group: the root is covered by ccfGate().
   if (Number(headline.ccfApplied) > 0) return null;
-  if (!store.state || headline.tree !== store.state.tree) return null;
-  if (noNumber) return { value: null, incomplete: true };
+  if (unknown) return { value: null, pending: method === 'pending', unchecked: method === 'unchecked' };
+  const stale = !store.state || headline.tree !== store.state.tree;
+  if (noNumber) return { value: null, incomplete: true, updating: stale };
+  if (stale) return { value: null, capped: Boolean(headline.capped), updating: true };
   if (typeof headline.value !== 'number' || !Number.isFinite(headline.value)) return null;
   return { value: headline.value, capped: Boolean(headline.capped) };
 }
@@ -1282,7 +1301,8 @@ function renderHeadline() {
   if (marker) {
     const lines = [];
     // A non-CCF incomplete headline says so itself (renderHeadlineCcf); no cap note beside it.
-    const shown = Boolean(headline) && (headline.method !== 'incomplete' || Boolean(headline.ccfIncomplete));
+    const shown = Boolean(headline)
+      && (!['incomplete', 'pending', 'unchecked'].includes(headline.method) || Boolean(headline.ccfIncomplete));
     if (shown && headline.capped) lines.push(t('headline.cappedNote'));
     if (shown && headline.truncated) lines.push(t('headline.truncatedNote'));
     marker.hidden = !(lines.length && advanced);
@@ -1341,23 +1361,32 @@ function renderHeadlineCcf() {
   // No number because the cut sets failed on a tree where the tree walk is wrong
   // (not a CCF matter): the same two spans say so and show the tree walk, labelled.
   const noNumber = Boolean(headline) && headline.method === 'incomplete' && !incomplete;
+  // No answer yet (first load) or the request failed: no number either, and the
+  // text says which of the two it is. After a failure the tree-walk value stays
+  // beside it, labelled as not confirmed.
+  const pending = Boolean(headline) && headline.method === 'pending';
+  const unchecked = Boolean(headline) && headline.method === 'unchecked';
 
   let ccfText = '';
   if (incomplete) ccfText = t('headline.ccf.incomplete');
   else if (noNumber) ccfText = t('headline.incomplete');
+  else if (pending) ccfText = t('headline.updating');
+  else if (unchecked) ccfText = t('headline.unchecked');
   else if (applied > 0) ccfText = applied === 1 ? t('headline.ccf.includes1') : t('headline.ccf.includes', { n: applied });
   ccfEl.textContent = ccfText;
   ccfEl.title = ccfText;
   ccfEl.hidden = !ccfText;
 
-  walkEl.hidden = !(incomplete || noNumber);
-  if (incomplete || noNumber) {
+  walkEl.hidden = !(incomplete || noNumber || unchecked);
+  if (incomplete || noNumber || unchecked) {
     const key = CCF_REASON_KEYS[headline.ccfReason] || 'error';
-    walkEl.querySelector('.headline__walk-label').textContent = noNumber
-      ? t('headline.incomplete.walk', {
-          reason: t('headline.incomplete.reason.' + (headline.incompleteReason === 'time' ? 'time' : 'error')),
-        })
-      : t('headline.ccf.walk', { reason: t('headline.ccf.reason.' + key) });
+    walkEl.querySelector('.headline__walk-label').textContent = unchecked
+      ? t('headline.unchecked.walk')
+      : noNumber
+        ? t('headline.incomplete.walk', {
+            reason: t('headline.incomplete.reason.' + (headline.incompleteReason === 'time' ? 'time' : 'error')),
+          })
+        : t('headline.ccf.walk', { reason: t('headline.ccf.reason.' + key) });
     const walk = headline.walk;
     walkEl.querySelector('.headline__walk-value').textContent =
       typeof walk === 'number' && Number.isFinite(walk) ? formatProb(walk, getSigFigs()) : '—';
@@ -1562,9 +1591,12 @@ function onDocumentMaybeChanged(state) {
 
 function scheduleHeadline() {
   if (headlineTimer) window.clearTimeout(headlineTimer);
-  // Before the first server answer (and in ETA mode) show the tree-walk value
-  // at once; afterwards the previous figure stays until the new one arrives.
-  if (!headline || isEtaMode()) setHeadline({ value: rootCalculated(), method: 'treeWalk', ...(isEtaMode() ? ccfEtaFields() : {}) });
+  // Before the first server answer the top bar says it is updating, with no
+  // number (the tree walk is wrong for a tree with repeated events or XOR gates);
+  // afterwards the previous figure stays until the new one arrives. An event
+  // tree has no cut sets: its tree-walk value is shown at once.
+  if (isEtaMode()) setHeadline({ value: rootCalculated(), method: 'treeWalk', eta: true, ...ccfEtaFields() });
+  else if (!headline || headline.eta) setHeadline({ value: null, method: 'pending', tree: store.state && store.state.tree });
   headlineTimer = window.setTimeout(refreshHeadline, HEADLINE_DEBOUNCE_MS);
 }
 
@@ -1574,7 +1606,7 @@ async function refreshHeadline() {
   if (sessionLost || !store.state) return;
   if (isEtaMode()) {
     // An event tree has no cut sets: show the root's calculated value, no badge.
-    setHeadline({ value: rootCalculated(), method: 'treeWalk', ...ccfEtaFields() });
+    setHeadline({ value: rootCalculated(), method: 'treeWalk', eta: true, ...ccfEtaFields() });
     return;
   }
   try {
@@ -1623,8 +1655,9 @@ async function refreshHeadline() {
     });
   } catch (_err) {
     if (seq !== headlineSeq) return;
-    // Silent fallback: the headline is a convenience, not worth a toast.
-    setHeadline({ value: rootCalculated(), method: 'treeWalk' });
+    // No toast, but never a bare number either: the top bar says the top-event
+    // probability could not be checked, with the tree-walk value labelled as not confirmed.
+    setHeadline({ value: null, method: 'unchecked', walk: rootCalculated(), tree: store.state && store.state.tree });
   }
 }
 

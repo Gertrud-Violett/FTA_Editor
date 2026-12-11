@@ -325,3 +325,322 @@ class TestTheCatalogsHaveBothLanguages:
         for key in ("details.calcCapped", "details.calcCappedTitle", "details.calcIncomplete",
                     "details.calcIncompleteTitle"):
             assert main.count("'%s':" % key) == 2, key
+
+    def test_the_second_review_keys_exist_in_english_and_japanese(self):
+        shell = (STATIC / "i18n" / "shell17.js").read_text(encoding="utf-8")
+        main = (STATIC / "main.js").read_text(encoding="utf-8")
+
+        for key in ("headline.updating", "headline.unchecked", "headline.unchecked.walk"):
+            assert shell.count("'%s':" % key) == 2, key
+        for key in ("details.calcPending", "details.calcPendingTitle", "details.calcUnchecked",
+                    "details.calcUncheckedTitle", "details.calcUpdating"):
+            assert main.count("'%s':" % key) == 2, key
+
+    def test_the_japanese_texts_say_the_calculation_failed_not_that_the_cut_sets_failed(self):
+        """A cut set is a result, not an actor: "カットセットが失敗しました" read oddly."""
+        shell = (STATIC / "i18n" / "shell17.js").read_text(encoding="utf-8")
+
+        assert "カットセットが失敗" not in shell
+        assert "カットセットの計算に失敗しました({reason})" in shell
+        for name in ("main.js", "i18n/diagram.js", "i18n/shell17.js"):
+            assert "カットセットが失敗" not in (STATIC / name).read_text(encoding="utf-8"), name
+
+
+# ---------------------------------------------------------------------------------------
+# Second review of C1
+# ---------------------------------------------------------------------------------------
+
+
+class TestADeepTreeNeverFailsTheDiagramLabel:
+    def test_the_diagram_summary_of_a_chain_too_deep_to_copy_is_the_incomplete_record(self):
+        """``copy.deepcopy`` of a chain of 260+ levels raises RecursionError; it was
+        outside the try of ``diagram_summary`` although a label must never fail the diagram."""
+        tree = deep_chain(1500)
+
+        summary = engine.diagram_summary(tree, None, "FTA")
+        head = engine.diagram_headline(tree, None, "FTA")
+
+        assert summary is not None and summary["headlineMethod"] == "incomplete"
+        assert head["method"] == "incomplete" and head["reason"] == "error"
+
+    def test_a_deep_chain_of_a_few_hundred_levels(self):
+        head = engine.diagram_headline(deep_chain(300), None, "FTA")
+
+        assert head is not None and head["method"] in ("incomplete", "mcub")
+
+
+class TestATimeoutOnAnExactTreeWalkIsNotAnEstimate:
+    def test_the_headline_is_the_tree_walk_and_is_not_capped(self, monkeypatch):
+        fail_cut_sets(monkeypatch, "time")
+
+        s = summary_of(walk_only_tree())
+
+        assert s["headlineMethod"] == "treeWalk" and s["headline"] == s["treeWalk"]
+        assert s["capped"] is False
+        assert s["truncated"] is True and s["truncatedBy"] == ["time"]  # the cut-set list is unavailable
+
+    def test_a_tree_that_is_not_exact_keeps_the_capped_flag(self, monkeypatch):
+        fail_cut_sets(monkeypatch, "time")
+
+        s = summary_of(example_tree())
+
+        assert s["headlineMethod"] == "incomplete" and s["capped"] is True
+
+
+class TestTheTextsFitBothCases:
+    """The summary may be incomplete because the tree walk is wrong (repeated events,
+    XOR) or because nothing could be computed (a tree too deep): never say only the first."""
+
+    @pytest.fixture
+    def core(self):
+        return simple_core(example_tree())
+
+    def test_the_validation_text_for_failed_cut_sets_says_either_direction(self, core):
+        signal = cutsets.truncation_signal(core.get_data(), core.analysis)
+
+        issue = [i for i in lint.run(core.get_data(), core.analysis, extra={"cutsets": signal})
+                 if i["code"] == "CUTSETS_TRUNCATED"][0]
+
+        assert "underestimated" not in issue["message"]
+        assert "wrong, in either direction" in issue["message"] and "(error)" in issue["message"]
+        assert issue["params"]["reason"] == "error"
+
+    def test_a_timeout_says_the_same(self, monkeypatch, core):
+        fail_cut_sets(monkeypatch, "time")
+        signal = cutsets.truncation_signal(core.get_data(), core.analysis)
+
+        issue = [i for i in lint.run(core.get_data(), core.analysis, extra={"cutsets": signal})
+                 if i["code"] == "CUTSETS_TRUNCATED"][0]
+
+        assert signal["truncatedBy"] == ["time"] and "(time)" in issue["message"]
+        assert "either direction" in issue["message"]
+
+    def test_a_limit_that_cut_the_list_short_still_says_underestimated(self, core):
+        issue = [i for i in lint.run(core.get_data(), core.analysis, extra={"cutsets": {
+            "truncated": True, "truncatedBy": ["order", "count"], "count": 3}})
+                 if i["code"] == "CUTSETS_TRUNCATED"][0]
+
+        assert issue["message"].endswith("results may be underestimated.")
+
+    def test_the_command_line(self, core):
+        from fta_web import cli
+
+        entry = {"file": "x.json", "mode": "FTA", "title": "t", "results": {
+            "summary": engine.summary(core.get_data(), core.analysis), "events": []}}
+
+        text = cli.human_block(entry, "quantify", [], 3)
+
+        assert "tree-walk value is not confirmed and may be wrong" in text
+        assert "tree walk is wrong for this tree" not in text
+
+    def test_the_workbook_notes(self):
+        assert "not confirmed" in excel_events.INCOMPLETE_WALK_NOTE
+        assert "is wrong for this tree" not in excel_events.INCOMPLETE_WALK_NOTE
+        assert "not confirmed" in excel_events.root_comment({"method": "incomplete", "reason": "error"})
+
+    @pytest.mark.parametrize("lang,needle,absent", [
+        ("en", "not confirmed and may be wrong", "is wrong for this tree"),
+        ("ja", "確認できないため誤っている可能性があります", "ツリー計算は正しくありません"),
+    ])
+    def test_the_report_texts(self, lang, needle, absent):
+        for key in ("headline.incomplete", "diagram.rootIncomplete"):
+            text = report_docx.L10N[lang][key]
+            assert absent not in text, (lang, key)
+        assert needle in report_docx.L10N[lang]["headline.incomplete"]
+        assert "{w}" in report_docx.L10N[lang]["diagram.rootIncomplete"]
+        assert "カットセットが失敗" not in report_docx.L10N["ja"]["headline.incomplete"]
+
+
+# ---------------------------------------------------------------------------------------
+# The browser's rules, run in node
+# ---------------------------------------------------------------------------------------
+
+import json  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+MAIN_JS = STATIC / "main.js"
+
+
+def _fn_source(name, is_async=False):
+    """The source of the top-level function ``name`` of main.js."""
+    source = MAIN_JS.read_text(encoding="utf-8")
+    pattern = r"^%sfunction %s\(.*?\n\}" % ("async " if is_async else "", name)
+    return re.search(pattern, source, re.S | re.M).group(0)
+
+
+def _run(script):
+    out = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True,
+                         text=True, encoding="utf-8", check=True, timeout=60).stdout
+    return json.loads(out)
+
+
+def _root_headline(headline, same_tree=True):
+    script = (
+        "const treeA = {id: 'r'}; const treeB = {id: 'r'};\n"
+        "const store = {state: {tree: %s}};\n"
+        "const headline = %s ? Object.assign({}, %s, {tree: treeA}) : null;\n"
+        % ("treeA" if same_tree else "treeB", "true" if headline is not None else "false",
+           json.dumps(headline))
+        + _fn_source("rootHeadline")
+        + "\nconsole.log(JSON.stringify(rootHeadline()));\n"
+    )
+    return _run(script)
+
+
+@needs_node
+class TestTheRootNeverShowsABareNumberWhileTheAnswerIsMissing:
+    """main.js rootHeadline(), the rule behind Node Details of the root."""
+
+    def test_before_the_first_answer_there_is_no_number(self):
+        assert _root_headline({"method": "pending", "value": None}) == {
+            "value": None, "pending": True, "unchecked": False}
+
+    def test_after_a_failed_request_there_is_no_number(self):
+        assert _root_headline({"method": "unchecked", "value": None, "walk": 0.1}) == {
+            "value": None, "pending": False, "unchecked": True}
+
+    def test_an_incomplete_headline_stays_incomplete_after_an_edit_marked_updating(self):
+        head = {"method": "incomplete", "value": None, "incompleteReason": "error"}
+
+        assert _root_headline(head, same_tree=True) == {"value": None, "incomplete": True, "updating": False}
+        assert _root_headline(head, same_tree=False) == {"value": None, "incomplete": True, "updating": True}
+
+    def test_an_mcub_headline_stays_mcub_after_an_edit_marked_updating_without_the_old_number(self):
+        head = {"method": "mcub", "value": 0.0684}
+
+        assert _root_headline(head, same_tree=True) == {"value": 0.0684, "capped": False}
+        assert _root_headline(head, same_tree=False) == {"value": None, "capped": False, "updating": True}
+        assert _root_headline(dict(head, capped=True), same_tree=False) == {
+            "value": None, "capped": True, "updating": True}
+
+    def test_an_exact_tree_walk_keeps_showing_the_number(self):
+        assert _root_headline({"method": "treeWalk", "value": 0.28}, same_tree=False) is None
+        assert _root_headline({"method": "treeWalk", "value": 0.28}, same_tree=True) is None
+
+    def test_nothing_without_a_headline_and_with_a_ccf_gate(self):
+        assert _root_headline(None) is None
+        assert _root_headline({"method": "mcub", "value": 0.1, "ccfApplied": 1}, same_tree=False) is None
+        assert _root_headline({"method": "incomplete", "ccfIncomplete": True, "value": None}) is None
+
+
+def _headline_script(headline, sig="3"):
+    """renderHeadline and renderHeadlineCcf of main.js over a stand-in DOM."""
+    source = MAIN_JS.read_text(encoding="utf-8")
+    ccf_keys = re.search(r"^const CCF_REASON_KEYS = .*?;$", source, re.M).group(0)
+    return (
+        "function el() { const e = {textContent: '', title: '', hidden: false, previousElementSibling: null,"
+        " classList: {contains: () => false}, removeAttribute() { this.title = ''; }, setAttribute() {},"
+        " children: {}, querySelector(s) { return this.children[s] || (this.children[s] = el()); }};"
+        " return e; }\n"
+        "const dom = {};\n"
+        "const $ = (s) => dom[s] || (dom[s] = el());\n"
+        "const t = (k, p) => k + (p ? '|' + JSON.stringify(p) : '');\n"
+        "const formatProb = (v) => 'P(' + v + ')';\n"
+        "const getSigFigs = () => %s; const advanced = true; const language = 'en';\n" % sig
+        + "let ccfInfo = null; const headline = %s;\n" % json.dumps(headline)
+        + ccf_keys + "\n"
+        + _fn_source("renderHeadline") + "\n" + _fn_source("renderHeadlineCcf") + "\n"
+        + "renderHeadline();\n"
+        "console.log(JSON.stringify({value: $('#headline-value').textContent, badgeHidden: $('#headline-badge').hidden,"
+        " ccf: $('#headline-ccf').textContent, ccfHidden: $('#headline-ccf').hidden,"
+        " walkHidden: $('#headline-walk').hidden,"
+        " walkLabel: $('#headline-walk').querySelector('.headline__walk-label').textContent,"
+        " walkValue: $('#headline-walk').querySelector('.headline__walk-value').textContent,"
+        " markerHidden: $('#headline-marker').hidden}));\n"
+    )
+
+
+@needs_node
+class TestTheTopBarNeverShowsABareNumber:
+    def test_before_the_first_answer_it_says_updating_with_no_number(self):
+        out = _run(_headline_script({"method": "pending", "value": None}))
+
+        assert out["value"] == "—" and out["ccf"] == "headline.updating" and not out["ccfHidden"]
+        assert out["walkHidden"] is True and out["badgeHidden"] is True
+
+    def test_after_a_failed_request_it_says_it_could_not_be_checked_and_marks_the_walk(self):
+        out = _run(_headline_script({"method": "unchecked", "value": None, "walk": 0.00012}))
+
+        assert out["value"] == "—"
+        assert out["ccf"] == "headline.unchecked" and not out["ccfHidden"]
+        assert out["walkHidden"] is False
+        assert out["walkLabel"] == "headline.unchecked.walk" and out["walkValue"] == "P(0.00012)"
+
+    def test_an_incomplete_answer_shows_the_reason_and_no_number(self):
+        out = _run(_headline_script({"method": "incomplete", "value": None, "incompleteReason": "time",
+                                     "walk": 0.00012, "capped": True, "truncated": True}))
+
+        assert out["value"] == "—" and out["ccf"] == "headline.incomplete"
+        assert "headline.incomplete.reason.time" in out["walkLabel"]
+        assert out["markerHidden"] is True  # no "quick estimate" note beside it
+
+    def test_an_exact_tree_walk_after_a_timeout_is_no_quick_estimate(self):
+        out = _run(_headline_script({"method": "treeWalk", "value": 0.0101, "capped": False,
+                                     "truncated": False}))
+
+        assert out["value"] == "P(0.0101)" and out["markerHidden"] is True and out["ccfHidden"] is True
+
+
+def _schedule_script(first, eta, state_tree="'T'"):
+    return (
+        "const calls = [];\n"
+        "const store = {state: {tree: %s}};\n" % state_tree
+        + "let headline = %s; let headlineTimer = null; const HEADLINE_DEBOUNCE_MS = 400;\n" % json.dumps(first)
+        + "const window = {clearTimeout() {}, setTimeout() { return 1; }};\n"
+        "const isEtaMode = () => %s; const ccfEtaFields = () => ({});\n" % ("true" if eta else "false")
+        + "const rootCalculated = () => 0.00012; const refreshHeadline = () => {};\n"
+        "function setHeadline(h) { calls.push(h); headline = h; }\n"
+        + _fn_source("scheduleHeadline")
+        + "\nscheduleHeadline();\nconsole.log(JSON.stringify(calls));\n"
+    )
+
+
+@needs_node
+class TestTheHeadlineStatesInTheShell:
+    def test_the_first_schedule_is_pending_not_the_tree_walk(self):
+        calls = _run(_schedule_script(None, eta=False))
+
+        assert len(calls) == 1 and calls[0]["method"] == "pending" and calls[0]["value"] is None
+
+    def test_a_later_schedule_keeps_the_previous_answer(self):
+        assert _run(_schedule_script({"method": "mcub", "value": 0.1}, eta=False)) == []
+
+    def test_an_event_tree_shows_its_tree_walk_at_once(self):
+        calls = _run(_schedule_script(None, eta=True))
+
+        assert calls[0]["method"] == "treeWalk" and calls[0]["value"] == 0.00012
+
+    def test_a_fault_tree_after_an_event_tree_is_pending_again(self):
+        calls = _run(_schedule_script({"method": "treeWalk", "value": 0.3, "eta": True}, eta=False))
+
+        assert calls[0]["method"] == "pending"
+
+    def test_a_failed_summary_request_is_unchecked_not_a_tree_walk(self):
+        script = (
+            "const calls = [];\n"
+            "const store = {state: {tree: {}}};\n"
+            "let headline = null; let headlineTimer = null; let headlineSeq = 0; let sessionLost = false;\n"
+            "const isEtaMode = () => false; const ccfEtaFields = () => ({});\n"
+            "const rootCalculated = () => 0.00012;\n"
+            "const api = {get: async () => { throw new Error('offline'); }};\n"
+            "function setHeadline(h) { calls.push(h); headline = h; }\n"
+            + _fn_source("refreshHeadline", is_async=True)
+            + "\nawait refreshHeadline();\nconsole.log(JSON.stringify(calls));\n"
+        )
+
+        calls = _run(script)
+
+        assert len(calls) == 1
+        assert calls[0]["method"] == "unchecked" and calls[0]["value"] is None
+        assert calls[0]["walk"] == 0.00012
+
+    def test_the_source_reads_the_way_the_tests_above_assume(self):
+        main = MAIN_JS.read_text(encoding="utf-8")
+        details = (STATIC / "details.js").read_text(encoding="utf-8")
+
+        assert "setHeadline({ value: rootCalculated(), method: 'treeWalk' });" not in main
+        assert "'details.calc' + headKey" in details and "details.calcUpdating" in details
+        assert "head.updating" in details and "noValue ? '—'" in details

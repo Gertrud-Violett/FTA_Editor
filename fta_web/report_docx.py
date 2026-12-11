@@ -447,8 +447,9 @@ L10N: Dict[str, Dict[str, str]] = {
         "method.treeWalk": "Tree walk",
         "method.incomplete": "incomplete, no number",
         "headline.incomplete": "There is no top-event probability: the cut sets could not be "
-                               "completed ({reason}), and the tree walk is wrong for a tree with "
-                               "repeated events or XOR gates.",
+                               "completed ({reason}), so the tree-walk value is not confirmed and "
+                               "may be wrong (it is wrong for a tree with repeated events or XOR "
+                               "gates).",
         "headline.incomplete.time": "time limit reached",
         "headline.incomplete.error": "error, for example a voting gate with too many "
                                      "combinations or a tree that is too deep",
@@ -480,8 +481,8 @@ L10N: Dict[str, Dict[str, str]] = {
                               "summary kept (capped), with its tree-walk value ({w}) beside it. "
                               "Every other box shows its tree-walk value.",
         "diagram.rootIncomplete": "The top box shows no number: the headline is incomplete (the "
-                                  "tree walk, {w}, is wrong for this tree). Every other box "
-                                  "shows its tree-walk value.",
+                                  "tree-walk value, {w}, is not confirmed for this tree). Every "
+                                  "other box shows its tree-walk value.",
         "eventTable": "Basic events",
         "cutsets": "Minimal cut sets",
         "cutsets.summary": "Showing {shown} of {total} cut sets.",
@@ -521,8 +522,9 @@ L10N: Dict[str, Dict[str, str]] = {
         "method.mcub": "MCUB(ミニマルカット上限)",
         "method.treeWalk": "ツリー計算",
         "method.incomplete": "不完全(数値なし)",
-        "headline.incomplete": "頂上事象の発生確率はありません。カットセットを完了できず({reason})、"
-                               "重複事象または XOR ゲートのある木ではツリー計算は正しくありません。",
+        "headline.incomplete": "頂上事象の発生確率はありません。カットセットの計算を完了できず({reason})、"
+                               "ツリー計算値は確認できないため誤っている可能性があります"
+                               "(重複事象または XOR ゲートのある木では正しくありません)。",
         "headline.incomplete.time": "時間切れ",
         "headline.incomplete.error": "エラー(例: 組み合わせ数が多すぎる投票ゲート、深すぎる木)",
         "headline.capped": "推定値です。サマリーがカットセットを途中で打ち切りました"
@@ -551,7 +553,7 @@ L10N: Dict[str, Dict[str, str]] = {
         "diagram.rootCapped": "最上段の箱は、サマリーが残したカットセットから求めた MCUB の推定値 ({v}) と、"
                               "その横にツリー計算値 ({w}) を示します。その他の箱はツリー計算値です。",
         "diagram.rootIncomplete": "最上段の箱に数値はありません。頂上事象は不完全です"
-                                  "(この木ではツリー計算値 {w} は正しくありません)。"
+                                  "(この木ではツリー計算値 {w} は確認できていません)。"
                                   "その他の箱はツリー計算値です。",
         "eventTable": "基本事象",
         "cutsets": "ミニマルカットセット",
