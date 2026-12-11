@@ -3142,6 +3142,9 @@ async function pickPath(request) {
     };
     if (opts.title !== undefined) options.title = opts.title;
     if (Array.isArray(opts.sources)) options.sources = opts.sources;
+    if (typeof opts.onReplaceConfirmed === 'function') {
+      options.onReplaceConfirmed = opts.onReplaceConfirmed;
+    }
     const chosen = await open(options);
     return chosen || null;
   } catch (err) {
@@ -3426,10 +3429,32 @@ async function actionSave() {
  *  the dialog was cancelled or the server refused the path. */
 async function actionSaveAs() {
   await flushPendingEdits();
-  const path = await pickPath('save');
+  // The dialog asks "Replace?" for a name it lists; when it has, the request
+  // carries the answer. The server decides for the rest (dot-files, folders
+  // of over 1000 entries, a file made after the listing): 409 FILE_EXISTS.
+  let confirmedReplace = false;
+  const path = await pickPath({
+    mode: 'save',
+    onReplaceConfirmed: () => {
+      confirmedReplace = true;
+    },
+  });
   if (!path) return false;
   try {
-    const result = await api.post('/file/save-as', { path });
+    let result;
+    try {
+      result = await api.post('/file/save-as', confirmedReplace ? { path, overwrite: true } : { path });
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.code !== 'FILE_EXISTS') throw err;
+      const name = (err.detail && err.detail.name) || pathBaseName(path);
+      const replace = await askConfirm(t('file.confirmOverwrite', { name }), {
+        title: t('file.overwriteTitle'),
+        confirmLabel: t('file.overwrite'),
+        cancelLabel: t('file.cancel'),
+      });
+      if (!replace) return false;
+      result = await api.post('/file/save-as', { path, overwrite: true });
+    }
     store.applyMutation(result);
     toast(t('msg.savedTo', { path: result.currentPath || path }), 'ok');
     return true;

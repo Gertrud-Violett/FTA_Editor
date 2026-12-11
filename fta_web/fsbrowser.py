@@ -208,13 +208,15 @@ def is_within(root: Path, candidate: Path) -> bool:
 
 # ---- folders that are the editor's own ----------------------------------------
 #
-# The recovery copies (recovery.py) live in the per-user folder, and the
-# per-user folder is in the home directory -- which is the default root. So
-# "outside the root" cannot keep the file endpoints away from them. They are
-# kept away by name instead: a folder registered here is refused by
+# The per-user folder (~/.fta_editor: the saved AI key, the page preferences,
+# the recovery copies of recovery.py) is in the home directory -- which is the
+# default root. So "outside the root" cannot keep the file endpoints away from
+# it. It is kept away by name instead: a folder registered here is refused by
 # resolve_in_root wherever the root is, for reading, writing and listing.
-# Otherwise a recovery copy could be opened *with its path* (and the next
-# Save would write into the recovery folder), or overwritten by a Save As.
+# Otherwise the credentials file could be opened as an analysis (the key would
+# travel in the response and into the next Save) or overwritten by a Save As.
+# The app's own reads and writes there (user_prefs, ai_bridge, recovery) never
+# go through this module.
 
 _reserved: List[Any] = []
 
@@ -226,13 +228,24 @@ def reserve(folder: Any) -> None:
         _reserved.append(folder)
 
 
+def _fold(path: Path) -> Path:
+    """``path`` in the form names are compared in: lower case on Windows,
+    where ``C:\\Users\\X\\.FTA_EDITOR`` is the same folder as ``.fta_editor``
+    (``os.path.normcase``; it changes nothing on POSIX)."""
+    return Path(os.path.normcase(str(path)))
+
+
 def _is_reserved(resolved: Path) -> bool:
+    """Whether ``resolved`` (already resolved, symlinks followed) is a
+    reserved folder or lies inside one. A reserved *file* (an entry that is a
+    function returning a file path) is matched the same way: equal to it."""
+    target = _fold(resolved)
     for entry in _reserved:
         try:
             folder = Path(entry() if callable(entry) else entry).resolve()
         except (OSError, RuntimeError, TypeError, ValueError):
             continue
-        if is_within(folder, resolved):
+        if is_within(_fold(folder), target):
             return True
     return False
 
@@ -317,9 +330,9 @@ def resolve_in_root(raw: Any, root: Path) -> Path:
         raise outside_root(root)
     if _is_reserved(resolved):
         raise PathRejected(
-            "That folder is where the editor keeps its own recovery copies; "
-            "analyses cannot be opened from it or saved into it. Choose "
-            "another location.",
+            "That folder is where the editor keeps its own files (settings, "
+            "the saved AI key and recovery copies); analyses cannot be opened "
+            "from it or saved into it. Choose another location.",
             reason="reserved",
         )
     return resolved

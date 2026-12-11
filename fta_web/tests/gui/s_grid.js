@@ -1465,7 +1465,7 @@ async function main(url, label, root) {
     L.check('grid shortcuts: Ctrl+Z from a focused cell reaches the shell and undoes the last edit', Boolean(undone), (await nodeOf(page, ids.C)).name);
     // Ctrl+S saves
     const target = path.join(root, 'grid_shortcuts_' + label + '.json');
-    const saved = await app.api('post', '/file/save-as', { path: target });
+    const saved = await app.api('post', '/file/save-as', { path: target, overwrite: true });
     L.check('grid shortcuts: (setup) the document has a path to save to', !saved.__error, saved);
     await refreshShell(page);
     await sleep(300);
