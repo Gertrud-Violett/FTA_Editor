@@ -555,7 +555,12 @@ export function openAiSettings() {
       if (models.length) fillModels(models, modelInput.value.trim() || models[0]);
       const warning = payload && payload.warning ? String(payload.warning) : '';
       const fallback = (payload && payload.source === 'fallback') || Boolean(warning);
-      if (fallback) {
+      if (payload && payload.reason === 'endpoint_differs') {
+        // The saved key is never sent to an endpoint it was not saved with, so
+        // the server answered with the built-in list. Say what to do, in the
+        // UI language, instead of showing the server's English warning.
+        setNote(modelNote, t('ai.model.endpointDiffers'), 'warn');
+      } else if (fallback) {
         setNote(
           modelNote,
           warning ? t('ai.model.fallback', { warning: warning }) : t('ai.model.fallbackPlain'),

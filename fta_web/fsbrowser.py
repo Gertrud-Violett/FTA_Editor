@@ -73,6 +73,7 @@ from __future__ import annotations
 
 import os
 import re
+from stat import S_ISDIR, S_ISREG
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set
@@ -208,13 +209,15 @@ def is_within(root: Path, candidate: Path) -> bool:
 
 # ---- folders that are the editor's own ----------------------------------------
 #
-# The recovery copies (recovery.py) live in the per-user folder, and the
-# per-user folder is in the home directory -- which is the default root. So
-# "outside the root" cannot keep the file endpoints away from them. They are
-# kept away by name instead: a folder registered here is refused by
+# The per-user folder (~/.fta_editor: the saved AI key, the page preferences,
+# the recovery copies of recovery.py) is in the home directory -- which is the
+# default root. So "outside the root" cannot keep the file endpoints away from
+# it. It is kept away by name instead: a folder registered here is refused by
 # resolve_in_root wherever the root is, for reading, writing and listing.
-# Otherwise a recovery copy could be opened *with its path* (and the next
-# Save would write into the recovery folder), or overwritten by a Save As.
+# Otherwise the credentials file could be opened as an analysis (the key would
+# travel in the response and into the next Save) or overwritten by a Save As.
+# The app's own reads and writes there (user_prefs, ai_bridge, recovery) never
+# go through this module.
 
 _reserved: List[Any] = []
 
@@ -226,14 +229,80 @@ def reserve(folder: Any) -> None:
         _reserved.append(folder)
 
 
+def _fold(path: Path) -> Path:
+    """``path`` in the form names are compared in: lower case on Windows,
+    where ``C:\\Users\\X\\.FTA_EDITOR`` is the same folder as ``.fta_editor``
+    (``os.path.normcase``; it changes nothing on POSIX)."""
+    return Path(os.path.normcase(str(path)))
+
+
 def _is_reserved(resolved: Path) -> bool:
+    """Whether ``resolved`` (already resolved, symlinks followed) is a
+    reserved folder or lies inside one. A reserved *file* (an entry that is a
+    function returning a file path) is matched the same way: equal to it."""
+    target = _fold(resolved)
     for entry in _reserved:
         try:
             folder = Path(entry() if callable(entry) else entry).resolve()
         except (OSError, RuntimeError, TypeError, ValueError):
             continue
-        if is_within(folder, resolved):
+        if is_within(_fold(folder), target):
             return True
+    return False
+
+
+#: How many entries of a reserved folder are looked at when asking whether a
+#: file is another name for one of them (the folder holds a handful).
+_MAX_IDENTITY_SCAN = 500
+
+
+def _identity(info: "os.stat_result") -> Optional[tuple]:
+    """(device, inode) of a stat result, or None when the file system does
+    not give a usable one (an inode of 0)."""
+    if not info.st_ino:
+        return None
+    return (info.st_dev, info.st_ino)
+
+
+def _is_link_to_reserved(resolved: Path) -> bool:
+    """Whether ``resolved`` is a *hard link* to a file that is the editor's
+    own: another name for the same file, which the name-based check cannot
+    see (a symlink is followed by ``resolve``; a hard link has no target to
+    follow). The file is compared by identity with every reserved file and
+    with the files directly inside every reserved folder.
+
+    Cheap in the normal case: a file with one name (``st_nlink == 1``) cannot
+    be a second name of anything, so it is one ``stat`` and nothing else.
+    A target that does not exist (a new file to write) is not a link.
+    """
+    try:
+        info = os.stat(resolved)
+    except (OSError, ValueError):
+        return False
+    if not S_ISREG(info.st_mode) or info.st_nlink == 1:
+        return False
+    wanted = _identity(info)
+    if wanted is None:
+        return False
+    for entry in _reserved:
+        try:
+            place = Path(entry() if callable(entry) else entry)
+            place_info = os.stat(place)
+            if S_ISREG(place_info.st_mode):
+                if _identity(place_info) == wanted:
+                    return True
+            elif S_ISDIR(place_info.st_mode):
+                with os.scandir(place) as entries:
+                    for count, child in enumerate(entries):
+                        if count >= _MAX_IDENTITY_SCAN:
+                            break
+                        # os.stat, not child.stat(): on Windows the entry's
+                        # own stat has no inode.
+                        child_info = os.stat(child.path)
+                        if S_ISREG(child_info.st_mode) and _identity(child_info) == wanted:
+                            return True
+        except (OSError, RuntimeError, TypeError, ValueError):
+            continue  # not there (yet), not readable: nothing to compare with
     return False
 
 
@@ -315,11 +384,11 @@ def resolve_in_root(raw: Any, root: Path) -> Path:
         ) from exc
     if not is_within(root, resolved):
         raise outside_root(root)
-    if _is_reserved(resolved):
+    if _is_reserved(resolved) or _is_link_to_reserved(resolved):
         raise PathRejected(
-            "That folder is where the editor keeps its own recovery copies; "
-            "analyses cannot be opened from it or saved into it. Choose "
-            "another location.",
+            "That folder is where the editor keeps its own files (settings, "
+            "the saved AI key and recovery copies); analyses cannot be opened "
+            "from it or saved into it. Choose another location.",
             reason="reserved",
         )
     return resolved

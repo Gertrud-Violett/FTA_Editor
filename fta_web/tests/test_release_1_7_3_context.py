@@ -189,18 +189,64 @@ class TestAnalysisSection:
 
         assert ai_bridge.analysis_section(core.get_data(), mode, core.analysis) == ""
 
-    def test_nothing_when_the_cut_sets_fail(self, monkeypatch):
-        core = core_of(CHALLENGER)
+    def test_nothing_when_the_cut_sets_fail_on_a_tree_whose_tree_walk_is_exact(self, monkeypatch):
+        """A tree without repeated events or XOR: the vendored context (its tree-walk
+        "Top-level Probability" is the right number) stands, whatever fails."""
+        core = simple_core(node("root", type="Root", logicGate="OR", probability=1.0, children=[
+            node("a", probability=0.1), node("b", probability=0.2)]))
         from fta_web import cutsets
 
         def boom(*args, **kwargs):
-            raise cutsets.CutsetError("too large")
+            raise cutsets.CutsetError("kofn", "too large")
 
         monkeypatch.setattr(cutsets, "compute", boom)
         assert ai_bridge.analysis_section(core.get_data(), core.mode, core.analysis) == ""
 
         monkeypatch.setattr(ai_bridge, "summary_with_cut_sets", boom)
         assert ai_bridge.analysis_section(core.get_data(), core.mode, core.analysis) == ""
+
+    def test_no_number_when_the_cut_sets_fail_on_a_tree_with_repeated_events(self, monkeypatch):
+        """Review 193 C1 (was: "" -- the model got the tree-walk number as "Top-level
+        Probability" with no caveat): the section says there is no top-event
+        probability and why, and the tree-walk value is named as not valid."""
+        core = core_of(CHALLENGER)
+        from fta_web import cutsets
+
+        def boom(*args, **kwargs):
+            raise cutsets.CutsetError("kofn", "too large")
+
+        monkeypatch.setattr(cutsets, "compute", boom)
+        text = ai_bridge.analysis_section(core.get_data(), core.mode, core.analysis)
+        lines = text.split("\n")
+
+        assert lines[0] == ai_bridge.ANALYSIS_HEADER and lines[-1] == ai_bridge.ANALYSIS_FOOTER
+        assert lines[1].startswith(ai_bridge.ANALYSIS_NO_NUMBER)
+        assert "no top-event probability" in lines[1] and "too many combinations" in lines[1]
+        assert lines[2].startswith("Tree walk: 0.0349375, not valid for this tree")
+        assert "MCUB" not in lines[1] and "by tree walk" not in text
+        assert "Repeated events (" in text
+
+    def test_the_reason_time_is_told(self, monkeypatch):
+        core = core_of(CHALLENGER)
+        from fta_web import cutsets
+
+        def late(*args, **kwargs):
+            raise cutsets.CutsetError("time", "out of time")
+
+        monkeypatch.setattr(cutsets, "compute", late)
+
+        text = ai_bridge.analysis_section(core.get_data(), core.mode, core.analysis)
+
+        assert "the time limit was reached" in text.split("\n")[1]
+
+    def test_a_summary_that_raises_on_such_a_tree_is_no_number_too(self, monkeypatch):
+        core = core_of(CHALLENGER)
+        monkeypatch.setattr(ai_bridge, "summary_with_cut_sets",
+                            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no")))
+
+        text = ai_bridge.analysis_section(core.get_data(), core.mode, core.analysis)
+
+        assert text.split("\n")[1].startswith(ai_bridge.ANALYSIS_NO_NUMBER)
 
     def test_one_expansion_within_the_summarys_budget(self, monkeypatch):
         """The section reuses the summary's caps and 2 s budget, once."""
@@ -308,8 +354,14 @@ class TestTheContextTheModelIsSent:
         response = configured.post("/api/ai/chat", json={"message": "hello"})
 
         assert response.status_code == 200 and body(response)["reply"] == "Noted."
-        assert "Analysis results" not in context_sent(seen)
-        assert "- Top-level Probability: 0.0349375" in context_sent(seen)
+        # Review 193 C1 (was: the bare "- Top-level Probability: 0.0349375", unlabelled):
+        # Challenger has repeated events, so the tree walk is not the result.
+        context = context_sent(seen)
+        assert ai_bridge.ANALYSIS_NO_NUMBER in context
+        assert ("- Top-level Probability (tree walk, not valid for this tree; there is no "
+                "top-event probability): 0.0349375") in context
+        assert ai_bridge.ANALYSIS_NO_NUMBER_LABEL in context
+        assert "- Top-level Probability: " not in context
 
     def test_the_document_lock_is_free_while_the_results_are_computed(self, configured, provider,
                                                                      monkeypatch):

@@ -340,6 +340,13 @@ NA_COMMENT = ("The cut sets are incomplete, so the probability of this gate with
 #: Note on the Analysis sheet's "Tree walk" row when the headline is the MCUB.
 TREE_WALK_NOTE = "the Events sheet shows this value for the top event"
 
+#: The top event's cells when the headline is incomplete (the cut sets failed
+#: or timed out on a tree where the tree walk is not confirmed), and the note on the
+#: Analysis sheet's "Tree walk" row then.
+INCOMPLETE_TEXT = "n/a (incomplete)"
+INCOMPLETE_WALK_NOTE = ("not the top-event probability: the cut sets are incomplete, so this "
+                        "tree-walk value is not confirmed and may be wrong")
+
 
 def document_summary(core) -> Optional[Dict[str, Any]]:
     """``engine.summary`` for ``core``'s document; None in ETA mode or when
@@ -399,11 +406,17 @@ def analysis_rows(core, summ: Any = _UNSET) -> List[Tuple[str, Any, str]]:
         if summ is _UNSET:
             summ = _summary(copy.deepcopy(core.get_data()), analysis)
         if summ:
+            incomplete = summ.get("headlineMethod") == "incomplete"
+            method_note = "method: %s" % (summ.get("headlineMethod") or "treeWalk")
+            if incomplete and not summ.get("ccfIncomplete"):
+                method_note += " (cut sets: %s)" % (summ.get("incompleteReason") or "error")
+            elif summ.get("capped"):
+                method_note += " (estimate: the summary's cap cut the cut sets short)"
             rows.extend([
-                ("Top event (headline)", _number(summ.get("headline")),
-                 "method: %s" % (summ.get("headlineMethod") or "treeWalk")),
+                ("Top event (headline)", _number(summ.get("headline")), method_note),
                 ("Tree walk", _number(summ.get("treeWalk")),
-                 TREE_WALK_NOTE if _root_headline(summ) else ""),
+                 INCOMPLETE_WALK_NOTE if incomplete and not summ.get("ccfIncomplete")
+                 else TREE_WALK_NOTE if _root_headline(summ) else ""),
                 ("MCUB", _number(summ.get("mcub")), "min-cut upper bound"),
                 ("Rare-event approximation", _number(summ.get("rareEvent")), ""),
                 ("Repeated events", len(summ.get("repeatedEvents") or []), ""),
@@ -435,9 +448,18 @@ def _replace_sheet(wb, title: str):
 
 def root_comment(head: Dict[str, Any]) -> str:
     """The comment on the root's "Calculated probability" cell."""
-    return ("Tree-walk value. The top-event probability (headline) is %r by MCUB, "
+    if head.get("method") == "incomplete":
+        return ("No number: the cut sets could not be completed (%s), so the tree-walk value is "
+                "not confirmed and may be wrong (it is wrong for a tree with repeated events "
+                "or XOR gates); the top-event probability is not available. See the %s sheet."
+                % (head.get("reason") or "error", ANALYSIS_SHEET))
+    text = ("Tree-walk value. The top-event probability (headline) is %r by MCUB, "
             "which counts each repeated event once: see the %s sheet."
             % (head.get("value"), ANALYSIS_SHEET))
+    if head.get("capped"):
+        text += (" The headline is an estimate: the summary's cap cut the cut sets short "
+                 "(open the Cut Sets tab for the full result).")
+    return text
 
 
 def _write_events(wb, tree: Any, sig_figs: int, head: Optional[Dict[str, Any]] = None,
@@ -493,6 +515,8 @@ def _write_events(wb, tree: Any, sig_figs: int, head: Optional[Dict[str, Any]] =
         from openpyxl.comments import Comment
 
         cell = ws.cell(row=2, column=EVENT_HEADERS.index("Calculated probability") + 1)
+        if head.get("method") == "incomplete":
+            cell.value = INCOMPLETE_TEXT  # no number: the tree walk is not confirmed for this tree
         cell.comment = Comment(root_comment(head), "FTA Editor")
     ws.freeze_panes = "C2"
     ws.auto_filter.ref = "A1:%s%d" % (get_column_letter(len(EVENT_HEADERS)), max(ws.max_row, 1))
@@ -532,6 +556,14 @@ def export_xlsx(core, path: str, sig_figs: int = 3) -> Tuple[bool, Optional[str]
     view = export_view(core)
     summ = document_summary(core)
     gates = (summ or {}).get("ccfGates") or {}
+    head = _root_headline(summ)
+    if head and isinstance(view.fta_data, dict):
+        # The FTA sheet's root "Calc:" text: never the bare tree-walk number when
+        # the headline is incomplete or only an estimate (a summary cap).
+        if head.get("method") == "incomplete":
+            view.fta_data["calculatedProbability"] = INCOMPLETE_TEXT
+        elif head.get("capped"):
+            view.fta_data["calculatedProbability"] = "%r (MCUB, capped)" % (head["value"],)
     if gates:
         try:
             from . import ccf

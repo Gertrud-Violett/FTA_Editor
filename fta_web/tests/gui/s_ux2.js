@@ -367,7 +367,7 @@ async function run(url, label, root) {
   // the other tab saved: only the badge and the file name change, with no "changed" toast
   await clearToasts();
   const savedElsewhere = 'ux2_saved_elsewhere_' + label + '.json';
-  await app.api('post', '/file/save-as', { path: path.join(root, savedElsewhere) });
+  await app.api('post', '/file/save-as', { path: path.join(root, savedElsewhere), overwrite: true });
   await focusTab();
   await waitFor(async () => (await page.textContent('#dirty-text')) === 'Saved');
   L.check('second tab: a save in the other tab reaches the badge and the file name, without a reload notice',

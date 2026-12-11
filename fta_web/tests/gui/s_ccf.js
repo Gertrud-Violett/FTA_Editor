@@ -646,7 +646,7 @@ async function run(url, label, root) {
     const etaApi = await app.api('get', '/analysis/validate');
     const etaApiCodes = etaApi.__error ? [] : (etaApi.issues || []).map((i) => i.code);
     L.check('step 7: the Validation tab lists no CCF issue in ETA mode', !etaCodes.some((c) => /^CCF_/.test(c)) && !etaApiCodes.some((c) => /^CCF_/.test(c)), { etaCodes, etaApiCodes });
-    const saved = await app.api('post', '/file/save-as', { path: path.join(root, etaFile) });
+    const saved = await app.api('post', '/file/save-as', { path: path.join(root, etaFile), overwrite: true });
     L.check('step 7: Save works in ETA mode', !saved.__error, saved.__error ? saved : undefined);
     let doc = null;
     try { doc = JSON.parse(fs.readFileSync(path.join(root, etaFile), 'utf8')); } catch (_e) { doc = null; }

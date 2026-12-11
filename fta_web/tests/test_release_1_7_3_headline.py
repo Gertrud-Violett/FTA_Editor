@@ -59,7 +59,6 @@ class TestRootHeadlineRule:
     @pytest.mark.parametrize("summary", [
         None, {}, "x",
         {"headlineMethod": "treeWalk", "headline": 0.07},
-        {"headlineMethod": "mcub", "headline": 0.07, "capped": True},
         {"headlineMethod": "mcub", "headline": None},
         {"headlineMethod": "mcub", "headline": float("nan")},
         {"headlineMethod": "mcub", "headline": True},
@@ -67,14 +66,28 @@ class TestRootHeadlineRule:
     def test_everything_else_keeps_the_tree_walk_label(self, summary):
         assert engine.root_headline(summary) is None
 
-    def test_failed_cut_sets_are_a_tree_walk_headline(self, monkeypatch):
+    def test_a_capped_mcub_headline_is_shown_and_marked(self):
+        """Review 193 C1 (was: capped gave None, so the top box showed the bare tree
+        walk while the top bar showed the MCUB): the top box shows the MCUB too, and
+        ``capped`` lets every consumer say it is an estimate."""
+        assert engine.root_headline({"headlineMethod": "mcub", "headline": 0.07, "treeWalk": 0.03,
+                                     "capped": True}) == {
+            "method": "mcub", "value": 0.07, "treeWalk": 0.03, "capped": True}
+
+    def test_failed_cut_sets_on_a_tree_with_repeated_events_are_incomplete(self, monkeypatch):
+        """Review 193 C1 (was: a tree-walk headline, None): Challenger has repeated
+        events, so the tree walk is wrong and there is no number."""
         from fta_web import cutsets
 
         core = core_of(CHALLENGER)
         monkeypatch.setattr(cutsets, "compute", lambda *a, **k: (_ for _ in ()).throw(
-            cutsets.CutsetError("out of time")))
+            cutsets.CutsetError("time", "out of time")))
 
-        assert engine.diagram_headline(core.get_data(), core.analysis, core.mode) is None
+        head = engine.diagram_headline(core.get_data(), core.analysis, core.mode)
+
+        assert head["method"] == "incomplete"
+        assert head["reason"] == "time"  # the real path (CutsetError("time", ...)), not a TypeError
+        assert "value" not in head
 
     def test_the_cheap_check_never_misses_an_mcub_headline(self):
         """``may_need_cut_sets`` False must imply a tree-walk headline -- on
@@ -227,17 +240,22 @@ class TestTheDiagramsTopBox:
 
         assert headline is None and (dot, id_map) == build_dot_text2(core)
 
-    def test_a_capped_summary_falls_back_to_the_tree_walk_label(self, monkeypatch):
+    def test_a_capped_summary_marks_the_top_box_as_an_estimate(self, monkeypatch):
+        """Review 193 C1 (was: the top box fell back to the unlabelled tree walk while the
+        top bar showed the MCUB): the top box shows the MCUB too, marked "capped"."""
         tree = node("root", type="Root", logicGate="OR", probability=1.0, children=[
             node("e%d" % i, probability=0.01, links=[link("e0")] if i else []) for i in range(6)])
         core = simple_core(tree)
         core.analysis["cutsets"]["maxCount"] = 5000
         monkeypatch.setitem(engine.SUMMARY_LIMITS, "maxCount", 2)
-        assert engine.summary(core.get_data(), core.analysis)["capped"] is True
+        summary = engine.summary(core.get_data(), core.analysis)
+        assert summary["capped"] is True
 
-        dot, id_map, headline = document_dot(core)
+        dot, id_map, headline = document_dot(core, sig_figs=3)
 
-        assert headline is None and (dot, id_map) == build_dot_text2(core)
+        assert headline["method"] == "mcub" and headline["capped"] is True
+        assert headline["value"] == summary["headline"]
+        assert "(MCUB, capped)" in root_block(dot)
 
     def test_a_second_node_with_the_roots_id_is_not_the_top_event(self):
         core = core_of(CHALLENGER)
@@ -488,19 +506,30 @@ class TestTheFrontendFollowsTheSameRule:
         source = (STATIC / "details.js").read_text(encoding="utf-8")
 
         assert "shell.rootHeadline()" in source
-        assert "t('details.calcMcub', { walk: formatProbability(calculated) })" in source
+        # (review 193 C1: the note key is now picked by the headline's state)
+        assert "t('details.calc' + headKey, { walk: formatProbability(calculated) })" in source
+        assert "'details.calcMcub'" in (STATIC / "main.js").read_text(encoding="utf-8")
         assert "window.addEventListener('fta:headline', onHeadline);" in source
         assert "window.removeEventListener('fta:headline', onHeadline);" in source
 
     def test_the_shell_rule_is_the_servers(self):
-        """main.js rootHeadline(): MCUB, not capped, a finite number, and
-        computed for the tree on screen."""
+        """main.js rootHeadline(): MCUB (a capped one marked as such) or no number at
+        all, a finite number, and computed for the tree on screen. (Review 193 C1: for
+        another tree it is no longer null -- the previous state stays, marked
+        updating, with no number; the behaviour is run in
+        test_review_193_c1_headline_fallback.py.)"""
         source = (STATIC / "main.js").read_text(encoding="utf-8")
         fn = re.search(r"^function rootHeadline\(\) \{(.*?)\n\}", source, re.S | re.M).group(1)
 
-        assert "headline.method !== 'mcub' || headline.capped" in fn
+        # (round 4 of the 193 review: one default-deny rule, rootMayShowTreeWalk(), decides first;
+        # rootHeadline() is its display, and "computed for the tree on screen" is headlineIsCurrent())
+        current = re.search(r"^function headlineIsCurrent\(\) \{(.*?)\n\}", source, re.S | re.M).group(1)
+
+        assert "if (rootMayShowTreeWalk()) return null;" in fn
+        assert "method === 'mcub'" in fn and "method === 'incomplete'" in fn
+        assert "capped: Boolean(headline.capped)" in fn
         assert "Number.isFinite(headline.value)" in fn
-        assert "headline.tree !== store.state.tree" in fn
+        assert "headline.tree === store.state.tree" in current and "updating: true" in fn
         assert "tree: forTree," in source
         assert "window.dispatchEvent(new CustomEvent('fta:headline'));" in source
 
@@ -508,6 +537,6 @@ class TestTheFrontendFollowsTheSameRule:
         source = (STATIC / "diagram.js").read_text(encoding="utf-8")
         catalog = (STATIC / "i18n" / "diagram.js").read_text(encoding="utf-8")
 
-        assert "payload.rootHeadline && payload.rootHeadline.method === 'mcub'" in source
+        assert "rootHead && (rootHead.method === 'mcub' || rootHead.method === 'incomplete')" in source
         assert source.count("'diagram17.rootMcub'") == 1
         assert catalog.count("'diagram17.rootMcub'") == 2  # en and ja

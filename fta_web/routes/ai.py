@@ -284,8 +284,10 @@ def _with_results(handler, tree: Any, mode: str, analysis: Any, func):
     never told the headline (the MCUB) and reported the double counting the
     tool already corrects. ``ai_bridge.analysis_section`` is computed here,
     on the request thread and from the snapshot -- not under the document
-    lock, and at most the summary's 2 s -- and is empty in ETA mode or when
-    the cut sets fail, which leaves the context exactly as it was.
+    lock, and at most the summary's 2 s. It is empty in ETA mode, or when the
+    cut sets fail on a tree whose tree walk is exact: the context is then
+    exactly as it was. When they fail on any other tree (repeated events, XOR)
+    the section is not empty: it says there is no top-event probability and why.
     """
     section = ai_bridge.analysis_section(tree, mode, analysis)
     return ai_bridge.with_analysis(handler, section, func)
@@ -372,16 +374,23 @@ def get_models():
     """Model names for one provider, live where a saved key allows it.
 
     Query: ``?provider=<name>&endpoint=<url>``. ``endpoint`` is optional and
-    defaults to the provider's own. Never fails for a known provider: a fetch
+    defaults to the provider's own. The saved key is only used for the endpoint
+    it was saved with; for any other endpoint the answer is the built-in list
+    with ``reason: "endpoint_differs"``. Never fails for a known provider: a fetch
     that cannot happen comes back as the built-in list with ``source:
     "fallback"`` and a ``warning`` saying why, because a settings dialog with
     an empty model list is one the user cannot finish.
     """
     provider = request.args.get("provider")
+    endpoint = request.args.get("endpoint")
     if not provider or not provider.strip():
         # Fall back to whatever is configured, so a page that just wants "the
-        # models for my current setup" does not have to ask twice.
-        provider = (ai_bridge.credentials_status() or {}).get("provider")
+        # models for my current setup" does not have to ask twice. The saved
+        # endpoint goes with the saved provider.
+        status = ai_bridge.credentials_status() or {}
+        provider = status.get("provider")
+        if not endpoint or not endpoint.strip():
+            endpoint = status.get("endpoint")
     if not provider:
         raise ApiError(
             INVALID_FIELD,
@@ -391,7 +400,7 @@ def get_models():
         )
 
     with _ai_failures():
-        result = ai_bridge.list_models(provider, request.args.get("endpoint"))
+        result = ai_bridge.list_models(provider, endpoint)
     return ok_response(**result)
 
 

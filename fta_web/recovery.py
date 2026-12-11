@@ -27,9 +27,10 @@ allow-list approach of ``POST /api/examples/open``).
 
 With the default sandbox root -- the home directory -- the per-user folder is
 *inside* the root, so "outside the root" cannot be what keeps the file
-endpoints away from the copies. The folder is registered with
-``fsbrowser.reserve`` instead: a client path into it is refused
-(``PATH_REJECTED``, reason ``reserved``) for open, save and listing alike.
+endpoints away from the copies. The whole per-user folder (and the credentials
+file, wherever it is set to be) is registered with ``fsbrowser.reserve``
+instead: a client path into it is refused (``PATH_REJECTED``, reason
+``reserved``) for open, save, Save As and listing alike.
 
 No credential is ever written: the copy is the document (what Save writes),
 and the sidecar holds the title, the path the document was opened from and a
@@ -122,8 +123,26 @@ def directory() -> Path:
     return Path(AICredentialManager.CREDENTIALS_DIR) / DIRECTORY_NAME
 
 
-# The file endpoints never reach into this folder, wherever the sandbox root
-# is (with the default root, the home directory, it is inside it).
+def user_folder() -> Path:
+    """The per-user folder: the saved AI key, the page preferences and the
+    recovery copies (not created by asking)."""
+    return Path(AICredentialManager.CREDENTIALS_DIR)
+
+
+def credentials_file() -> Path:
+    """The saved AI key. Normally inside :func:`user_folder`; reserved by its
+    own name too, because the two are separate settings."""
+    return Path(AICredentialManager.CREDENTIALS_FILE)
+
+
+# The file endpoints never reach into the per-user folder, wherever the
+# sandbox root is (with the default root, the home directory, it is inside
+# it): not into the recovery copies, and not into the credentials and
+# preferences beside them. The app's own reads and writes there do not go
+# through fsbrowser. (The recovery folder is listed on its own as well: it
+# is where the copies are, were the folders ever to move apart.)
+fsbrowser.reserve(user_folder)
+fsbrowser.reserve(credentials_file)
 fsbrowser.reserve(directory)
 
 
