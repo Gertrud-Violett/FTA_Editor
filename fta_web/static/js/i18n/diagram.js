@@ -19,6 +19,8 @@ export default {
     'diagram17.fontSystem': 'System default',
     'diagram17.pngNative': 'PNG export: system Graphviz',
     'diagram17.rootMcub': 'Top box: top-event probability by MCUB (repeated events counted once), with its tree-walk value. Other boxes: tree-walk values.',
+    'diagram17.rootCapped': 'Top box: quick estimate by MCUB from the cut sets the summary kept (capped), with its tree-walk value. Other boxes: tree-walk values.',
+    'diagram17.rootIncomplete': 'Top box: no number, the cut sets could not be completed and the tree walk is wrong for this tree (repeated events or XOR). Other boxes: tree-walk values.',
   },
   ja: {
     'diagram17.style': '表示形式',
@@ -35,5 +37,7 @@ export default {
     'diagram17.fontSystem': 'システムの既定',
     'diagram17.pngNative': 'PNG 出力: システムの Graphviz',
     'diagram17.rootMcub': '最上段の箱: MCUB（重複事象を1回だけ数える）による頂上事象の確率と、そのツリー計算値。その他の箱: ツリー計算値。',
+    'diagram17.rootCapped': '最上段の箱: サマリーが残したカットセットから求めた MCUB の簡易見積もり（打ち切りあり）と、そのツリー計算値。その他の箱: ツリー計算値。',
+    'diagram17.rootIncomplete': '最上段の箱: 数値なし。カットセットを完了できず、この木（重複事象または XOR あり）ではツリー計算値は正しくありません。その他の箱: ツリー計算値。',
   },
 };

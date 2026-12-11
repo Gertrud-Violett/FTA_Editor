@@ -275,7 +275,8 @@ def _ccf_report_data(groups: List[Any], tree: Any, analysis: Dict[str, Any], mod
     block = ccf.block(assessments)
     headline = None
     if summary and "ccf" in summary:
-        if summary.get("headlineMethod") == "incomplete":
+        if summary.get("headlineMethod") == "incomplete" and summary.get("ccfIncomplete") is not False:
+            # (ccfIncomplete False: no number for another reason, told by the headline itself)
             headline = {"state": "incomplete", "reason": summary.get("ccfIncompleteReason"),
                         "treeWalk": summary.get("treeWalk")}
         elif block["applied"]:
@@ -444,6 +445,15 @@ L10N: Dict[str, Dict[str, str]] = {
         "headline": "Top-event probability",
         "method.mcub": "MCUB (min-cut upper bound)",
         "method.treeWalk": "Tree walk",
+        "method.incomplete": "incomplete, no number",
+        "headline.incomplete": "There is no top-event probability: the cut sets could not be "
+                               "completed ({reason}), and the tree walk is wrong for a tree with "
+                               "repeated events or XOR gates.",
+        "headline.incomplete.time": "time limit reached",
+        "headline.incomplete.error": "error, for example a voting gate with too many "
+                                     "combinations or a tree that is too deep",
+        "headline.capped": "Estimate: the summary cut the cut sets short (2000 sets / 2 s); "
+                           "see the Cut Sets tab for the full result.",
         "method": "Method", "alt.treeWalk": "Tree walk value", "alt.mcub": "MCUB value",
         "assumptions": "Assumptions",
         "missionTime": "Mission time: {v} h (display unit: {u})",
@@ -459,11 +469,19 @@ L10N: Dict[str, Dict[str, str]] = {
         "nonCoherent": "The tree contains XOR gates and is non-coherent; cut-set results treat XOR as OR.",
         "repeated": "Repeated events (shared by several branches): {list}. The headline uses the MCUB.",
         "repeated.none": "No repeated events.",
+        "repeated.incomplete": "Repeated events (shared by several branches): {list}. The cut sets "
+                               "could not be completed, so there is no headline.",
         "cutLimits": "Cut-set limits: max order {o}, max count {c}, cutoff {x}.",
         "diagram": "Fault tree diagram", "diagram.none": "Diagram not available.",
         "diagram.rootMcub": "The top box shows the top-event probability by MCUB ({v}), which "
                             "counts each repeated event once, with its tree-walk value ({w}) "
                             "beside it. Every other box shows its tree-walk value.",
+        "diagram.rootCapped": "The top box shows an estimate by MCUB ({v}) from the cut sets the "
+                              "summary kept (capped), with its tree-walk value ({w}) beside it. "
+                              "Every other box shows its tree-walk value.",
+        "diagram.rootIncomplete": "The top box shows no number: the headline is incomplete (the "
+                                  "tree walk, {w}, is wrong for this tree). Every other box "
+                                  "shows its tree-walk value.",
         "eventTable": "Basic events",
         "cutsets": "Minimal cut sets",
         "cutsets.summary": "Showing {shown} of {total} cut sets.",
@@ -502,6 +520,13 @@ L10N: Dict[str, Dict[str, str]] = {
         "headline": "頂上事象の発生確率",
         "method.mcub": "MCUB(ミニマルカット上限)",
         "method.treeWalk": "ツリー計算",
+        "method.incomplete": "不完全(数値なし)",
+        "headline.incomplete": "頂上事象の発生確率はありません。カットセットを完了できず({reason})、"
+                               "重複事象または XOR ゲートのある木ではツリー計算は正しくありません。",
+        "headline.incomplete.time": "時間切れ",
+        "headline.incomplete.error": "エラー(例: 組み合わせ数が多すぎる投票ゲート、深すぎる木)",
+        "headline.capped": "推定値です。サマリーがカットセットを途中で打ち切りました"
+                           "(2000 件 / 2 秒)。完全な結果はカットセットタブで確認してください。",
         "method": "算出方法", "alt.treeWalk": "ツリー計算値", "alt.mcub": "MCUB値",
         "assumptions": "前提条件",
         "missionTime": "ミッション時間: {v} h(表示単位: {u})",
@@ -517,10 +542,17 @@ L10N: Dict[str, Dict[str, str]] = {
         "nonCoherent": "XOR ゲートを含む非コヒーレントな木です。カットセットでは XOR を OR として扱います。",
         "repeated": "重複事象(複数の枝で共有): {list}。頂上事象は MCUB を使用しています。",
         "repeated.none": "重複事象はありません。",
+        "repeated.incomplete": "重複事象(複数の枝で共有): {list}。カットセットを完了できなかったため、"
+                               "頂上事象の値はありません。",
         "cutLimits": "カットセットの制限: 最大次数 {o}、最大数 {c}、カットオフ {x}。",
         "diagram": "故障の木の図", "diagram.none": "図はありません。",
         "diagram.rootMcub": "最上段の箱は、重複事象を1回だけ数える MCUB による頂上事象の発生確率 ({v}) と、"
                             "その横にツリー計算値 ({w}) を示します。その他の箱はツリー計算値です。",
+        "diagram.rootCapped": "最上段の箱は、サマリーが残したカットセットから求めた MCUB の推定値 ({v}) と、"
+                              "その横にツリー計算値 ({w}) を示します。その他の箱はツリー計算値です。",
+        "diagram.rootIncomplete": "最上段の箱に数値はありません。頂上事象は不完全です"
+                                  "(この木ではツリー計算値 {w} は正しくありません)。"
+                                  "その他の箱はツリー計算値です。",
         "eventTable": "基本事象",
         "cutsets": "ミニマルカットセット",
         "cutsets.summary": "{total} 件中 {shown} 件を表示。",
@@ -838,6 +870,15 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
                 doc.add_paragraph("%s: %s" % (
                     ccf_text.text(lang, "headline.walk", reason=ccf_text.text(lang, reason_key)),
                     fp(ccf_head.get("treeWalk"))))
+            elif method == "incomplete":
+                # The cut sets failed or timed out on a tree where the tree walk is wrong:
+                # no number, the reason, and the tree-walk value only as a labelled figure.
+                para.add_run("   [%s]" % t("method.incomplete"))
+                reason = summary.get("incompleteReason")
+                doc.add_paragraph(t("headline.incomplete", reason=t(
+                    "headline.incomplete." + ("time" if reason == "time" else "error"))))
+                if summary.get("treeWalk") is not None:
+                    doc.add_paragraph("%s: %s" % (t("alt.treeWalk"), fp(summary.get("treeWalk"))))
             elif ccf_head.get("state") == "includes":
                 n = ccf_head.get("n") or 0
                 includes = (ccf_text.text(lang, "headline.includes1") if n == 1
@@ -850,6 +891,8 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
                 alt = summary.get(alt_key)
                 if alt is not None:
                     doc.add_paragraph("%s: %s" % (t("alt." + alt_key), fp(alt)))
+                if summary.get("capped") and method == "mcub":
+                    doc.add_paragraph(t("headline.capped"))
 
     # ---- assumptions ----
     if "assumptions" in sections and doc_data.get("assumptions"):
@@ -880,8 +923,9 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
         if a.get("nonCoherent"):
             doc.add_paragraph(t("nonCoherent"), style="List Bullet")
         rep = a.get("repeatedEvents") or []
-        doc.add_paragraph(t("repeated", list=", ".join(rep)) if rep else t("repeated.none"),
-                          style="List Bullet")
+        gone = (doc_data.get("summary") or {}).get("headlineMethod") == "incomplete"
+        doc.add_paragraph(t("repeated.incomplete" if gone else "repeated", list=", ".join(rep))
+                          if rep else t("repeated.none"), style="List Bullet")
 
     # ---- CCF groups (FN-25, FN-67) ----
     if ccf_data:
@@ -905,7 +949,9 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
             _note(doc, ccf_text.text(lang, "diagram.ccfGates"))
         elif doc_data.get("rootHeadline"):
             head = doc_data["rootHeadline"]
-            _note(doc, t("diagram.rootMcub", v=fp(head.get("value")), w=fp(head.get("treeWalk"))))
+            key = ("diagram.rootIncomplete" if head.get("method") == "incomplete"
+                   else "diagram.rootCapped" if head.get("capped") else "diagram.rootMcub")
+            _note(doc, t(key, v=fp(head.get("value")), w=fp(head.get("treeWalk"))))
 
     # ---- events ----
     if "events" in sections and doc_data.get("events") is not None:

@@ -335,19 +335,40 @@ def compute(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None,
 VALIDATE_TIME_BUDGET_S = 2.0
 
 
+def _tree_walk_is_exact(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]]) -> bool:
+    """True when the tree walk is the exact probability of ``tree``: no event
+    reached by two paths and no XOR gate. False when that cannot be shown
+    (the structure does not compile, e.g. a tree too deep)."""
+    try:
+        if logic.ccf.any_applied(tree, analysis, "FTA"):
+            return False  # the headline is then the MCUB with the CCF events
+        structure = logic.compile_tree(tree, analysis)
+        return not structure.repeated_events() and not structure.non_coherent
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def truncation_signal(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None
                       ) -> Optional[Dict[str, Any]]:
     """``{"truncated", "truncatedBy", "count"}`` for the document's own cut-set
     limits (``analysis.cutsets``), run with a short time budget -- the cheap
     ``extra["cutsets"]`` that ``lint.run`` turns into ``CUTSETS_TRUNCATED``.
 
-    ``None`` when the expansion fails or runs out of time: validation then
-    simply says nothing about truncation.
+    When the expansion fails (a voting gate over the combination limit, a tree
+    too deep) or runs out of time, the answer is ``None`` -- validation says
+    nothing -- only for a tree whose tree walk is exact (no repeated event, no
+    XOR gate): its headline is still right. For any other tree the headline
+    is then "incomplete" (``engine.summary``), and the answer is a truncation
+    by ``error`` or ``time`` so that Validation says so as well.
     """
     try:
         result = compute(tree, analysis, {"timeBudgetS": VALIDATE_TIME_BUDGET_S})
-    except Exception:  # noqa: BLE001 -- validation must never fail on this
-        return None
+    except Exception as exc:  # noqa: BLE001 -- validation must never fail on this
+        if _tree_walk_is_exact(tree, analysis):
+            return None
+        return {"truncated": True,
+                "truncatedBy": ["time" if getattr(exc, "reason", None) == "time" else "error"],
+                "count": 0}
     return {"truncated": bool(result.get("truncated")),
             "truncatedBy": list(result.get("truncatedBy") or []),
             "count": result.get("total", 0)}

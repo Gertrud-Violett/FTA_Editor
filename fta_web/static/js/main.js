@@ -565,6 +565,10 @@ const STRINGS = {
     'ai.changes.ignoredOne': 'Applied — {title}. Not changed by a suggestion: {fields}',
     'details.calcMcub': '(MCUB) · tree walk {walk}',
     'details.calcMcubTitle': 'The top event shows the headline: the min-cut upper bound (MCUB), which counts each repeated event once. The tree walk takes every branch as independent.',
+    'details.calcCapped': '(MCUB, estimate: cut sets capped) · tree walk {walk}',
+    'details.calcCappedTitle': 'The top event shows the headline, a quick estimate by the min-cut upper bound (MCUB) from the cut sets the summary kept (capped at 2000 sets / 2 s). Open the Cut Sets tab for the full result.',
+    'details.calcIncomplete': '(no number: cut sets incomplete) · tree walk {walk}, not valid for this tree',
+    'details.calcIncompleteTitle': 'The cut sets could not be completed, and the tree walk is wrong for a tree with repeated events or XOR gates, so the top event has no probability.',
 
     'dialog.title': 'Dialog',
     'dialog.confirmTitle': 'Confirm',
@@ -997,6 +1001,10 @@ const STRINGS = {
     'ai.changes.ignoredOne': '適用しました — {title}。提案では変更されない項目: {fields}',
     'details.calcMcub': '（MCUB）・ツリー計算値 {walk}',
     'details.calcMcubTitle': '頂上事象には、重複事象を1回だけ数える最小カット上限（MCUB）を表示しています。ツリー計算はすべての枝を独立として扱います。',
+    'details.calcCapped': '（MCUB、推定値: カットセット打ち切り）・ツリー計算値 {walk}',
+    'details.calcCappedTitle': '頂上事象には、サマリーが残したカットセットから求めた最小カット上限（MCUB）の簡易見積もりを表示しています（2000 件 / 2 秒で打ち切り）。完全な結果はカットセットタブで確認してください。',
+    'details.calcIncomplete': '（数値なし: カットセット不完全）・ツリー計算値 {walk}（この木では正しくありません）',
+    'details.calcIncompleteTitle': 'カットセットを完了できず、重複事象または XOR ゲートのある木ではツリー計算が正しくないため、頂上事象の確率はありません。',
 
     'dialog.title': 'ダイアログ',
     'dialog.confirmTitle': '確認',
@@ -1215,12 +1223,18 @@ function setHeadline(next) {
  * root then shows its tree-walk value, never an MCUB of another document.
  */
 function rootHeadline() {
-  if (!headline || headline.method !== 'mcub' || headline.capped) return null;
+  if (!headline) return null;
+  // No number (the cut sets failed on a tree where the tree walk is wrong): the
+  // root shows a dash, never its tree-walk value. (A CCF incomplete headline is
+  // covered by ccfGate().)
+  const noNumber = headline.method === 'incomplete' && !headline.ccfIncomplete;
+  if (headline.method !== 'mcub' && !noNumber) return null;
   // A document with an applied CCF group: the root is covered by ccfGate().
   if (Number(headline.ccfApplied) > 0) return null;
-  if (typeof headline.value !== 'number' || !Number.isFinite(headline.value)) return null;
   if (!store.state || headline.tree !== store.state.tree) return null;
-  return { value: headline.value };
+  if (noNumber) return { value: null, incomplete: true };
+  if (typeof headline.value !== 'number' || !Number.isFinite(headline.value)) return null;
+  return { value: headline.value, capped: Boolean(headline.capped) };
 }
 
 function renderHeadline() {
@@ -1257,8 +1271,10 @@ function renderHeadline() {
   const marker = $('#headline-marker');
   if (marker) {
     const lines = [];
-    if (headline && headline.capped) lines.push(t('headline.cappedNote'));
-    if (headline && headline.truncated) lines.push(t('headline.truncatedNote'));
+    // A non-CCF incomplete headline says so itself (renderHeadlineCcf); no cap note beside it.
+    const shown = Boolean(headline) && (headline.method !== 'incomplete' || Boolean(headline.ccfIncomplete));
+    if (shown && headline.capped) lines.push(t('headline.cappedNote'));
+    if (shown && headline.truncated) lines.push(t('headline.truncatedNote'));
     marker.hidden = !(lines.length && advanced);
     if (lines.length) {
       marker.title = lines.join('\n');
@@ -1312,20 +1328,26 @@ function renderHeadlineCcf() {
   const applied = headline ? Number(headline.ccfApplied) || 0 : 0;
   const notApplied = headline ? Number(headline.ccfNotApplied) || 0 : 0;
   const incomplete = Boolean(headline) && Boolean(headline.ccfIncomplete);
+  // No number because the cut sets failed on a tree where the tree walk is wrong
+  // (not a CCF matter): the same two spans say so and show the tree walk, labelled.
+  const noNumber = Boolean(headline) && headline.method === 'incomplete' && !incomplete;
 
   let ccfText = '';
   if (incomplete) ccfText = t('headline.ccf.incomplete');
+  else if (noNumber) ccfText = t('headline.incomplete');
   else if (applied > 0) ccfText = applied === 1 ? t('headline.ccf.includes1') : t('headline.ccf.includes', { n: applied });
   ccfEl.textContent = ccfText;
   ccfEl.title = ccfText;
   ccfEl.hidden = !ccfText;
 
-  walkEl.hidden = !incomplete;
-  if (incomplete) {
+  walkEl.hidden = !(incomplete || noNumber);
+  if (incomplete || noNumber) {
     const key = CCF_REASON_KEYS[headline.ccfReason] || 'error';
-    walkEl.querySelector('.headline__walk-label').textContent = t('headline.ccf.walk', {
-      reason: t('headline.ccf.reason.' + key),
-    });
+    walkEl.querySelector('.headline__walk-label').textContent = noNumber
+      ? t('headline.incomplete.walk', {
+          reason: t('headline.incomplete.reason.' + (headline.incompleteReason === 'time' ? 'time' : 'error')),
+        })
+      : t('headline.ccf.walk', { reason: t('headline.ccf.reason.' + key) });
     const walk = headline.walk;
     walkEl.querySelector('.headline__walk-value').textContent =
       typeof walk === 'number' && Number.isFinite(walk) ? formatProb(walk, getSigFigs()) : '—';
@@ -1554,9 +1576,13 @@ async function refreshHeadline() {
     if (seq !== headlineSeq) return; // a newer request superseded this one
     // CCF (F2): with an applied group whose cut sets are incomplete there is no
     // headline number; the tree-walk value is shown beside it, labelled.
-    const ccfIncomplete = res.ccfIncomplete === true || res.headlineMethod === 'incomplete';
-    const value = typeof res.headline === 'number' ? res.headline : ccfIncomplete ? null : rootCalculated();
-    const method = res.headlineMethod === 'mcub' ? 'mcub' : ccfIncomplete ? 'incomplete' : 'treeWalk';
+    // No number at all ('incomplete'): either a CCF group's cut sets were cut short
+    // (ccfIncomplete, CCF wording) or the cut sets failed on a tree where the tree
+    // walk is wrong (repeated events / XOR): then `incompleteReason` says why.
+    const ccfIncomplete = res.ccfIncomplete === true;
+    const noNumber = ccfIncomplete || res.headlineMethod === 'incomplete';
+    const value = typeof res.headline === 'number' ? res.headline : noNumber ? null : rootCalculated();
+    const method = res.headlineMethod === 'mcub' ? 'mcub' : noNumber ? 'incomplete' : 'treeWalk';
     const repeated = Array.isArray(res.repeatedEvents) && res.repeatedEvents.length > 0;
     const nonCoherent = Boolean(res.nonCoherent);
     // capped: only the summary's own caps (2000 sets / 2 s) cut the cut sets
@@ -1578,6 +1604,12 @@ async function refreshHeadline() {
       truncated: fromCutSets && docTruncated,
       tree: forTree,
       ...(res.ccf ? ccfHeadlineFields(res, ccfIncomplete) : {}),
+      ...(noNumber && !ccfIncomplete
+        ? {
+            incompleteReason: res.incompleteReason === 'time' ? 'time' : 'error',
+            walk: typeof res.treeWalk === 'number' ? res.treeWalk : null,
+          }
+        : {}),
     });
   } catch (_err) {
     if (seq !== headlineSeq) return;
@@ -4598,7 +4630,7 @@ window.ftaShell = {
   diagramPng,
   /** Top-bar headline: setHeadline({value, method: 'mcub'|'treeWalk', alt, reason, pand}) or null. */
   setHeadline,
-  /** @returns {{value: number}|null} the MCUB headline the root node shows (see rootHeadline). */
+  /** @returns {{value: number|null, capped?: boolean, incomplete?: boolean}|null} what the root node shows instead of its tree-walk value (see rootHeadline). */
   rootHeadline,
   /** Show a bottom-panel tab by id (optional second argument: a request for the tab). @returns {boolean} false if hidden/unknown. */
   openTab,

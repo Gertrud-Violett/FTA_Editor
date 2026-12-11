@@ -786,9 +786,14 @@ def summary(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None) -> 
       computation short: the full analysis may well be complete, the headline
       is just computed from fewer sets.
 
-    If the cut sets fail (a voting gate too large) or time out, the tree walk
-    is the headline, ``mcub``/``rareEvent`` are None and ``truncated`` is True
-    (as in 1.7.0); a timeout also sets ``capped``.
+    If the cut sets fail (a voting gate too large, a tree too deep) or time
+    out, ``mcub``/``rareEvent`` are None and ``truncated`` is True (as in
+    1.7.0); a timeout also sets ``capped``. The tree walk is then the headline
+    only for a tree without repeated events and XOR gates, where it is exact.
+    For any other tree there is no number: ``headlineMethod`` is
+    ``incomplete``, ``headline`` is None and ``incompleteReason`` (``time`` or
+    ``error``) says why; ``repeatedEvents`` / ``nonCoherent`` are still read
+    from the compiled structure, and ``treeWalk`` stays as its own field.
 
     With an applied CCF group the headline is always the MCUB (FN-21). If the
     cut sets fail, time out or are ``capped``, ``headline``, ``mcub`` and ``rareEvent`` are
@@ -840,11 +845,8 @@ def summary_with_cut_sets(tree: Dict[str, Any], analysis: Optional[Dict[str, Any
         timed_out = getattr(exc, "reason", None) == "time"
         result = None
     if result is None:
-        out = _summary_tree_walk(tree, analysis)
-        out["truncated"] = True
-        out["truncatedBy"] = ["time"] if timed_out else ["error"]
-        out["capped"] = timed_out
         failure = "time" if timed_out else "error"
+        out = _fallback_summary(tree, analysis, structure, failure)
     else:
         failure = None
         repeated = result["repeatedEvents"]
@@ -913,25 +915,38 @@ def summary_with_cut_sets(tree: Dict[str, Any], analysis: Optional[Dict[str, Any
 
 
 def root_headline(summary_: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """``{"method": "mcub", "value", "treeWalk"}`` when the root must show
-    the MCUB headline of ``summary_`` (a :func:`summary` result), else None.
+    """What the root must show instead of its own tree-walk value, or None.
+
+    * ``{"method": "mcub", "value", "treeWalk"}`` when the headline of
+      ``summary_`` (a :func:`summary` result) is the MCUB. When only the
+      summary's own caps cut the cut sets short (``capped``) the number is an
+      estimate from the sets the cap kept, and the answer says so
+      (``"capped": True``) -- the top bar shows the same estimate.
+    * ``{"method": "incomplete", "reason", "treeWalk"}`` when there is no
+      headline (cut sets failed or timed out on a tree where the tree walk is
+      wrong): the root shows no number, never its tree-walk value.
 
     None -- the root keeps its tree-walk label -- when the headline is the
-    tree walk (which includes cut sets that failed or timed out), when only
-    the summary's own caps cut the cut sets short (``capped``: the number is
-    then an estimate from the sets the cap kept, not the document's result), or
-    when the value is not a finite number.
+    tree walk (a tree where that is exact), when a CCF gate value covers the
+    root, or when the MCUB is not a finite number.
     """
-    if not isinstance(summary_, dict) or summary_.get("headlineMethod") != "mcub":
+    if not isinstance(summary_, dict):
         return None
-    if summary_.get("capped"):
-        return None
+    method = summary_.get("headlineMethod")
     if summary_.get("ccfGates"):
         return None  # the root's box is covered by the CCF gate values (FN-66)
+    if method == "incomplete":
+        return {"method": "incomplete", "reason": summary_.get("incompleteReason")
+                or summary_.get("ccfIncompleteReason"), "treeWalk": summary_.get("treeWalk")}
+    if method != "mcub":
+        return None
     value = summary_.get("headline")
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
-    return {"method": "mcub", "value": float(value), "treeWalk": summary_.get("treeWalk")}
+    head = {"method": "mcub", "value": float(value), "treeWalk": summary_.get("treeWalk")}
+    if summary_.get("capped"):
+        head["capped"] = True
+    return head
 
 
 def may_need_cut_sets(tree: Any, analysis: Optional[Dict[str, Any]] = None) -> bool:
@@ -974,7 +989,9 @@ _headline_cache: List[Any] = []
 def diagram_headline(tree: Any, analysis: Optional[Dict[str, Any]] = None,
                      mode: Any = "FTA") -> Optional[Dict[str, Any]]:
     """:func:`root_headline` for a document, or None (ETA mode, a tree whose
-    headline is the tree walk, cut sets that failed).
+    headline is the tree walk). Cut sets that failed on a tree where the tree
+    walk is wrong give ``{"method": "incomplete", ...}``: the top box shows
+    no number.
 
     ``tree`` is only read. Costs nothing for a tree without links, transfers
     or XOR gates (:func:`may_need_cut_sets`); otherwise one :func:`summary`,
@@ -988,8 +1005,8 @@ def diagram_summary(tree: Any, analysis: Optional[Dict[str, Any]] = None,
                     mode: Any = "FTA") -> Optional[Dict[str, Any]]:
     """The :func:`summary` behind the diagram's labels (the headline and,
     with CCF groups, ``ccfGates``), or None where :func:`diagram_headline` is
-    None: ETA mode, a tree whose headline is the tree walk, a failed summary.
-    Same cache, same rules."""
+    None: ETA mode, a tree whose headline is the tree walk, a summary that
+    raised. Same cache, same rules."""
     if canonical_mode(mode) == "ETA" or not may_need_cut_sets(tree, analysis):
         return None
     with _headline_lock:
@@ -1016,6 +1033,51 @@ def _summary_doc_max_count(analysis: Optional[Dict[str, Any]]) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         return default
     return value
+
+
+def _fallback_summary(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]],
+                      structure: Any, failure: str) -> Dict[str, Any]:
+    """The summary when the cut sets failed (``failure``: ``error`` -- a voting
+    gate over the combination limit, a tree too deep -- or ``time``).
+
+    The tree walk is the headline only where it is exact: no event reached by
+    two paths and no XOR gate. For any other tree -- or one whose structure
+    cannot be compiled at all (too deep) -- it is wrong in either direction,
+    so there is no headline: ``headlineMethod`` is ``incomplete``,
+    ``headline`` / ``mcub`` / ``rareEvent`` are None, ``incompleteReason``
+    says why, and the tree-walk value stays only as the labelled ``treeWalk``
+    field. ``repeatedEvents`` and ``nonCoherent`` come from the structure,
+    which compiles without expanding any cut set."""
+    walk_failed = False
+    try:
+        out = _summary_tree_walk(tree, analysis)
+    except Exception:  # noqa: BLE001 -- the headline must never fail (a tree too deep)
+        walk_failed = True
+        out = {"treeWalk": None, "mcub": None, "rareEvent": None, "headline": None,
+               "headlineMethod": "treeWalk", "repeatedEvents": [], "nonCoherent": False,
+               "approximations": [], "truncated": False}
+    out["truncated"] = True
+    out["truncatedBy"] = [failure]
+    out["capped"] = failure == "time"
+
+    compiled = True
+    try:
+        if structure is None:
+            try:
+                from . import logic as _logic
+            except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
+                import logic as _logic  # type: ignore[no-redef]
+            structure = _logic.compile_tree(tree, analysis)
+        out["repeatedEvents"] = structure.repeated_events()
+        out["nonCoherent"] = bool(out["nonCoherent"] or structure.non_coherent)
+    except Exception:  # noqa: BLE001 -- RecursionError on a tree too deep to compile
+        # The structure is unknown. The iterative scan still proves a tree
+        # exact when no id repeats and there is no link, transfer or XOR.
+        compiled = not may_need_cut_sets(tree, analysis)
+    if walk_failed or not compiled or out["repeatedEvents"] or out["nonCoherent"]:
+        out.update({"headline": None, "headlineMethod": "incomplete",
+                    "mcub": None, "rareEvent": None, "incompleteReason": failure})
+    return out
 
 
 def _summary_tree_walk(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]]

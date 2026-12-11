@@ -594,7 +594,10 @@ def test_k9_a_timed_out_cut_set_run_gives_no_cut_set_caution(api, monkeypatch):
 
     monkeypatch.setattr(cutsets, "compute", fail)
     body = ask(api, cutsets_doc(maxOrder=1), {"A": 10})
-    assert "time" in body["truncatedBy"] and body["method"] == "treeWalk"
+    # (review 193 C1: the document's tree has a repeated event, so its tree walk is wrong
+    # and the answer was "treeWalk" before; now it has no number, as with an applied group)
+    assert "time" in body["truncatedBy"] and body["method"] == "incomplete"
+    assert body["baseline"] is None and body["whatIf"] is None
     assert cautions_of(body) == []
     api.open_doc(W.r1_doc())
     group = api.whatif_ok({"A": 20})                    # the CCF caution of the same document stays

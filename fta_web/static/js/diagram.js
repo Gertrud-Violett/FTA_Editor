@@ -512,6 +512,7 @@ export function initDiagram(container) {
   // tree-walk value (/api/dot `rootHeadline`): what the two numbers are.
   const caption = el('div', { class: 'diagram__caption', hidden: true });
   let captionOn = false;
+  let captionKind = ''; // 'mcub' | 'capped' | 'incomplete' (what the top box shows)
   let captionCcf = false; // CCF gate values on show (F2): the caption says what they are
   const stage = el('div', { class: 'diagram__stage', tabindex: '0' });
   const canvas = el('div', { class: 'diagram__canvas' });
@@ -809,6 +810,10 @@ export function initDiagram(container) {
     caption.hidden = !(captionOn || captionCcf);
     caption.textContent = captionCcf
       ? t('diagram.ccfGates', 'Boxes above or linking to a CCF member show the min-cut upper bound (MCUB) of the expanded tree, or n/a (CCF) when the cut sets are incomplete. Other boxes show tree-walk values. indep. = independent part.')
+      : captionOn && captionKind === 'incomplete'
+      ? t('diagram17.rootIncomplete', 'Top box: no number, the cut sets could not be completed and the tree walk is wrong for this tree (repeated events or XOR). Other boxes: tree-walk values.')
+      : captionOn && captionKind === 'capped'
+      ? t('diagram17.rootCapped', 'Top box: quick estimate by MCUB from the cut sets the summary kept (capped), with its tree-walk value. Other boxes: tree-walk values.')
       : captionOn
       ? t('diagram17.rootMcub', 'Top box: top-event probability by MCUB (repeated events counted once), with its tree-walk value. Other boxes: tree-walk values.')
       : '';
@@ -1288,7 +1293,9 @@ export function initDiagram(container) {
       clear(canvas);
       dotIdMap = idMap;
       fallbackIdMap = null;
-      captionOn = Boolean(payload.rootHeadline && payload.rootHeadline.method === 'mcub');
+      const rootHead = payload.rootHeadline;
+      captionOn = Boolean(rootHead && (rootHead.method === 'mcub' || rootHead.method === 'incomplete'));
+      captionKind = !rootHead ? '' : rootHead.method === 'incomplete' ? 'incomplete' : rootHead.capped ? 'capped' : 'mcub';
       captionCcf = payload.ccfGates === true;
       renderCaption();
       svgEl = fresh;

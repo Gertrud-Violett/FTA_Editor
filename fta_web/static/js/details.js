@@ -988,10 +988,13 @@ export function initDetails(container) {
     const isRoot = Boolean(tree) && String(tree.id) === String(node.id);
     const shell = window.ftaShell;
     const head = isRoot && shell && typeof shell.rootHeadline === 'function' ? shell.rootHeadline() : null;
-    calcOut.textContent = formatProbability(head ? head.value : calculated);
+    // No number (the cut sets failed on a tree where the tree walk is wrong): a dash,
+    // with the tree walk named as such. A capped MCUB is an estimate and says so.
+    const headKey = !head ? '' : head.incomplete ? 'Incomplete' : head.capped ? 'Capped' : 'Mcub';
+    calcOut.textContent = head && head.incomplete ? '—' : formatProbability(head ? head.value : calculated);
     calcNote.hidden = !head;
-    calcNote.textContent = head ? ' ' + t('details.calcMcub', { walk: formatProbability(calculated) }) : '';
-    if (head) calcNote.title = t('details.calcMcubTitle');
+    calcNote.textContent = head ? ' ' + t('details.calc' + headKey, { walk: formatProbability(calculated) }) : '';
+    if (head) calcNote.title = t('details.calc' + headKey + 'Title');
     else calcNote.removeAttribute('title');
     // A gate above a CCF member shows the cut-set value including CCF, n/a
     // (CCF), or a dash while that is loading -- never its tree-walk value (F2).

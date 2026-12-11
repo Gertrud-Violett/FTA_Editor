@@ -169,6 +169,11 @@ TREE_WALK_MARK = "tree walk"
 #: Shown instead of a number for a gate above a CCF member when the cut sets
 #: are incomplete (FN-66); the same ASCII text in both languages.
 CCF_NA = "n/a (CCF)"
+#: Shown for the root instead of a number when the headline is incomplete (the
+#: cut sets failed or timed out on a tree whose tree walk is wrong), and the
+#: mark of an MCUB estimate from the sets a summary cap kept.
+INCOMPLETE_NA = "n/a (incomplete)"
+CAPPED_MARK = "MCUB, capped"
 
 #: Type sizes, in points. A fitted diagram of a real tree is drawn at 30-50 %,
 #: where the 9 pt probability row of 1.7 came out about 4 px high. In the
@@ -282,16 +287,29 @@ class _Ctx:
             return "N/A"
         return format_prob(value, self.sig_figs)
 
-    def headline_for(self, node: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+    def headline_for(self, node: Dict[str, Any]) -> Optional[Tuple[str, Optional[str]]]:
         """``("<headline> (MCUB)", "tree walk <Q>")`` for the root when the
         headline is the MCUB, else None. By identity: a second node carrying
-        the root's id (a hand-edited file) is not the top event."""
+        the root's id (a hand-edited file) is not the top event.
+
+        A capped estimate reads ``(MCUB, capped)``. An incomplete headline is
+        ``("n/a (incomplete)", None)``: no number, and not the tree walk
+        either, which is wrong for such a tree."""
         if self.root_headline is None or node is not self.root:
             return None
         if self.ccf_calc(node) is not None:
             return None  # the CCF gate value covers the root (FN-66)
-        return ("%s (%s)" % (self.prob(self.root_headline.get("value")), MCUB_MARK),
+        if self.root_headline.get("method") == "incomplete":
+            return (INCOMPLETE_NA, None)
+        mark = CAPPED_MARK if self.root_headline.get("capped") else MCUB_MARK
+        return ("%s (%s)" % (self.prob(self.root_headline.get("value")), mark),
                 "%s %s" % (TREE_WALK_MARK, self.prob(node.get("calculatedProbability"))))
+
+    def root_incomplete(self, node: Dict[str, Any]) -> bool:
+        """True for the root while its headline is incomplete (no box colour
+        from the tree-walk value then)."""
+        return (self.root_headline is not None and node is self.root
+                and self.root_headline.get("method") == "incomplete")
 
     def ccf_calc(self, node: Dict[str, Any]) -> Optional[Tuple[str, Any]]:
         """``(text, value)`` shown instead of the tree-walk value of a gate above
@@ -378,7 +396,9 @@ def _compact_label(node: Dict[str, Any], ctx: _Ctx) -> str:
     head = xml_safe(head)
     marked = ctx.headline_for(node)
     if marked is not None:
-        cp_str = "%s | %s" % marked
+        cp_str = "%s | %s" % marked if marked[1] else marked[0]
+        if ctx.root_incomplete(node):
+            cp = None
     ccf_calc = ctx.ccf_calc(node)
     if ccf_calc is not None:
         # A gate above a CCF member: the cut-set MCUB or n/a, never the tree walk.
@@ -449,7 +469,7 @@ def _box_label(node: Dict[str, Any], ctx: _Ctx) -> str:
     # (tests, the back-to-back suite) matches.
     lines.append(f'<B><FONT POINT-SIZE="{SYMBOLS_PROB_PT}">'
                  f'{_padded(probs, html.escape(probs, quote=False), ctx.pad)}</FONT></B>')
-    if marked is not None:
+    if marked is not None and marked[1] is not None:  # (None: incomplete, no tree-walk row)
         lines.append(f'<FONT POINT-SIZE="{SYMBOLS_EXTRA_PT}">'
                      f'{_padded(marked[1], marked[1], ctx.pad)}</FONT>')
     badge = ctx.badge_text(node)
@@ -675,6 +695,8 @@ def _symbols(nodes, edges, ctx: _Ctx, names: _Names) -> List[str]:
         ccf_calc = ctx.ccf_calc(node)
         if ccf_calc is not None:
             cp = ccf_calc[1]  # the box colour follows the CCF gate value
+        if ctx.root_incomplete(node):
+            cp = None  # no number: no colour from the tree-walk value
         gate = _gate_type(node)
         if is_conditioning(nid):
             body.append(

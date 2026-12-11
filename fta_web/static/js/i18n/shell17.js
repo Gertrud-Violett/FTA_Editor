@@ -43,6 +43,10 @@ export default {
     'headline.pandNote': 'PAND treated as AND in cut sets (conservative).',
     'headline.cappedNote': 'Quick estimate (summary capped at 2000 cut sets / 2 s) — open the Cut Sets tab for the full result',
     'headline.truncatedNote': 'Cut sets truncated by the document limits',
+    'headline.incomplete': 'no number: the cut sets could not be completed',
+    'headline.incomplete.walk': 'tree walk, not valid for this tree (repeated events or XOR); cut sets failed ({reason})',
+    'headline.incomplete.reason.time': 'time limit',
+    'headline.incomplete.reason.error': 'error, e.g. too many voting-gate combinations or a tree that is too deep',
 
     'boot.busy': 'Loading the editor panels…',
 
@@ -88,6 +92,10 @@ export default {
     'headline.pandNote': 'カットセットでは PAND を AND として扱っています(保守側)。',
     'headline.cappedNote': '簡易見積もりです(サマリーはカットセット 2000 件 / 2 秒で打ち切り)— 完全な結果はカットセットタブで確認してください',
     'headline.truncatedNote': 'ドキュメントの制限によりカットセットが打ち切られています',
+    'headline.incomplete': '数値なし: カットセットを完了できませんでした',
+    'headline.incomplete.walk': 'ツリー計算(重複事象または XOR のあるこの木では正しくありません)、カットセットが失敗しました({reason})',
+    'headline.incomplete.reason.time': '時間切れ',
+    'headline.incomplete.reason.error': 'エラー(例: 組み合わせ数が多すぎる投票ゲート、深すぎる木)',
 
     'boot.busy': 'エディターのパネルを読み込んでいます…',
 
