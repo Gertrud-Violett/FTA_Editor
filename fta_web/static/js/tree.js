@@ -1180,8 +1180,10 @@ export function initTree(container) {
 
   /**
    * True when the root must not show its own tree-walk value as the top-event
-   * probability: the shell's rootHeadline() says the headline is an MCUB, has no
-   * number (yet, or at all) or is from an earlier tree that may need cut sets.
+   * probability: the shell's rootHeadline() (the display of its one default-deny
+   * rule, rootMayShowTreeWalk) is not null. Node Details of the root asks the same
+   * function. The CCF gate display is not consulted: it can replace the text of the
+   * row (ccfRowProbability) but cannot make the plain number acceptable.
    */
   let rootMarked = false;
   function rootShowsHeadline() {

@@ -39,6 +39,25 @@ function documentText(title, linked) {
   return JSON.stringify({ title, date: '2026-12-11', mode: 'FTA', tree }, null, 2);
 }
 
+/** The same example tree with a CCF group of two voters (equal probabilities, so the group is applied). */
+function ccfExampleText(title) {
+  const doc = JSON.parse(documentText(title));
+  doc.fileFormatVersion = 2;
+  doc.analysis = { ccfGroups: [{ id: 'g1', name: 'Voters', model: 'beta', beta: 0.1, alpha: null, testing: null, members: ['v0', 'v1'], source: 'incomplete test' }] };
+  return JSON.stringify(doc, null, 2);
+}
+
+/** Root OR of 2,100 leaves and one group of two of them: more cut sets than the summary cap (CCF incomplete). */
+function ccfCapText(title) {
+  const kids = [];
+  for (let i = 0; i < 2100; i += 1) kids.push(leaf('L' + i, 'Leaf ' + i, 1e-4));
+  const tree = leaf('root', 'Capped top', 1.0, { type: 'Root', children: kids });
+  return JSON.stringify({
+    title, date: '2026-12-11', mode: 'FTA', fileFormatVersion: 2, tree,
+    analysis: { ccfGroups: [{ id: 'g1', name: 'Cap pair', model: 'beta', beta: 0.1, alpha: null, testing: null, members: ['L0', 'L1'], source: 'incomplete test' }] },
+  }, null, 1);
+}
+
 async function run(url, label, root) {
   L.setSection('incomplete[' + label + ']');
   const file = 'incomplete_' + label + '.json';
@@ -114,8 +133,12 @@ async function run(url, label, root) {
   const served = await app.api('get', '/state');
   const nodeC = JSON.stringify(served.tree).includes('"id":"C"') ? JSON.stringify(served.tree).match(/"id":"C"[^}]*?"probability":([0-9.e-]+)/) : null;
   L.check('edited: the edit reached the server (the check is not vacuous)', !!nodeC && Number(nodeC[1]) === 0.002, nodeC && nodeC[1]);
-  L.check('edited: the root shows a dash, marked updating, while the answer is held back', noNumber(det.value) && /updating/.test(det.note) && /no number/.test(det.note), det);
-  L.check('edited: the top bar still says no number', noNumber(bar.value) && /no number/.test(bar.ccf || ''), bar);
+  // (The old "no number" answer is not kept any more: the page replaces it by "updating" at once.)
+  L.check('edited: the root shows a dash, marked updating, while the answer is held back', noNumber(det.value) && /updating/.test(det.note) && /not confirmed/.test(det.note), det);
+  // The answer on screen was for the tree before the edit and the tree now may need cut sets: the top bar says
+  // updating, with no number and none of the earlier tree's labelled tree walk (it used to keep "no number").
+  L.check('edited: the top bar says updating, with no number and no labelled tree walk of the earlier tree',
+    noNumber(bar.value) && /updating/.test(bar.ccf || '') && bar.walkHidden === true, bar);
 
   // ---- 3. the answer arrives -----------------------------------------------------------------------------
   delayMs = 0;
@@ -232,6 +255,79 @@ async function run(url, label, root) {
     noNumber(bar.value) && !/updating/.test(bar.ccf || '') && noNumber(det.value) && !/updating/.test(det.note), { bar, det });
   L.check('link added, answer arrived: the root row is still marked, since there is no top-event probability',
     row && !!row.walk, row);
+
+  // ---- 7. a stale CCF "incomplete" answer, then a document with links and no CCF group -----------------
+  // The review's last gap. The answer on screen says "CCF incomplete" (an applied group whose cut sets were
+  // cut short). Another file is opened that has links and no group at all: the headline on screen is for the
+  // earlier document, and the CCF status says nothing is applied. Nothing may show the new tree's tree walk
+  // (wrong here: 1.2e-4 against 1.0e-2) as the top event while its answer is on its way.
+  const hold = async () => {
+    let release = () => {};
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.unroute(/\/api\/analysis\/summary/);
+    await page.route(/\/api\/analysis\/summary/, async (route) => {
+      await Promise.race([gate, new Promise((r) => setTimeout(r, 8000))]);
+      await route.continue().catch(() => {});
+    });
+    return release;
+  };
+  const passThrough = async () => {
+    await page.unroute(/\/api\/analysis\/summary/);
+    await page.route(/\/api\/analysis\/summary/, async (route) => { await route.continue().catch(() => {}); });
+  };
+  const reopen = async (name, text) => {
+    fs.writeFileSync(path.join(root, name), text);
+    const res = await app.api('post', '/file/open', { path: path.join(root, name), force: true });
+    L.check(name + ': the document opened', !res.__error, res);
+  };
+  const scenarios = [
+    { name: 'a document with links and no group is opened', first: ['incomplete_ccfcap_' + label + '.json', ccfCapText('CCF cap first')], next: async () => {
+      await reopen('incomplete_linked_' + label + '.json', documentText('Linked, no group'));
+    } },
+    { name: 'the only group is deleted on a tree with links', first: ['incomplete_ccfgroup_' + label + '.json', ccfExampleText('Group first')], next: async () => {
+      const groups = (await app.api('get', '/ccf/groups')).groups || [];
+      L.check('ccf: the group exists to delete', groups.length === 1, groups.length);
+      const del = await app.api('del', '/ccf/groups/' + (groups[0] ? groups[0].id : 'g1'));
+      L.check('ccf: the group was deleted through the API', !del.__error, del);
+    } },
+  ];
+  for (const sc of scenarios) {
+    await passThrough();
+    await reopen(sc.first[0], sc.first[1]);
+    await page.reload();
+    await L.waitBoot(page);
+    await app.waitDiagram(60000);
+    await app.settle(2500);
+    await showRoot();
+    bar = await topBar();
+    det = await rootDetails();
+    L.check('ccf, ' + sc.name + ': before it, the answer on screen is a CCF incomplete one (no number, CCF wording)',
+      noNumber(bar.value) && /CCF/.test(bar.ccf || ''), { bar, det });
+    const releaseNext = await hold();
+    await sc.next();
+    await page.evaluate(() => window.ftaShell.refresh()); // the page takes the new document; its answer is held back
+    await page.waitForTimeout(300);
+    await showRoot();
+    bar = await topBar();
+    det = await rootDetails();
+    row = await rowOf();
+    await app.shot('incomplete_ccf_stale_' + (sc.name.indexOf('deleted') >= 0 ? 'deleted' : 'opened') + '_' + label);
+    L.check('ccf, ' + sc.name + ', answer held back: the top bar says updating with no number, and no labelled tree walk',
+      noNumber(bar.value) && /updating/.test(bar.ccf || '') && bar.walkHidden === true, bar);
+    L.check('ccf, ' + sc.name + ', answer held back: the root of Node Details shows a dash, not the tree walk',
+      noNumber(det.value) && !hasDigitsOfAProbability(det.value), det);
+    L.check('ccf, ' + sc.name + ', answer held back: the root row is marked as a tree-walk value',
+      row && !!row.walk, row);
+    releaseNext();
+    await app.settle(1500);
+    await showRoot();
+    bar = await topBar();
+    det = await rootDetails();
+    row = await rowOf();
+    L.check('ccf, ' + sc.name + ', answer arrived: no number, no longer updating, the root row still marked',
+      noNumber(bar.value) && !/updating/.test(bar.ccf || '') && noNumber(det.value) && !/updating/.test(det.note) && row && !!row.walk, { bar, det, row });
+  }
+  await passThrough();
 
   await app.context.close();
 }

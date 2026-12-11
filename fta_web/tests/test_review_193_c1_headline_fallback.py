@@ -496,19 +496,21 @@ def _shell_stubs(ccf_groups=0, ccf_info=None, eta=False):
         + "const info = %s;\n" % json.dumps(ccf_info)
         + "let ccfInfo = info ? Object.assign({}, info, {tree: store.state.tree, analysis: store.state.analysis}) : null;\n"
         + "const isEtaMode = () => %s;\n" % ("true" if eta else "false")
-        + _fn_source("treeMayNeedCutSets") + "\n" + _fn_source("currentTreeMayNeedCutSets") + "\n"
+        + "".join(_fn_source(name) + "\n" for name in (
+            "treeMayNeedCutSets", "currentTreeMayNeedCutSets", "headlineIsCurrent", "ccfInfoIsCurrent",
+            "rootMayShowTreeWalk"))
     )
 
 
-def _root_headline(headline, same_tree=True, current=LINKED_TREE, ccf_groups=0, ccf_info=None):
-    """rootHeadline() for a headline computed for tree A while the tree on screen is A
-    (``same_tree``) or the tree ``current`` (an edit or another file was opened)."""
+def _root_headline(headline, same_tree=True, current=LINKED_TREE, ccf_groups=0, ccf_info=None, eta=False):
+    """rootHeadline() with the tree ``current`` on screen, for a headline computed for that very tree
+    (``same_tree``) or for an earlier one (an edit or another file was opened)."""
     script = (
         "const treeA = {id: 'r'}; const treeB = %s;\n" % json.dumps(current)
-        + "const store = {state: {tree: %s}};\n" % ("treeA" if same_tree else "treeB")
-        + "const headline = %s ? Object.assign({}, %s, {tree: treeA}) : null;\n"
-        % ("true" if headline is not None else "false", json.dumps(headline))
-        + _shell_stubs(ccf_groups, ccf_info)
+        + "const store = {state: {tree: treeB}};\n"
+        + "const headline = %s ? Object.assign({}, %s, {tree: %s}) : null;\n"
+        % ("true" if headline is not None else "false", json.dumps(headline), "treeB" if same_tree else "treeA")
+        + _shell_stubs(ccf_groups, ccf_info, eta)
         + _fn_source("rootHeadline")
         + "\nconsole.log(JSON.stringify(rootHeadline()));\n"
     )
@@ -565,7 +567,10 @@ class TestTheRootNeverShowsABareNumberWhileTheAnswerIsMissing:
     def test_an_event_tree_headline_is_never_pending(self):
         head = {"method": "treeWalk", "value": 0.28, "eta": True}
 
-        assert _root_headline(head, same_tree=False, current=LINKED_TREE) is None
+        assert _root_headline(head, same_tree=False, current=LINKED_TREE, eta=True) is None
+        # ... but an event-tree headline left over after switching to a fault tree is judged like any other
+        assert _root_headline(head, same_tree=False, current=LINKED_TREE) == {
+            "value": None, "pending": True, "unchecked": False}
 
     def test_a_ccf_group_that_may_be_applied_counts_as_needing_cut_sets(self):
         head = {"method": "treeWalk", "value": 0.28}
@@ -581,10 +586,22 @@ class TestTheRootNeverShowsABareNumberWhileTheAnswerIsMissing:
         assert _root_headline(head, same_tree=False, current=EXACT_TREE, ccf_groups=1,
                               ccf_info=applied) == pending
 
-    def test_nothing_without_a_headline_and_with_a_ccf_gate(self):
-        assert _root_headline(None) is None
-        assert _root_headline({"method": "mcub", "value": 0.1, "ccfApplied": 1}, same_tree=False) is None
-        assert _root_headline({"method": "incomplete", "ccfIncomplete": True, "value": None}) is None
+    def test_no_headline_and_a_ccf_flag_are_no_reason_to_show_the_number(self):
+        """Was: null (the number stays) for all three, on the theory that ccfGate() covers the
+        root. It does not once the headline is stale or the group is gone: the review's last gap."""
+        pending = {"value": None, "pending": True, "unchecked": False}
+
+        assert _root_headline(None) == pending
+        assert _root_headline(None, current=EXACT_TREE) is None
+        # fresh: the CCF answer shows its own display (ccfGate may replace it by the gate value)
+        assert _root_headline({"method": "mcub", "value": 0.1, "ccfApplied": 1}) == {
+            "value": 0.1, "capped": False}
+        assert _root_headline({"method": "incomplete", "ccfIncomplete": True, "value": None}) == {
+            "value": None, "incomplete": True, "updating": False}
+        # stale: no number, and none of the old document's wording
+        assert _root_headline({"method": "mcub", "value": 0.1, "ccfApplied": 1}, same_tree=False) == pending
+        assert _root_headline({"method": "incomplete", "ccfIncomplete": True, "value": None},
+                              same_tree=False) == pending
 
 
 def _plain(node_id, children=None, **extra):
@@ -778,11 +795,30 @@ class TestTheHeadlineStatesInTheShell:
 
         assert len(calls) == 1 and calls[0]["method"] == "pending" and calls[0]["value"] is None
 
-    def test_a_later_schedule_keeps_an_answer_that_has_no_number_anyway(self):
+    def test_a_later_schedule_keeps_a_wait_that_is_already_pending(self):
         linked = json.dumps(LINKED_TREE)
-        for head in ({"method": "incomplete", "value": None}, {"method": "unchecked", "value": None},
-                     {"method": "pending", "value": None}):
-            assert _run(_schedule_script(head, eta=False, state_tree=linked)) == [], head
+
+        assert _run(_schedule_script({"method": "pending", "value": None}, eta=False, state_tree=linked)) == []
+
+    def test_a_later_schedule_replaces_an_old_answer_without_a_number_too(self):
+        """Was kept: the top bar went on showing "no number" with the PREVIOUS document's labelled
+        tree walk (incomplete) or "could not be checked" beside it (unchecked). Now: updating."""
+        linked = json.dumps(LINKED_TREE)
+        for head in ({"method": "incomplete", "value": None, "walk": 0.3},
+                     {"method": "incomplete", "value": None, "ccfIncomplete": True, "ccfApplied": 1},
+                     {"method": "unchecked", "value": None, "walk": 0.3}, {"method": "no-such-method"}):
+            calls = _run(_schedule_script(head, eta=False, state_tree=linked))
+
+            assert len(calls) == 1, head
+            assert calls[0]["method"] == "pending" and calls[0]["value"] is None, head
+            assert "walk" not in calls[0], head
+
+    def test_a_headline_that_is_already_current_is_left_alone(self):
+        script = _schedule_script({"method": "incomplete", "value": None}, eta=False,
+                                  state_tree=json.dumps(LINKED_TREE))
+        script = script.replace("let headline = {", "let headline = {tree: store.state.tree, ", 1)
+
+        assert _run(script) == []
 
     def test_after_an_edit_to_a_tree_that_may_need_cut_sets_the_old_number_is_replaced_by_updating(self):
         """The top bar never keeps the PREVIOUS tree's number while a new answer is pending."""
@@ -867,6 +903,246 @@ class TestTheHeadlineStatesInTheShell:
         assert "setHeadline({ value: rootCalculated(), method: 'treeWalk' });" not in main
         assert "'details.calc' + headKey" in details and "details.calcUpdating" in details
         assert "head.updating" in details and "noValue ? '—'" in details
+
+
+# ---------------------------------------------------------------------------------------
+# Review round 4: ONE default-deny rule, tested over the whole grid of states
+# ---------------------------------------------------------------------------------------
+
+#: The headline left over from the document before (method and flags, as refreshHeadline sets them).
+GRID_PREVIOUS = {
+    "none": None,
+    "pending": {"method": "pending", "value": None},
+    "treeWalk": {"method": "treeWalk", "value": 0.28},
+    "treeWalkCcf": {"method": "treeWalk", "value": 0.28, "ccfApplied": 1, "ccfGates": {}},
+    "mcub": {"method": "mcub", "value": 0.0684, "alt": 0.03},
+    "mcubCapped": {"method": "mcub", "value": 0.0684, "capped": True},
+    "mcubCcf": {"method": "mcub", "value": 0.05, "ccfApplied": 1,
+                "ccfGates": {"r": {"method": "mcub", "value": 0.05}}},
+    "incomplete": {"method": "incomplete", "value": None, "incompleteReason": "error", "walk": 0.3},
+    "incompleteCcf": {"method": "incomplete", "value": None, "ccfIncomplete": True, "ccfApplied": 1,
+                      "ccfReason": "time", "walk": 0.3, "ccfGates": {"r": {"method": "na"}}},
+    "unchecked": {"method": "unchecked", "value": None, "walk": 0.3},
+    "unknown": {"method": "added-later", "value": 0.4},
+}
+GRID_TREES = ("exact", "links", "applied", "stored")  # "applied"/"stored": one CCF group on an exact tree
+GRID_INFO = ("none", "oldEmpty", "oldApplied", "current")  # GET /api/ccf/groups: for which tree it answered
+
+
+def _grid_script():
+    """The REAL root-display functions of main.js over every cell of the grid; the two lines of
+    Node Details and of the tree row that read them are mirrored (checked against their sources)."""
+    source = MAIN_JS.read_text(encoding="utf-8")
+    ccf_keys = re.search(r"^const CCF_REASON_KEYS = .*?;$", source, re.M).group(0)
+    names = ("treeMayNeedCutSets", "currentTreeMayNeedCutSets", "headlineIsCurrent", "ccfInfoIsCurrent",
+             "rootMayShowTreeWalk", "rootHeadline", "scheduleHeadline", "ccfHeadlineFresh", "ccfGate",
+             "ccfGatePending", "renderHeadline", "renderHeadlineCcf")
+    prelude = (
+        "function el() { const e = {textContent: '', title: '', hidden: false, previousElementSibling: null,"
+        " classList: {contains: () => false}, removeAttribute() { this.title = ''; }, setAttribute() {},"
+        " children: {}, querySelector(s) { return this.children[s] || (this.children[s] = el()); }};"
+        " return e; }\n"
+        "let dom = {};\n"
+        "const $ = (s) => dom[s] || (dom[s] = el());\n"
+        "const t = (k, p) => k + (p ? '|' + JSON.stringify(p) : '');\n"
+        "const formatProb = (v) => 'P(' + v + ')'; const getSigFigs = () => 3;\n"
+        "const advanced = true; const language = 'en';\n"
+        "let store = {state: null}; let headline = null; let ccfInfo = null; let headlineTimer = null;\n"
+        "let groups = []; const ccfGroupsStored = () => groups; const ccfReasonText = () => '';\n"
+        "const HEADLINE_DEBOUNCE_MS = 400; const window = {clearTimeout() {}, setTimeout() { return 1; }};\n"
+        "const isEtaMode = () => false; const ccfEtaFields = () => ({});\n"
+        "const rootCalculated = () => 0.00012; const refreshHeadline = () => {};\n"
+        "const ancestorsOfMembers = () => new Set(['r']);\n"
+        "function setHeadline(next) { headline = next && typeof next === 'object' ? {...next} : null; renderHeadline(); }\n"
+        + ccf_keys + "\n"
+        + "".join(_fn_source(name) + "\n" for name in names)
+    )
+    cell = r"""
+const LINKED = %s; const EXACT = %s; const PREVIOUS = %s;
+const out = [];
+
+// Node Details of the root (details.js): the number printed, then the CCF gate may replace it.
+function detailsRoot() {
+  const head = rootHeadline();
+  const noValue = head && (head.value === null || head.value === undefined);
+  let text = noValue ? '—' : head ? 'MCUB(' + head.value + ')' : 'WALK';
+  let gated = false;
+  const gate = ccfGate('r');
+  if (gate) { text = gate.method === 'mcub' ? 'GATE(' + gate.value + ')' : 'NA'; gated = true; }
+  else if (ccfGatePending('r')) { text = '—'; gated = true; }
+  return {text, gated};
+}
+// The root row of the tree panel (tree.js buildItem): the CCF row text first, else the walk, marked or not.
+function rootRow() {
+  if (groups.length > 0) {
+    const gate = ccfGate('r');
+    if (gate) return {text: 'GATE', marked: false, gated: true};
+    if (ccfGatePending('r')) return {text: '—', marked: false, gated: true};
+  }
+  return {text: 'WALK', marked: Boolean(rootHeadline()), gated: false};
+}
+function bar() {
+  return {value: $('#headline-value').textContent, ccf: $('#headline-ccf').textContent,
+    ccfHidden: $('#headline-ccf').hidden, walkHidden: $('#headline-walk').hidden};
+}
+function state() {
+  return {plain: rootHeadline() === null, details: detailsRoot(), row: rootRow()};
+}
+
+for (const prevName of Object.keys(PREVIOUS)) {
+  for (const fresh of (PREVIOUS[prevName] ? [false, true] : [false])) {
+    for (const treeName of %s) {
+      for (const infoName of %s) {
+        const analysis = {id: 'now'}; const oldAnalysis = {id: 'before'};
+        const tree = JSON.parse(JSON.stringify(treeName === 'links' ? LINKED : EXACT));
+        const oldTree = {id: 'r'};
+        store = {state: {tree, analysis}};
+        groups = treeName === 'applied' || treeName === 'stored' ? [{id: 'g1'}] : [];
+        const current = {tree, analysis, applied: treeName === 'applied' ? [{id: 'g1'}] : [],
+          notApplied: treeName === 'stored' ? [{id: 'g1'}] : []};
+        ccfInfo = infoName === 'none' ? null
+          : infoName === 'oldEmpty' ? {tree: oldTree, analysis: oldAnalysis, applied: [], notApplied: []}
+          : infoName === 'oldApplied' ? {tree: oldTree, analysis: oldAnalysis, applied: [{id: 'g1'}], notApplied: []}
+          : current;
+        headline = PREVIOUS[prevName]
+          ? {...PREVIOUS[prevName], tree: fresh ? tree : oldTree, analysis: fresh ? analysis : oldAnalysis} : null;
+        dom = {};
+        renderHeadline();
+        const barBefore = bar();
+        const before = state();
+        headlineTimer = null;
+        scheduleHeadline();   // what the page does when the document changes (a no-op for a current headline)
+        dom = {}; renderHeadline();
+        out.push({prev: prevName, fresh, tree: treeName, info: infoName, barBefore, before,
+          after: state(), bar: bar(), method: headline.method, afterFresh: headlineIsCurrent(),
+          needsCuts: currentTreeMayNeedCutSets()});
+      }
+    }
+  }
+}
+console.log(JSON.stringify(out));
+""" % (json.dumps(LINKED_TREE), json.dumps(EXACT_TREE), json.dumps(GRID_PREVIOUS),
+       json.dumps(list(GRID_TREES)), json.dumps(list(GRID_INFO)))
+    return prelude + cell
+
+
+def _grid_needs_cuts(tree, info):
+    """The oracle: does the tree on screen need cut sets (the server's rule plus 'a group may apply')?"""
+    if tree == "links":
+        return True
+    if tree == "applied":
+        return True  # applied, or not yet known
+    if tree == "stored":
+        return info != "current"  # known not to apply only once the answer for this tree is in
+    return False
+
+
+def _grid_plain_allowed(prev, fresh, tree, info):
+    """The oracle of the rule: a plain number only where it is positively known to be right."""
+    flags = prev in ("treeWalkCcf", "mcubCcf", "incompleteCcf")
+    if fresh and flags:
+        return False
+    if not _grid_needs_cuts(tree, info):
+        return True  # (a) the tree walk is exact
+    applied_known = info == "current" and tree == "applied"
+    return bool(fresh and prev == "treeWalk" and not applied_known)  # (b)
+
+
+@pytest.fixture(scope="module")
+def cells():
+    return _run(_grid_script())
+
+
+@needs_node
+class TestTheWholeGridOfStatesNeverShowsABareNumber:
+    """previous headline x stale/fresh x current tree x CCF status: the real functions of main.js decide;
+    the only cells with a plain root number are 'the tree on screen is exact' and 'the headline for it
+    is fresh and says the tree walk'."""
+
+    def test_the_grid_has_every_cell(self, cells):
+        expected = (len(GRID_PREVIOUS) - 1) * 2 + 1
+        assert len(cells) == expected * len(GRID_TREES) * len(GRID_INFO) == 336
+        assert {c["info"] for c in cells} == set(GRID_INFO) and {c["tree"] for c in cells} == set(GRID_TREES)
+        assert any(_grid_plain_allowed(c["prev"], c["fresh"], c["tree"], c["info"]) for c in cells)
+        assert not all(_grid_plain_allowed(c["prev"], c["fresh"], c["tree"], c["info"]) for c in cells)
+
+    def test_the_client_rule_matches_the_oracle(self, cells):
+        for c in cells:
+            assert c["needsCuts"] is _grid_needs_cuts(c["tree"], c["info"]), c
+
+    def test_the_root_may_show_its_tree_walk_only_where_it_is_known_to_be_right(self, cells):
+        """Both Node Details and the root row, in the state the page is in when the document changes
+        (the leftover headline) AND right after scheduleHeadline() has replaced it."""
+        for c in cells:
+            allowed = _grid_plain_allowed(c["prev"], c["fresh"], c["tree"], c["info"])
+            before = c["before"]
+            assert before["plain"] is allowed, c
+            # Node Details: a plain number (WALK) iff allowed and no CCF display replaces it
+            assert (before["details"]["text"] == "WALK") == (allowed and not before["details"]["gated"]), c
+            # the row: the walk is marked unless it is allowed or a CCF display replaces the text
+            row = before["row"]
+            assert (row["text"] == "WALK" and not row["marked"]) == (allowed and not row["gated"]), c
+            assert row["marked"] is (not allowed and not row["gated"]), c
+            # after the page has caught up with the document: the same rule, on what it set
+            after = c["after"]
+            allowed_after = (not c["needsCuts"] and not (c["fresh"] and c["prev"] in (
+                "treeWalkCcf", "mcubCcf", "incompleteCcf"))) if not c["fresh"] else allowed
+            assert after["plain"] is allowed_after, c
+            assert (after["details"]["text"] == "WALK") == (allowed_after and not after["details"]["gated"]), c
+            assert after["row"]["marked"] is (not allowed_after and not after["row"]["gated"]), c
+
+    def test_the_review_case_a_stale_ccf_incomplete_headline_on_a_tree_with_links(self, cells):
+        """An applied group whose cut sets timed out ('CCF incomplete'), then a document with links and
+        no group: the root said nothing was wrong and printed the bare tree walk."""
+        for prev in ("incompleteCcf", "mcubCcf", "treeWalkCcf"):
+            for info in GRID_INFO:
+                cell = next(c for c in cells if (c["prev"], c["fresh"], c["tree"], c["info"]) == (prev, False, "links", info))
+                assert cell["before"]["plain"] is False, cell
+                assert cell["before"]["details"]["text"] == "—" and cell["before"]["row"]["marked"] is True, cell
+
+    def test_the_top_bar_has_no_number_and_none_of_the_old_document_while_it_waits(self, cells):
+        for c in cells:
+            if c["fresh"]:
+                if c["prev"] in ("pending", "incomplete", "incompleteCcf", "unchecked"):
+                    assert c["bar"]["value"] == "—", c  # a fresh answer without a number keeps showing none
+                continue
+            if c["prev"] == "none" or c["needsCuts"]:
+                assert c["bar"]["value"] == "—" and c["bar"]["ccf"] == "headline.updating", c
+                assert c["bar"]["walkHidden"] is True, c  # no labelled tree walk of the previous document
+                assert c["method"] == "pending" and (c["afterFresh"] is True or c["prev"] == "pending"), c
+            else:
+                assert c["bar"]["value"] == "P(0.00012)" and c["bar"]["ccfHidden"] is True, c  # exact: at once
+                assert c["method"] == "treeWalk", c
+
+    def test_the_leftover_bar_before_scheduleHeadline_is_never_asked_for_a_new_document(self, cells):
+        """Documentation of the order the page runs in: the store subscriber calls scheduleHeadline() in
+        the same tick as the document change, so the leftover bar is never painted for the new tree."""
+        main = MAIN_JS.read_text(encoding="utf-8")
+        assert "if (docChanged) {\n    scheduleCcfInfo();\n    scheduleHeadline();" in main
+
+    def test_the_two_readers_mirror_the_sources_they_stand_for(self):
+        details = (STATIC / "details.js").read_text(encoding="utf-8")
+        tree = (STATIC / "tree.js").read_text(encoding="utf-8")
+        main = MAIN_JS.read_text(encoding="utf-8")
+
+        assert "calcOut.textContent = noValue ? '—' : formatProbability(head ? head.value : calculated);" in details
+        assert "calcOut.textContent = gate.method === 'mcub' ? formatProbability(gate.value) : t('details.ccfNa');" in details
+        assert "shell.rootHeadline()" in details and "shell.ccfGatePending(node.id)" in details
+        assert "return Boolean(shell && typeof shell.rootHeadline === 'function' && shell.rootHeadline());" in tree
+        # neither reader asks the CCF gate whether the plain number may show
+        assert "ccfGate" not in _fn_source("rootMayShowTreeWalk") and "ccfGatePending" not in _fn_source("rootMayShowTreeWalk")
+        assert "ccfGate" not in _fn_source("rootHeadline")
+        assert "function rootMayShowTreeWalk()" in main
+
+    def test_the_tooltip_is_true_for_the_trees_that_are_marked(self):
+        """Only a tree that may need cut sets is marked (see the grid: an exact tree never is), so the
+        words say 'may have', not 'has'."""
+        en = _catalog_line("en", "tree.probWalkTitle")
+        ja = _catalog_line("ja", "tree.probWalkTitle")
+
+        assert "this tree may have repeated events, links, transfers, XOR gates or CCF groups" in en
+        assert "for this tree (" not in en
+        assert "含まれている可能性があり" in ja and "（重複事象・リンク・XOR・CCF のいずれかを含む）" not in ja
 
 
 # ---------------------------------------------------------------------------------------

@@ -30,10 +30,14 @@ with repeated events, read the first item.
   first answer, while an edit is being recalculated or after a failed
   request. They show a dash, a note and the tree-walk value labelled "not
   confirmed". The AI context says that there is no top-event probability
-  instead of passing the tree-walk number on. The page decides this from
-  the tree on screen (repeated events, links, XOR, transfers, an applied CCF
-  group), so it also holds for the moment after an edit or after another
-  file is opened.
+  instead of passing the tree-walk number on.
+- One rule now decides whether the top event may show a plain tree-walk
+  number: only when the tree on screen needs no cut sets (no repeated events,
+  links, transfers, XOR or applied CCF group), or when the confirmed answer
+  for this very tree says that the tree walk is the top-event probability.
+  In every other state, also for the moment after an edit, after another
+  file is opened or after the last CCF group is removed, the top bar says
+  "updating" and the Node Details and the tree row show no bare number.
 - The top event's row in the tree panel marks its value as the tree-walk
   value whenever the top-event probability is something else, with a tooltip
   that says where the top-event probability is shown.

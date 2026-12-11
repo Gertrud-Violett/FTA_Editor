@@ -521,10 +521,15 @@ class TestTheFrontendFollowsTheSameRule:
         source = (STATIC / "main.js").read_text(encoding="utf-8")
         fn = re.search(r"^function rootHeadline\(\) \{(.*?)\n\}", source, re.S | re.M).group(1)
 
-        assert "method !== 'mcub' && !noNumber && !unknown" in fn
+        # (round 4 of the 193 review: one default-deny rule, rootMayShowTreeWalk(), decides first;
+        # rootHeadline() is its display, and "computed for the tree on screen" is headlineIsCurrent())
+        current = re.search(r"^function headlineIsCurrent\(\) \{(.*?)\n\}", source, re.S | re.M).group(1)
+
+        assert "if (rootMayShowTreeWalk()) return null;" in fn
+        assert "method === 'mcub'" in fn and "method === 'incomplete'" in fn
         assert "capped: Boolean(headline.capped)" in fn
         assert "Number.isFinite(headline.value)" in fn
-        assert "headline.tree !== store.state.tree" in fn and "updating: true" in fn
+        assert "headline.tree === store.state.tree" in current and "updating: true" in fn
         assert "tree: forTree," in source
         assert "window.dispatchEvent(new CustomEvent('fta:headline'));" in source
 
