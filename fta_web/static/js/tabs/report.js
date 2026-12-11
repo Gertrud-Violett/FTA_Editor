@@ -321,6 +321,9 @@ export function mount(panel, ctx) {
     generate.setAttribute('aria-busy', 'true');
     ctx.toast(t('report.generating'), 'info');
     try {
+      // A value still in a field goes to the server before the report is made,
+      // so the tables and the picture are of the same tree.
+      if (typeof ctx.flushEdits === 'function') await ctx.flushEdits();
       const body = {
         sections,
         sigFigs: ctx.fmt?.sigFigs?.() || 3,

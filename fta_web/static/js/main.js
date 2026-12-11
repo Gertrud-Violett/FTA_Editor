@@ -374,6 +374,7 @@ const STRINGS = {
     'diagram.error': 'Could not render the diagram: ',
     'diagram.nothingToExport': 'Nothing to export yet.',
     'diagram.pngFailed': 'Could not rasterise the diagram to PNG.',
+    'diagram.pngNotCurrent': 'The diagram is still being redrawn for your latest edit, so no image was made. Try again in a moment.',
     'diagram.nativeFellBack': 'System Graphviz unavailable; exported from the browser renderer instead.',
     'diagram.fontSettings': 'Diagram settings',
     'diagram.fontSettingsClose': 'Close',
@@ -818,6 +819,7 @@ const STRINGS = {
     'diagram.error': '図を描画できませんでした: ',
     'diagram.nothingToExport': '書き出せる図がまだありません。',
     'diagram.pngFailed': '図をPNGに変換できませんでした。',
+    'diagram.pngNotCurrent': '直前の編集に合わせて図を描き直している途中のため、画像は作成しませんでした。しばらくしてからもう一度お試しください。',
     'diagram.nativeFellBack': 'システムのGraphvizが利用できないため、ブラウザ内描画で書き出しました。',
     'diagram.fontSettings': '図の設定',
     'diagram.fontSettingsClose': '閉じる',
@@ -2419,6 +2421,7 @@ function buildTabContext() {
     },
     pickPath: (opts) => pickPath(opts),
     diagramPng: (opts) => diagramPng(opts),
+    flushEdits: () => flushPendingEdits(),
     openTab: (id, detail) => openTab(id, detail),
     takeTabRequest: (id) => takeTabRequest(id),
     selection: () => selectedIds.slice(),
@@ -2432,6 +2435,10 @@ function buildTabContext() {
 async function diagramPng(options) {
   if (!diagramPanel || typeof diagramPanel.toPngBlob !== 'function') return null;
   try {
+    // A value still sitting in a field is committed first; toPngBlob() then
+    // waits for the redraw of that edit and gives null when it is not done in
+    // time, so a report never carries the diagram of the old tree.
+    await flushPendingEdits();
     // options.overlay: {kind, values} colours the picture, null leaves it
     // plain; without it the picture is as the diagram is on screen.
     return (await diagramPanel.toPngBlob(options)) || null;
@@ -3659,6 +3666,12 @@ async function actionRenderImage() {
   // a diagram coloured by an overlay (importance), which the server never sees.
   const coloured = diagramPanel && typeof diagramPanel.hasOverlay === 'function' && diagramPanel.hasOverlay();
   if (box && (box.style === 'symbols' || coloured) && diagramPanel && typeof diagramPanel.toPngBlob === 'function') {
+    // The redraw for the edit just flushed must be on screen before the
+    // picture is taken; otherwise it would show the old tree.
+    if (typeof diagramPanel.whenSettled === 'function' && !(await diagramPanel.whenSettled())) {
+      toast(t('diagram.pngNotCurrent'), 'error');
+      return;
+    }
     const blob = await diagramPanel.toPngBlob();
     if (blob) {
       saveBlob(blob, name);

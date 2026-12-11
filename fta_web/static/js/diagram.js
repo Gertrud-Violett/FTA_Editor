@@ -58,6 +58,10 @@ const DEFAULT_DIAGRAM_STYLE = 'symbols';
 const DIAGRAM_RANKDIRS = ['LR', 'TB'];
 
 const RENDER_DEBOUNCE_MS = 150; // config.RENDER_DEBOUNCE_MS
+// How long a picture for a report or for Render image waits for the redraw of
+// an edit that has just been made (debounce + /api/dot + layout, the first one
+// also loading the WASM): longer than that and no picture is made.
+const SETTLE_LIMIT_MS = 15000;
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 8;
 // Fitting only ever shrinks: a one-node document on a wide screen used to be
@@ -873,6 +877,8 @@ export function initDiagram(container) {
   let renderer = 'wasm';
   let timer = null;
   let generation = 0;
+  let renderingNow = 0;          // renders started and not yet finished (a superseded one still counts)
+  const idleWaiters = [];        // whenSettled() callers
   let destroyed = false;
 
   const metaHost = document.getElementById('diagram-meta');
@@ -1273,6 +1279,7 @@ export function initDiagram(container) {
 
   async function render() {
     const mine = ++generation;
+    renderingNow += 1;
     try {
       const box = effectiveBoxSettings();
       const payload = await api.get(dotUrl(box));
@@ -1340,12 +1347,47 @@ export function initDiagram(container) {
       const msg = err instanceof ApiError ? err.message : String((err && err.message) || err);
       setStatusMessage(t('diagram.error', 'Could not render the diagram: ') + msg, 'error');
       setMeta('');
+    } finally {
+      renderingNow -= 1;
+      releaseIdleWaiters();
     }
   }
 
   function schedule() {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => { timer = null; render(); }, RENDER_DEBOUNCE_MS);
+  }
+
+  /** A redraw is waiting for its debounce or is on its way (fetch, layout). */
+  function isBusy() {
+    return Boolean(timer) || renderingNow > 0;
+  }
+
+  function releaseIdleWaiters() {
+    if (isBusy()) return;
+    for (const waiter of idleWaiters.splice(0)) {
+      clearTimeout(waiter.timeout);
+      waiter.resolve(true);
+    }
+  }
+
+  /**
+   * Resolves true once no redraw is pending or running, so the diagram on
+   * screen is the one for the current tree (an edit that has just landed in
+   * the store has scheduled its redraw by then). Resolves false when that
+   * takes longer than `limitMs`: the caller must not use the picture then.
+   */
+  function whenSettled(limitMs) {
+    if (!isBusy()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const waiter = { resolve, timeout: 0 };
+      waiter.timeout = setTimeout(() => {
+        const at = idleWaiters.indexOf(waiter);
+        if (at >= 0) idleWaiters.splice(at, 1);
+        resolve(false);
+      }, limitMs === undefined ? SETTLE_LIMIT_MS : limitMs);
+      idleWaiters.push(waiter);
+    });
   }
 
   // ---- export ------------------------------------------------------------
@@ -1543,8 +1585,11 @@ export function initDiagram(container) {
    * Rasterise the current preview to a PNG Blob without downloading it.
    * Resolves null when nothing is rendered yet or rasterising fails. Used by
    * exportPngViaCanvas() and by window.ftaShell.diagramPng() (report export).
+   * A redraw still pending for an edit just made is waited for; when it does
+   * not finish in time the answer is null, never the picture of the old tree.
    */
   async function toPngBlob(options) {
+    if (!(await whenSettled())) return null;
     let built = null;
     try {
       built = exportSvgText ? await buildExportSvg(options) : null;
@@ -1668,6 +1713,8 @@ export function initDiagram(container) {
     exportSvg,
     exportPng,
     toPngBlob,
+    /** Resolves true when the diagram on screen is up to date, false after the time limit. */
+    whenSettled,
     /** True once a diagram has been drawn (there is something to export). */
     hasDiagram: () => Boolean(exportSvgText),
     getBoxSettings: effectiveBoxSettings,
