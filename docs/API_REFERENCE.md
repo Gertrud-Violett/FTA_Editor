@@ -983,6 +983,26 @@ of `{aiPanelCollapsed: bool}`. It answers `{prefs: {aiPanelCollapsed}}`, which
   `lastFolder`, which only a successful `POST /api/file/open` or
   `/api/file/save-as` sets. A request cannot set it.
 
+**`POST /api/file/save-as`** `{path, overwrite?}` writes the document to a
+new `.json` path and makes it the current one. **The server decides whether a
+file may be replaced**, not the page's folder listing (which hides dot-files
+and stops at 1000 entries):
+
+- A file that already exists is not replaced unless `overwrite` is `true`: the
+  answer is `409 FILE_EXISTS` with `detail: {name}`, and nothing is written
+  and nothing adopted. The page asks "Replace?" on that answer and repeats
+  the request with `overwrite: true`. A value other than `true`, `false` or
+  absent is `400 INVALID_FIELD`.
+- The check holds for dot-files, in a folder of any size, and for a name
+  that differs only in case on a case-insensitive file system. A file made
+  between the check and the write is not lost either: a new name is taken
+  with an exclusive create, and the finished document is then renamed onto it
+  (saves stay atomic).
+- `POST /api/file/save` writes to the path the document is already bound to and
+  asks nothing. It is the only other endpoint that takes a file name from the
+  client to write to; the exports (`/api/export/*`, the report) are downloads
+  and never name a path on the server.
+
 **`GET /api/fs/home`**: for a document with no path, `cwd` is now the folder
 of the last file opened or saved, when that folder still exists inside the
 root. The stored folder goes through the same check as a path from the
@@ -1144,10 +1164,14 @@ listed. The server's path of a copy is never reported.
 Recovery copies are written only by an editor started through the launcher
 (`fta_web/run.py`, or the packaged app); an app built with `create_app()`
 in a test writes none. They are kept in `recovery/` in the per-user folder
-(`~/.fta_editor`). The file endpoints never reach into that folder, also
-when the sandbox root contains it (the default root is the home folder): a
-path into it is `400 PATH_REJECTED` with `detail.reason: "reserved"` for
-open, save and listing.
+(`~/.fta_editor`). The file endpoints never reach into the per-user folder
+(`~/.fta_editor`) at all: not the recovery copies, and not the saved AI key
+(`ai_credentials.json`) or the preferences beside them. This holds also when
+the sandbox root contains it (the default root is the home folder), for a path
+reached through a link and, on Windows, whatever the case of its letters. A
+path into it is `400 PATH_REJECTED` with `detail.reason: "reserved"` for open,
+save, Save As, the FMEA import and listing. The editor's own reads and writes
+there do not go through these endpoints and are not affected.
 
 **`POST /api/fs/root/choose`** lets the person at the computer choose
 another sandbox root. **It takes no input.** A JSON body other than `{}`, a
@@ -1533,6 +1557,7 @@ the gate values.
 | `AI_UPDATE_EXPIRED` | 409 | `POST /api/ai/update/apply` with an `id` that is not the previewed rewrite still waiting | none |
 | `AI_CANCELLED` | 409 | The AI request was abandoned by `POST /api/ai/cancel` while it was waiting for the provider | none |
 | `UNSAVED_CHANGES` | 409 | New, Open, an example, an import or a recovery restore over unsaved changes without `force` | none |
+| `FILE_EXISTS` | 409 | `POST /api/file/save-as` onto a file that exists, without `overwrite: true` | `{name}` |
 | `PICKER_UNAVAILABLE` | 501 | `POST /api/fs/root/choose` where no folder chooser can be opened | `{reason, relaunch}` |
 | `PICKER_BUSY` | 409 | `POST /api/fs/root/choose` while a chooser is already open | none |
 | `STALE_REVISION` | 409 | `POST /api/grid/paste` or `POST /api/whatif` with a `revision` or `documentSerial` other than the document's | `{revision, documentSerial}` (current) |

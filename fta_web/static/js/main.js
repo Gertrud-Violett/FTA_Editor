@@ -424,6 +424,10 @@ const STRINGS = {
     'ai.model.loading': 'Loading the model list...',
     'ai.model.fallback': 'Built-in defaults, not the live list: {warning}',
     'ai.model.fallbackPlain': 'Built-in defaults, not the live list.',
+    'ai.model.endpointDiffers':
+      'This endpoint is not the saved one, so the saved key was not sent to it. '
+      + 'These are the built-in defaults. Enter the key and press Test & Save to '
+      + 'store the endpoint and key together; then the live list can be loaded.',
     'ai.model.failed': 'The model list could not be loaded: {error}',
     'ai.model.refresh': 'Reload',
     'ai.model.refreshTitle': 'Ask the provider which models the key can use',
@@ -866,6 +870,10 @@ const STRINGS = {
     'ai.model.loading': 'モデル一覧を読み込んでいます...',
     'ai.model.fallback': '最新の一覧ではなく組み込みの既定値です: {warning}',
     'ai.model.fallbackPlain': '最新の一覧ではなく組み込みの既定値です。',
+    'ai.model.endpointDiffers':
+      'このエンドポイントは保存済みのものと異なるため、保存済みのキーは送信していません。'
+      + '表示は組み込みの既定値です。キーを入力して「接続テストして保存」を押すと、'
+      + 'エンドポイントとキーを一緒に保存でき、その後に最新の一覧を取得できます。',
     'ai.model.failed': 'モデル一覧を読み込めませんでした: {error}',
     'ai.model.refresh': '再読込',
     'ai.model.refreshTitle': 'このキーで使えるモデルをプロバイダーに問い合わせます',
@@ -3173,6 +3181,9 @@ async function pickPath(request) {
     };
     if (opts.title !== undefined) options.title = opts.title;
     if (Array.isArray(opts.sources)) options.sources = opts.sources;
+    if (typeof opts.onReplaceConfirmed === 'function') {
+      options.onReplaceConfirmed = opts.onReplaceConfirmed;
+    }
     const chosen = await open(options);
     return chosen || null;
   } catch (err) {
@@ -3457,10 +3468,32 @@ async function actionSave() {
  *  the dialog was cancelled or the server refused the path. */
 async function actionSaveAs() {
   await flushPendingEdits();
-  const path = await pickPath('save');
+  // The dialog asks "Replace?" for a name it lists; when it has, the request
+  // carries the answer. The server decides for the rest (dot-files, folders
+  // of over 1000 entries, a file made after the listing): 409 FILE_EXISTS.
+  let confirmedReplace = false;
+  const path = await pickPath({
+    mode: 'save',
+    onReplaceConfirmed: () => {
+      confirmedReplace = true;
+    },
+  });
   if (!path) return false;
   try {
-    const result = await api.post('/file/save-as', { path });
+    let result;
+    try {
+      result = await api.post('/file/save-as', confirmedReplace ? { path, overwrite: true } : { path });
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.code !== 'FILE_EXISTS') throw err;
+      const name = (err.detail && err.detail.name) || pathBaseName(path);
+      const replace = await askConfirm(t('file.confirmOverwrite', { name }), {
+        title: t('file.overwriteTitle'),
+        confirmLabel: t('file.overwrite'),
+        cancelLabel: t('file.cancel'),
+      });
+      if (!replace) return false;
+      result = await api.post('/file/save-as', { path, overwrite: true });
+    }
     store.applyMutation(result);
     toast(t('msg.savedTo', { path: result.currentPath || path }), 'ok');
     return true;

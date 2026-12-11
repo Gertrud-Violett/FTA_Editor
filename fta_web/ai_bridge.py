@@ -100,6 +100,7 @@ import re
 import threading
 import weakref
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 try:  # normal package import: ``import fta_web.ai_bridge``
     from . import config
@@ -646,13 +647,49 @@ def default_model_for(provider: Any) -> str:
     return models[0] if models else ""
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def normalize_endpoint(url: Any) -> str:
+    """A comparable form of an endpoint URL.
+
+    Scheme and host are lower-cased, a default port is dropped, and a trailing
+    slash on the path is ignored. Userinfo, a non-default port, the path (case
+    sensitive) and the query all still count: two endpoints are the same only
+    if a request to either reaches the same service. Anything that does not
+    parse compares as its stripped text.
+    """
+    text = url.strip() if isinstance(url, str) else ""
+    try:
+        parts = urlsplit(text)
+        scheme = parts.scheme.lower()
+        host = (parts.hostname or "").lower()
+        port = parts.port
+        userinfo = parts.netloc.rpartition("@")[0]
+    except ValueError:
+        return text
+    if not scheme or not host:
+        return text
+    if port is not None and port == _DEFAULT_PORTS.get(scheme):
+        port = None
+    if ":" in host:  # IPv6 literal
+        host = "[%s]" % host
+    netloc = host + (":%d" % port if port is not None else "")
+    if userinfo:
+        netloc = userinfo + "@" + netloc
+    path = parts.path.rstrip("/")
+    return "%s://%s%s%s" % (scheme, netloc, path, "?" + parts.query if parts.query else "")
+
+
 def list_models(provider_name: Any, endpoint: Any = None) -> Dict[str, Any]:
     """The model list for a provider, live where possible.
 
     A live fetch needs a key, and the key is never accepted in a query string
     (it would land in every access log and browser history on the way), so the
-    saved one is used -- and only when it belongs to the provider being asked
-    about. Anything that stops a live answer, including no saved key at all,
+    saved one is used -- and only when it belongs to the provider *and the
+    endpoint* being asked about (compared after :func:`normalize_endpoint`; a
+    differing endpoint answers ``reason: "endpoint_differs"`` and is never sent
+    the key). Anything that stops a live answer, including no saved key at all,
     degrades to the provider's built-in list with ``source: "fallback"`` and a
     ``warning`` that says why. It never fails: a settings dialog with no model
     list is a dialog the user cannot complete.
@@ -690,6 +727,22 @@ def list_models(provider_name: Any, endpoint: Any = None) -> Dict[str, Any]:
             "fetched. These are the built-in defaults; the model field accepts "
             "any name you type." % canonical
         )
+
+    # The saved key belongs to the endpoint it was saved with. A different
+    # endpoint (typed in the dialog, not saved yet) never receives it: the
+    # user has to save endpoint and key together first. The key itself is
+    # never accepted on this route, so there is nothing else to send.
+    saved_endpoint = stored.get("api_endpoint")
+    if not isinstance(saved_endpoint, str) or not saved_endpoint.strip():
+        saved_endpoint = provider.get_default_endpoint()
+    if normalize_endpoint(saved_endpoint) != normalize_endpoint(resolved_endpoint):
+        result = fallback(
+            "The saved API key belongs to a different endpoint, so it was not "
+            "sent to this one. Save the endpoint together with its key (Test & "
+            "Save) to load the live model list."
+        )
+        result["reason"] = "endpoint_differs"
+        return result
 
     try:
         models, warning = run_ai_call(

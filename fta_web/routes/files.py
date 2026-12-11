@@ -110,6 +110,7 @@ try:  # normal package import: ``import fta_web.routes.files``
     from .. import ccf, config, fsbrowser, user_prefs
     from ..config import ALLOWED_OPEN_EXTENSIONS, MAX_TREE_DEPTH, MAX_UPLOAD_BYTES
     from ..errors import (
+        FILE_EXISTS,
         INVALID_FIELD,
         INVALID_JSON,
         NO_CURRENT_PATH,
@@ -137,6 +138,7 @@ except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
         MAX_UPLOAD_BYTES,
     )
     from errors import (  # type: ignore[no-redef]
+        FILE_EXISTS,
         INVALID_FIELD,
         INVALID_JSON,
         NO_CURRENT_PATH,
@@ -296,6 +298,29 @@ def _form_force_flag() -> bool:
         return value == "true"
     raise ApiError(INVALID_FIELD, "'force' must be true or false.", 400,
                    {"field": "force", "value": value})
+
+
+def _overwrite_flag(value: Any) -> bool:
+    """The ``overwrite`` of a Save As: a real boolean or absent (as ``force``:
+    "false" and 1 are not accepted as a yes to replacing a file)."""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    raise ApiError(INVALID_FIELD, "'overwrite' must be true or false.", 400,
+                   {"field": "overwrite", "value": value})
+
+
+def _file_exists_error(target: Path) -> ApiError:
+    """409 for a Save As that would replace ``target``. Names the file, not
+    the path; nothing was written."""
+    return ApiError(
+        FILE_EXISTS,
+        "'%s' already exists. Nothing was written. Send {\"overwrite\": true} "
+        "to replace it, or choose another name." % target.name,
+        409,
+        {"name": target.name},
+    )
 
 
 def _refuse_unsaved(state, force: bool) -> None:
@@ -775,9 +800,17 @@ def file_save():
 
 @files_bp.post("/file/save-as")
 def file_save_as():
-    """Write the document to a new path and make that the current one."""
+    """Write the document to a new path and make that the current one.
+
+    Body: ``{path, overwrite?}``. A file that already exists is not replaced
+    unless ``overwrite`` is true: the answer is 409 ``FILE_EXISTS`` and
+    nothing is written. The server decides, not the page's folder listing
+    (which hides dot-files and stops at 1000 entries); the page asks the user
+    on that 409 and repeats the request with ``overwrite: true``.
+    """
     payload = _body()
     raw_path = _required_path(payload)
+    overwrite = _overwrite_flag(payload.get("overwrite"))
     state = get_state()
     # ``.json`` only, not the whole write allow-list: this endpoint writes the
     # editor's own format, and saving it as ``.xlsx`` would produce a file
@@ -786,7 +819,7 @@ def file_save_as():
     target = fsbrowser.resolve_for_write(raw_path, _fs_root(), {".json"})
 
     with state.lock:
-        _save_document(state.core, target)
+        _save_document(state.core, target, replace=overwrite)
         state.current_path = target
         state.mark_saved()
         response = ok_response(currentPath=str(target), dirty=state.dirty)
@@ -794,7 +827,23 @@ def file_save_as():
     return response
 
 
-def _save_document(core: FTACore, target: Path) -> None:
+def _claim_new_name(target: Path) -> None:
+    """Create ``target`` empty, and only if nothing is there (O_EXCL), so that
+    two writers cannot both believe they are making a new file. 409
+    ``FILE_EXISTS`` when something is. The rename in :func:`_save_document`
+    then replaces this placeholder with the finished document."""
+    try:
+        handle = os.open(
+            str(target), os.O_WRONLY | os.O_CREAT | os.O_EXCL, _NEW_FILE_MODE
+        )
+    except FileExistsError as exc:
+        raise _file_exists_error(target) from exc
+    except OSError as exc:
+        raise _write_refused(target, exc) from exc
+    os.close(handle)
+
+
+def _save_document(core: FTACore, target: Path, replace: bool = True) -> None:
     """Serialize ``core`` onto ``target`` atomically.
 
     Writes a temp file in the target's own directory (so the rename stays on
@@ -802,10 +851,18 @@ def _save_document(core: FTACore, target: Path) -> None:
     Nothing observes a partially written analysis, and a failure leaves the
     previous file exactly as it was.
 
+    ``replace=False`` (a Save As without ``overwrite``) never replaces a file:
+    409 ``FILE_EXISTS`` when ``target`` exists, checked before anything is
+    written and again, exclusively, at the moment the name is taken, so a file
+    that appears in between is not lost either. A plain Save, and a Save As
+    with ``overwrite: true``, replace.
+
     The OS refusing the temp file or the rename -- a read-only folder, a file
     another program holds open, a name too long for the filesystem -- is a
     ``PATH_REJECTED`` (:func:`_write_refused`), not a bare 500.
     """
+    if not replace and os.path.lexists(target):
+        raise _file_exists_error(target)
     try:
         handle, temp_name = tempfile.mkstemp(
             prefix=".fta_save_", suffix=".tmp", dir=str(target.parent)
@@ -819,6 +876,7 @@ def _save_document(core: FTACore, target: Path) -> None:
     # -- and a later save_to_json(None) would then write the user's analysis
     # to a deleted temp name.
     previous = getattr(core, "last_saved_file", None)
+    claimed = False  # an empty placeholder of ours is standing at ``target``
     try:
         ok, error = core.save_to_json(str(temp_path))
         if not ok:
@@ -828,14 +886,20 @@ def _save_document(core: FTACore, target: Path) -> None:
                 500,
                 {"reason": "write_failed"},
             )
+        if not replace:
+            _claim_new_name(target)
+            claimed = True
         _apply_mode(target, temp_path)
         try:
             os.replace(temp_path, target)
         except OSError as exc:
             raise _write_refused(target, exc) from exc
+        claimed = False  # the document stands there now
         core.last_saved_file = str(target)
     except Exception:
         core.last_saved_file = previous
+        if claimed:
+            _unlink_quietly(target)  # only ever our own empty placeholder
         raise
     finally:
         _unlink_quietly(temp_path)
