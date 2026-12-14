@@ -28,6 +28,7 @@
  *     advanced(), onAdvanced(cb) -> unsub,
  *     highlight(ids, source), clearHighlight(source), setOverlay(o),
  *     jumpTo(nodeId), capabilities(), pickPath(opts), diagramPng(),
+ *     flushEdits() -> Promise (commits what is typed and waits for the PATCHes),
  *     openTab(id, detail) -> boolean, takeTabRequest(id) -> detail|null,
  *     selection() -> ids of the rows selected in the tree  (F2)
  *

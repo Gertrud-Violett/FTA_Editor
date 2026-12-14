@@ -96,6 +96,8 @@ UNSAVED_CHANGES = "UNSAVED_CHANGES"
 FORBIDDEN = "FORBIDDEN"
 PATH_REJECTED = "PATH_REJECTED"
 NO_CURRENT_PATH = "NO_CURRENT_PATH"
+# POST /api/file/save-as onto a file that exists, without ``overwrite: true``.
+FILE_EXISTS = "FILE_EXISTS"
 RENDERER_UNAVAILABLE = "RENDERER_UNAVAILABLE"
 AI_NOT_CONFIGURED = "AI_NOT_CONFIGURED"
 # 1.7: analysis endpoints are FTA-only; the Phase-0 stubs answer 501 until

@@ -498,7 +498,7 @@ def _ccf_lines(res: Dict[str, Any], command: str) -> List[str]:
     lines: List[str] = []
     summary = res.get("summary") if command == "quantify" else None
     if isinstance(summary, dict):
-        if summary.get("headlineMethod") == "incomplete":
+        if summary.get("headlineMethod") == "incomplete" and summary.get("ccfIncomplete") is not False:
             lines.append("CCF: incomplete, CCF not included")
         elif block.get("applied"):
             n = len(block["applied"])
@@ -531,6 +531,14 @@ def human_block(entry: Dict[str, Any], command: str, rows: List[Dict[str, Any]],
         for key in ("treeWalk", "mcub", "rareEvent"):
             if s.get(key) is not None:
                 lines.append("  %-10s %s" % (key, format_prob(s.get(key), sf)))
+        if s.get("headlineMethod") == "incomplete" and s.get("incompleteReason"):
+            # No number: the cut sets failed (reason "time" or "error"), so the tree-walk
+            # value is not confirmed (it is wrong for a tree with repeated events or XOR).
+            lines.append("  No top-event probability: the cut sets are incomplete (%s); the "
+                         "tree-walk value is not confirmed and may be wrong." % s["incompleteReason"])
+        elif s.get("capped") and s.get("headlineMethod") == "mcub":
+            lines.append("  Estimate: the summary's caps cut the cut sets short; "
+                         "run 'cutsets' for the full result.")
     elif command == "cutsets":
         lines.append("Cut sets: %s%s   MCUB %s   rare-event %s" % (
             res.get("total", len(rows)), " (truncated)" if res.get("truncated") else "",

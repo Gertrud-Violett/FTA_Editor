@@ -171,6 +171,12 @@ MESSAGES: Dict[str, str] = {
     "PAND_APPROX": "Priority-AND is approximated as AND × 1/{n}!.",
 }
 
+#: CUTSETS_TRUNCATED when the cut sets failed or ran out of time (``time`` / ``error``)
+#: instead of being cut short by a limit: no list was kept at all, so a value taken
+#: from it can be wrong in either direction (the other message says "underestimated").
+CUTSETS_FAILED_MESSAGE = ("The cut sets could not be computed ({reason}); results that depend on "
+                          "them may be wrong, in either direction.")
+
 _SEV_RANK = {s: i for i, s in enumerate(SEVERITIES)}
 _BASIC_GATES = ("AND", "OR", "PAND")
 _ARITY_GATES = ("KOFN", "XOR", "INHIBIT")
@@ -566,10 +572,14 @@ def _fta_rules(root, nodes, index, add, core, extra) -> None:
         reason = truncated if isinstance(truncated, str) else cutsets.get("truncatedBy")
         if isinstance(reason, (list, tuple)):
             reason = ", ".join(str(r) for r in reason)
+        reasons = {part.strip() for part in str(reason or "").split(",") if part.strip()}
+        # The cut sets did not finish at all (time budget, error): nothing was kept,
+        # so the values that come from them are missing or wrong in either direction.
+        failed = bool(reasons) and reasons <= {"time", "error"}
         add("CUTSETS_TRUNCATED", None, {
             "reason": reason or "limits",
             "count": cutsets.get("count", len(cutsets.get("cutsets") or [])),
-        })
+        }, message=format_message(CUTSETS_FAILED_MESSAGE, {"reason": reason}) if failed else None)
 
 
 def counts(issues: Iterable[Dict[str, Any]]) -> Dict[str, int]:

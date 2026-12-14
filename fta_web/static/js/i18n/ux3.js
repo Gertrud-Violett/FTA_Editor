@@ -36,6 +36,8 @@ export default {
 
     'tree.gateTitle': 'Gate: {gate}',
     'tree.probCalcTitle': 'Calculated probability: {value}',
+    'tree.probWalkMark': 'tw',
+    'tree.probWalkTitle': 'Tree-walk value: {value}. This is not the top-event probability: this tree may have repeated events, links, transfers, XOR gates or CCF groups, for which the tree walk can be wrong, and the top-event probability is not available here or not confirmed yet. The top-event probability, when it is known, is shown in the bar at the top and in Node Details of this node.',
     'tree.probOwnTitle': 'Probability: {value}',
     'tree.movedMany': 'Moved {n} nodes under "{parent}". One Undo takes them all back.',
     'tree.moveManyMixed': 'The selected nodes are under different parents, so the keyboard cannot move them together. Drag them, or select nodes under one parent.',
@@ -56,6 +58,7 @@ export default {
 
     'report.fvDiagram': 'Colour the diagram by Fussell-Vesely importance',
     'report.fvUnavailable': 'The importance measures could not be computed, so the diagram in the report is not coloured.',
+    'report.diagramByServer': 'The diagram on screen could not be used for the report, so the diagram in the report was drawn by the server (its shapes can differ from the symbols on screen). Generate the report again in a moment if you want the picture from the screen.',
 
     'ai.chat.stop': 'Stop',
     'ai.chat.stopTitle': 'Stop waiting for this answer',
@@ -109,6 +112,8 @@ export default {
 
     'tree.gateTitle': 'ゲート: {gate}',
     'tree.probCalcTitle': '計算された確率: {value}',
+    'tree.probWalkMark': '計',
+    'tree.probWalkTitle': 'ツリー計算値: {value}。これは頂上事象の確率ではありません。この木には重複事象・リンク・転送・XOR ゲート・CCF グループが含まれている可能性があり、その場合ツリー計算は誤っていることがあります。頂上事象の確率は、ここには表示されないか、まだ確認できていません。頂上事象の確率は、分かっている場合、画面上部のバーとこのノードの詳細に表示されます。',
     'tree.probOwnTitle': '確率: {value}',
     'tree.movedMany': '{n} 件のノードを「{parent}」の配下に移動しました。元に戻す操作 1 回ですべて戻ります。',
     'tree.moveManyMixed': '選択したノードの親が異なるため、キーボードではまとめて移動できません。ドラッグするか、同じ親の配下のノードを選択してください。',
@@ -129,6 +134,7 @@ export default {
 
     'report.fvDiagram': '図を Fussell-Vesely 重要度で色分けする',
     'report.fvUnavailable': '重要度を計算できなかったため、レポートの図は色分けされていません。',
+    'report.diagramByServer': '画面の図をレポートに使えなかったため、レポートの図はサーバーが描きました（図形が画面のシンボルと異なる場合があります）。画面と同じ図が必要な場合は、しばらくしてからもう一度レポートを作成してください。',
 
     'ai.chat.stop': '中止',
     'ai.chat.stopTitle': 'この回答を待つのをやめる',

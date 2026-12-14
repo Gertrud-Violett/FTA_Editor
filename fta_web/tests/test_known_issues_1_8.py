@@ -1959,11 +1959,15 @@ def test_5_with_the_home_folder_as_root_the_recovery_folder_is_still_out_of_reac
         assert error(answer)["code"] == "PATH_REJECTED" and error(answer)["detail"]["reason"] == "reserved"
     assert copy_file.read_bytes() == before and not (folder / "new.json").exists()
     assert state_of(client)["currentPath"] is None
-    # the folder beside it is an ordinary one
-    beside = per_user_home / "notes.json"
+    # The per-user folder as a whole is reserved too, after the 1.9.2 external review (the saved AI key and the
+    # preferences are in it; test_file_safety.py): this used to save "beside" the recovery
+    # folder, in the per-user folder. The folder that holds it is an ordinary one.
+    beside = tmp_path / "notes.json"
     assert client.post("/api/file/save-as", json={"path": str(beside)}).status_code == 200
-    # and the listing of the per-user folder does not show the recovery folder's files
-    listed = body(client.get("/api/fs/list", query_string={"path": str(per_user_home)}))
+    refused = client.get("/api/fs/list", query_string={"path": str(per_user_home)})
+    assert refused.status_code == 400 and error(refused)["detail"]["reason"] == "reserved"
+    # and the listing of the folder around it does not show the recovery folder's files
+    listed = body(client.get("/api/fs/list", query_string={"path": str(tmp_path)}))
     assert "notes.json" in [f["name"] for f in listed["files"]]
     assert not any(recovering in f["name"] for f in listed["files"])
 

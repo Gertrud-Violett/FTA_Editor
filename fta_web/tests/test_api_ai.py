@@ -402,6 +402,166 @@ class TestModels:
         assert payload["source"] == "fallback"
         assert payload["models"] == gemini.get_default_models()
 
+    @pytest.mark.parametrize(
+        "other",
+        [
+            "https://third-party-gateway.example/v1",
+            "http://api.openai.com/v1",  # another scheme
+            "https://api.openai.com:8443/v1",  # another port
+            "https://api.openai.com/v2",  # another path
+            "https://api.openai.com.evil.example/v1",  # look-alike host
+            "https://user:pw@api.openai.com/v1",  # credentials in the URL
+        ],
+    )
+    def test_the_saved_key_is_never_sent_to_another_endpoint(
+        self, configured, provider, monkeypatch, other
+    ):
+        """Typing a new gateway and pressing reload must not leak the saved key."""
+        calls = []
+
+        def record(api_key, endpoint):
+            calls.append((api_key, endpoint))
+            return ["m-one"], None
+
+        monkeypatch.setattr(provider, "get_available_models", record)
+
+        response = configured.get(
+            "/api/ai/models", query_string={"provider": "OpenAI", "endpoint": other}
+        )
+        payload = body(response)
+
+        assert response.status_code == 200
+        assert calls == []
+        assert payload["source"] == "fallback"
+        assert payload["reason"] == "endpoint_differs"
+        assert payload["models"] == provider.get_default_models()
+        assert "warning" in payload
+        assert API_KEY not in response.get_data(as_text=True)
+
+    @pytest.mark.parametrize(
+        "same",
+        [
+            "https://api.openai.com/v1",
+            "https://api.openai.com/v1/",
+            "HTTPS://API.OpenAI.com/v1",
+            "  https://api.openai.com/v1  ",
+            "https://api.openai.com:443/v1",
+        ],
+    )
+    def test_the_same_endpoint_in_another_spelling_still_goes_live(
+        self, configured, provider, monkeypatch, same
+    ):
+        calls = []
+
+        def record(api_key, endpoint):
+            calls.append((api_key, endpoint))
+            return ["m-one", "m-two"], None
+
+        monkeypatch.setattr(provider, "get_available_models", record)
+
+        payload = body(
+            configured.get(
+                "/api/ai/models", query_string={"provider": "OpenAI", "endpoint": same}
+            )
+        )
+
+        assert payload["source"] == "live"
+        assert payload["models"] == ["m-one", "m-two"]
+        assert len(calls) == 1 and calls[0][0] == API_KEY
+
+    def test_a_blank_endpoint_is_compared_as_the_providers_default(
+        self, client, provider, monkeypatch
+    ):
+        """A key saved for a custom gateway is not sent to the default endpoint."""
+        monkeypatch.setattr(
+            provider, "test_connection", lambda *a, **k: (True, "connection successful")
+        )
+        saved = client.post(
+            "/api/ai/credentials",
+            json={
+                "provider": PROVIDER_NAME,
+                "apiKey": API_KEY,
+                "endpoint": "https://models.github.ai/inference",
+                "model": MODEL,
+            },
+        )
+        assert saved.status_code == 200
+        calls = []
+        monkeypatch.setattr(
+            provider,
+            "get_available_models",
+            lambda key, ep: calls.append((key, ep)) or (["m-one"], None),
+        )
+
+        payload = body(client.get("/api/ai/models?provider=OpenAI"))
+
+        assert calls == []
+        assert payload["reason"] == "endpoint_differs"
+
+        # Asking for exactly what was saved works, and so does asking for
+        # "my current setup" with no parameters at all.
+        same = body(
+            client.get(
+                "/api/ai/models",
+                query_string={
+                    "provider": "OpenAI",
+                    "endpoint": "https://models.github.ai/inference/",
+                },
+            )
+        )
+        assert same["source"] == "live"
+        current = body(client.get("/api/ai/models"))
+        assert current["source"] == "live"
+        assert [call[1] for call in calls] == [
+            "https://models.github.ai/inference/",
+            "https://models.github.ai/inference",
+        ]
+
+    def test_no_other_ai_route_attaches_the_saved_key_to_a_request_endpoint(
+        self, configured, provider, monkeypatch
+    ):
+        """Only /models reads an endpoint from the request while using the saved
+        key. The save route takes its key from the request body and tests it
+        before storing anything; chat and complete use the saved pair only."""
+        seen = []
+
+        def test_connection(key, endpoint, model, *rest, **kwargs):
+            seen.append((key, endpoint))
+            return True, "ok"
+
+        monkeypatch.setattr(provider, "test_connection", test_connection)
+        typed = "sk-typedkeyDONOTLEAK9876543210zyxwvuTYPD"
+        response = configured.post(
+            "/api/ai/credentials",
+            json={
+                "provider": PROVIDER_NAME,
+                "apiKey": typed,
+                "endpoint": "https://third-party-gateway.example/v1",
+                "model": MODEL,
+            },
+        )
+        assert response.status_code == 200
+        assert seen == [(typed, "https://third-party-gateway.example/v1")]
+        assert API_KEY not in response.get_data(as_text=True)
+
+        sent = []
+
+        def send(api_key, endpoint, model, messages, max_tokens=2000):
+            sent.append((api_key, endpoint))
+            return "hello", None
+
+        monkeypatch.setattr(provider, "send_message", send)
+        chat = configured.post(
+            "/api/ai/chat",
+            json={"message": "hi", "endpoint": "https://elsewhere.example/v1"},
+        )
+        assert chat.status_code == 200, body(chat)
+        # The saved pair (the one just saved above) is what is used, whatever
+        # the request body says.
+        assert sent == [(typed, "https://third-party-gateway.example/v1")]
+        assert API_KEY not in chat.get_data(as_text=True)
+        assert typed not in chat.get_data(as_text=True)
+
     def test_an_unknown_provider_is_a_400(self, client):
         response = client.get("/api/ai/models?provider=Skynet")
 

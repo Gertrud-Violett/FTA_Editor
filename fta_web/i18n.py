@@ -155,6 +155,18 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
             "別の場所か名前を選んでください。"
         ),
     },
+    # "<code>:<detail.reason>" -- a path into the editor's own folder (settings,
+    # saved AI key, recovery copies).
+    "PATH_REJECTED:reserved": {
+        "ja": (
+            "そのフォルダーはエディターが設定・保存済みのAIキー・復旧用コピーを保管する場所です。"
+            "ここから解析を開いたり、ここへ保存したりすることはできません。別の場所を選んでください。"
+        ),
+    },
+    # POST /api/file/save-as: the file exists and the request did not say to replace it.
+    "FILE_EXISTS": {
+        "ja": "同じ名前のファイルが既にあります。置き換えるか、別の名前を選んでください。何も変更されていません。",
+    },
     "NO_CURRENT_PATH": {
         "ja": "この分析はまだ保存されていません。「名前を付けて保存」を使用してください。",
     },

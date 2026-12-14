@@ -269,7 +269,10 @@ function matchesExtension(name, extensions) {
  * Browse the server's filesystem and resolve with the chosen absolute path.
  *
  * @param {{mode?: string, startDir?: string|null, filename?: string|null,
- *          extensions?: string[], title?: string}} [options]
+ *          extensions?: string[], title?: string,
+ *          onReplaceConfirmed?: function(string): void}} [options]
+ *   `onReplaceConfirmed(path)` is called when the user answered "Replace" to
+ *   a name in the listing, just before the dialog resolves with that path.
  * @returns {Promise<string|null>}
  */
 export function openFileDialog(options) {
@@ -944,6 +947,9 @@ export function openFileDialog(options) {
         nameInput.select();
         return;
       }
+      // Told to the caller, so its request can carry the answer and the server
+      // need not ask a second time (POST /api/file/save-as `overwrite`).
+      if (typeof opts.onReplaceConfirmed === 'function') opts.onReplaceConfirmed(target);
     }
 
     close(target);
