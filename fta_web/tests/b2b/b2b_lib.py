@@ -492,21 +492,33 @@ def ref_dot(ref: Dict[str, Any]) -> Dict[str, str]:
     """What each box of the compact diagram must read. Every node shows its
     tree-walk ``calculatedProbability``; the root shows the headline instead,
     marked, with the tree-walk value beside it, when the headline is the MCUB
-    and the summary's own caps did not cut it short (1.7.3)."""
+    (1.7.3). Since 1.9.3 an estimate cut short by the summary's own caps is
+    marked ``MCUB, capped``, and an incomplete headline (the cut sets failed or
+    timed out on a tree with repeated events or XOR) shows no number at all."""
     out = {nid: "P:%s|P_calc:%s" % (fmt(ref["prob"][nid]), fmt(ref["calc"][nid]))
            for nid in ref["order"]["ids"]}
     summary = ref.get("summary") or {}
     ids = ref["order"]["ids"]
-    if (ids and summary.get("headlineMethod") == "mcub" and not summary.get("capped")
+    if ids and summary.get("headlineMethod") == "incomplete":
+        root = ids[0]
+        out[root] = "P:%s|P_calc:%s" % (fmt(ref["prob"][root]), INCOMPLETE_TEXT)
+    elif (ids and summary.get("headlineMethod") == "mcub"
             and summary.get("headline") is not None):
         root = ids[0]
-        out[root] = "P:%s|P_calc:%s (MCUB)|tree walk %s" % (
-            fmt(ref["prob"][root]), fmt(summary["headline"]), fmt(ref["calc"][root]))
+        out[root] = "P:%s|P_calc:%s (%s)|tree walk %s" % (
+            fmt(ref["prob"][root]), fmt(summary["headline"]),
+            "MCUB, capped" if summary.get("capped") else "MCUB", fmt(ref["calc"][root]))
     return out
 
 
+#: The root's text in the diagram and in the Events sheet when the headline is
+#: incomplete (diagram_dot.INCOMPLETE_NA, excel_events.INCOMPLETE_TEXT).
+INCOMPLETE_TEXT = "n/a (incomplete)"
+
+
 _DOT_NODE = re.compile(r"^  ([A-Za-z0-9_]+) \[label=<<TABLE", re.M)
-_DOT_META = re.compile(r"P:(\S+) \| P_calc:(\S+?)(?: \(MCUB\) \| tree walk (\S+?))?\s*</FONT>")
+_DOT_META = re.compile(r"P:(\S+) \| P_calc:(n/a \(incomplete\)|\S+?)"
+                       r"(?: \((MCUB|MCUB, capped)\) \| tree walk (\S+?))?\s*</FONT>")
 
 
 def parse_dot(dot: str, id_map: Dict[str, str]) -> Dict[str, str]:
@@ -519,7 +531,7 @@ def parse_dot(dot: str, id_map: Dict[str, str]) -> Dict[str, str]:
         if meta:
             text = "P:%s|P_calc:%s" % (meta.group(1), meta.group(2))
             if meta.group(3) is not None:
-                text += " (MCUB)|tree walk %s" % meta.group(3)
+                text += " (%s)|tree walk %s" % (meta.group(3), meta.group(4))
             out[id_map.get(name, name)] = text
     return out
 
@@ -565,6 +577,10 @@ def ref_xlsx_events(ref: Dict[str, Any]) -> Dict[str, Any]:
     for nid in ref["order"]["ids"]:
         out["%s/Base probability" % nid] = ref["prob"][nid]
         out["%s/Calculated probability" % nid] = ref["calc"][nid]
+    # 1.9.3: no number for the top event while its headline is incomplete.
+    ids = ref["order"]["ids"]
+    if ids and (ref.get("summary") or {}).get("headlineMethod") == "incomplete":
+        out["%s/Calculated probability" % ids[0]] = INCOMPLETE_TEXT
     return out
 
 
@@ -988,7 +1004,11 @@ def run_api(t: Transport, root: Path, name: str, ref: Dict[str, Any],
             res["docx"] = {"error": status}
     if roundtrip:
         out_name = "_rt_" + name
-        t.post_json("/api/file/save-as", {"path": str(root / out_name)})
+        # The same scratch file is written once per transport (client, server,
+        # exe), so the second write replaces the first on purpose. Since 1.9.3
+        # Save As refuses that unless the caller says so.
+        t.post_json("/api/file/save-as",
+                    {"path": str(root / out_name), "overwrite": True})
         again = t.post_json("/api/file/open", {"path": str(root / out_name), "force": True})
         rt = norm_tree(again["tree"])
         res["roundtrip.calc"] = rt["calc"]
@@ -1169,8 +1189,17 @@ def relabel_timing(rows: List[Row], ref: Dict[str, Any], got: Dict[str, Any]) ->
 
     if not (timed(ref.get("summary")) or timed(got.get("summary"))):
         return rows
+    ids = (ref.get("order") or {}).get("ids") or []
+    root_keys = {ids[0], "%s/Calculated probability" % ids[0]} if ids else set()
     for row in rows:
-        if row.metric == "summary" and row.status == "mismatch":
+        if row.status != "mismatch":
+            continue
+        # The diagram and the Events sheet ask for their own summary, so the
+        # top event (and only it) can read "incomplete" in one run and a
+        # number in the other. Any other differing box stays a mismatch.
+        root_only = (row.metric in ("dot@6sf", "xlsx.events") and row.diffs
+                     and all(key in root_keys for key, _a, _b in row.diffs))
+        if row.metric == "summary" or root_only:
             row.status = "divergence"
             row.note = "%s: the summary's 2 s budget ran out in one of the runs" % TIME
     return rows
