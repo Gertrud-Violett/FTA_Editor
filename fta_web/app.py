@@ -149,9 +149,7 @@ def _detect_multiworker() -> Optional[str]:
 
     Best-effort by design: it catches the ways this app would realistically be
     mis-deployed (someone reaching for gunicorn because it is a Flask app, or
-    a PaaS honouring WEB_CONCURRENCY -- note this repo already carries a
-    'Fix session state persistence for Render.com multi-worker environment'
-    commit, so this failure mode has bitten the project before).
+    a PaaS honouring WEB_CONCURRENCY).
     """
     reasons = []
 
@@ -264,8 +262,8 @@ def _register_error_handlers(app: Flask) -> None:
 def _register_index(app: Flask) -> None:
     """Serve the editor page.
 
-    Placeholder until the frontend phase lands ``templates/index.html``; once
-    that file exists this route renders it with no further change. Reachable
+    Renders ``templates/index.html``; with that file missing it answers with a
+    short notice instead. Reachable
     without a token on purpose -- see the BOOTSTRAP note in security.py.
     """
 
@@ -356,8 +354,8 @@ def create_app(
     return app
 
 
-#: (module, blueprint attribute, what it serves). Each is delivered by its own
-#: phase, so each is optional in the same way -- see _register_blueprints.
+#: (module, blueprint attribute, what it serves). Each may be absent, so each
+#: is optional in the same way -- see _register_blueprints.
 _BLUEPRINTS = (
     ("routes.tree", "tree_bp", "the tree API"),
     ("routes.render", "render_bp", "the rendering API"),
@@ -376,7 +374,7 @@ _BLUEPRINTS = (
 def _register_blueprints(app: Flask) -> None:
     """Attach the API blueprints.
 
-    Each blueprint is delivered by a sibling phase. If one is not present yet
+    Each blueprint module is optional. If one is not present
     the app still starts -- the security layer, the error envelope and the page
     bootstrap are independently useful and testable -- but that API is absent
     and that is said out loud rather than papered over with a stub. Only the

@@ -126,7 +126,7 @@ def test_summary_fallback_on_error_is_truncated_but_not_capped():
 
 
 def test_summary_timeout_on_an_exact_tree_walk_is_truncated_but_not_capped(monkeypatch):
-    """Review 193 (second review of C1): on a coherent tree without repeated events the
+    """On a coherent tree without repeated events the
     tree walk is exact, so a timeout leaves a correct headline: it is no estimate and
     is not marked capped. The cut-set list is still unavailable (truncatedBy time)."""
     def slow(*_args, **_kwargs):

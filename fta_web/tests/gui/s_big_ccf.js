@@ -1,4 +1,4 @@
-// F2 performance budgets (criterion 29, PERF-3): the 301-node tree of F0 with
+// CCF performance budgets: the 301-node tree with
 // ten beta-factor CCF groups (fixtures/perf_ccf_301.json), in a real browser.
 // Click to Details under 500 ms, the Add dialog round trip under 3,000 ms, the
 // CCF row of a member visible, the first paint of the Cut Sets, Validation and

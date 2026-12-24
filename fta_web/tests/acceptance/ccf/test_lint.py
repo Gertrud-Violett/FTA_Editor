@@ -1,7 +1,7 @@
-"""F2 BRIEF criteria 5 and 6 (FN-33, FN-37): the CCF lint.
+"""The CCF lint.
 
-Criterion 5: every row of the FN-33 table -- all twelve codes, every kind
-DESIGN section 9 lists -- is one test that opens a document raising it and
+Every row of the lint table -- all twelve codes, every kind
+of the lint -- is one test that opens a document raising it and
 asserts the code, the severity and the applied flag, on both public surfaces:
 
 * ``GET /api/ccf/groups`` (the CCF tab's status: applied flag, primary code,
@@ -254,7 +254,7 @@ def test_eta_mode_has_the_note_data_and_the_status_but_no_validation_issue(api):
 
 
 def test_a_group_that_is_not_applied_changes_no_number(api):
-    """FN-28 spirit: the same tree with the broken group and without it give one result."""
+    """The same tree with the broken group and without it give one result."""
     broken = M.document(M.r1_tree(), [M.group(beta="abc")])
     api.open_doc(broken)
     status, with_group = api.get("/api/analysis/summary")

@@ -1,4 +1,4 @@
-// fta_web/tests/perf/baseline_browser.js -- browser baselines of 1.8.1 (SPEC section 4).
+// fta_web/tests/perf/baseline_browser.js -- browser baselines.
 //
 //   PERF-6  on perf_grid_500.json, the 500 rows of perf_grid_500_paste.tsv are applied through
 //           the existing node-update route (PATCH /api/nodes/<id>, one request per node, lambda

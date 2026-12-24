@@ -4,9 +4,9 @@ Analysis endpoints -- ``/api/analysis/*``.
 ==================================  ==============================================
 ``POST /api/analysis/settings``     undoable, partial edit of the ``analysis`` block
 ``GET  /api/analysis/summary``      headline figures (``engine.summary``)
-``POST /api/analysis/cutsets``      ranked minimal cut sets        (workstream A)
-``POST /api/analysis/importance``   FV, Birnbaum, RAW, RRW per event (workstream A)
-``POST /api/analysis/uncertainty``  Monte Carlo on the quant models (workstream A)
+``POST /api/analysis/cutsets``      ranked minimal cut sets
+``POST /api/analysis/importance``   FV, Birnbaum, RAW, RRW per event
+``POST /api/analysis/uncertainty``  Monte Carlo on the quant models
 ==================================  ==============================================
 
 The computing endpoints answer 409 ``MODE_UNSUPPORTED`` in ETA mode -- an event
@@ -259,7 +259,7 @@ def post_importance():
         result = cutsets.compute(tree, analysis, limits)
     except cutsets.CutsetError as exc:
         raise _too_large(exc)
-    extra = {"ccf": result["ccf"]} if "ccf" in result else {}  # only with CCF groups (FN-26)
+    extra = {"ccf": result["ccf"]} if "ccf" in result else {}  # only with CCF groups
     return ok_response(
         events=importance.compute(result),
         basis="mcub",
@@ -279,8 +279,10 @@ def post_uncertainty():
 
     Returns ``uncertainty.run``'s result: ``{requested, completed, seed,
     method, mean, median, p05, p95, std, pointEstimate, histogram: {edges,
-    counts, logBins}, truncatedByTime, cutsetsTruncated, uncertainEvents,
-    certainEvents, repeatedEvents, nonCoherent, warnings, elapsedMs}``.
+    counts, logBins}, truncatedByTime, cutsetsTruncated, cutsetsKept,
+    uncertainEvents, certainEvents, repeatedEvents, nonCoherent, warnings,
+    elapsedMs}``. ``cutsetsKept`` (method ``cutsets`` only) is the number of
+    cut sets the run sampled, after the document's limits and the run's own cap; 0 means none was left.
     One run at a time: 409 ``BUSY`` while another is in progress.
     """
     payload = _body()

@@ -1,4 +1,4 @@
-"""Frontend regressions from the 2026-10 review of the frontend core.
+"""Frontend regressions of the frontend core.
 
 Covers the editor shell, tree, details panel, dialogs, file dialog, diagram,
 store and API client (static/js/main.js, tree.js, details.js, dialogs.js,
@@ -275,13 +275,13 @@ def test_undo_redo_wait_for_pending_commits():
 #
 # Title, Tab, Date: the title's commit answered while the date was being typed,
 # and its forced sync wrote the stored date back into the focused box, so the
-# keystrokes after it produced "2026-01-016-12-24" -- committed as the
+# keystrokes after it must not produce "2026-01-016-12-24" -- committed as the
 # document's date on the next blur (Chromium, title response delayed 150 ms).
 
 
 def test_metadata_commit_does_not_overwrite_the_focused_field():
     src = _read(STATIC / "main.js")
-    body = _braced(src, src.index("async function commitMetadata()"))
+    body = _braced(src, src.index("async function commitMetadata("))
     ok_path = body[body.index("api.post('/metadata'") : body.index("} catch (err) {")]
     assert "syncMetadataInputs(true)" not in ok_path
     assert "syncMetadataInputs();" in ok_path
@@ -367,9 +367,14 @@ def test_details_extra_selects_revert_when_their_change_fails():
         handler = re.search(
             r"extras\.%s\.addEventListener\('change', \(\) => \{(.*?)\n  \}\);" % select, src, re.S
         ).group(1)
-        assert ".catch(revertExtras)" in handler, select
-    body = re.search(r"const revertExtras = \(\) => \{(.*?)\n  \};", src, re.S).group(1)
-    assert "updateExtras(node, false);" in body
+        assert "save({" in handler and ".catch(refusedAlready)" in handler, select
+    # The answer redraws the extras from what the node is expected to hold, and a
+    # refused save is dropped from that list: the select goes back to the stored value.
+    settle = _braced(src, src.index("function settle(entry, err)"))
+    assert "if (err) onWay = onWay.filter((s) => s !== entry);" in settle
+    assert "update(true);" in settle
+    update = _braced(src, src.index("function update(own)"))
+    assert "const now = expectedNode();\n    updateExtras(now);" in update
 
 
 # ---- api.js / main.js / store.js: client-side errors are in the editor's language ----
@@ -686,10 +691,10 @@ def test_parse_probability_accepts_decimal_text_only():
     got = dict(zip(cases, _node(script)))
     assert got == {
         "1e-6": 1e-6, "1E-6": 1e-6, " 0.5 ": 0.5, ".5": 0.5, "+0.5": 0.5, "-0": 0, "1": 1, "0": 0,
-        "1e-400": "REJECT",  # too small for a double: refused since 1.8.1, it was read as 0
+        "1e-400": "REJECT",  # too small for a double: refused, not read as 0
         "0x1": "REJECT", "0x0": "REJECT", "0b1": "REJECT", "0o1": "REJECT", "0x10": "REJECT",
-        # Read as the decimal they mean since the usability batch (both were
-        # REJECT): a decimal comma and a percentage. The server is still sent
+        # Read as the decimal they mean (a decimal comma and a percentage).
+        # The server is still sent
         # a plain number. test_ux_batch_1.py covers the reader itself.
         "0,5": 0.5, "50%": 0.5,
         "5.": "REJECT", "Infinity": "REJECT", "NaN": "REJECT",
@@ -707,12 +712,15 @@ def test_parse_probability_accepts_decimal_text_only():
 def test_details_refused_gate_change_is_put_back():
     src = _read(STATIC / "details.js")
     body = _braced(src, src.index("function commitField(key)"))
-    callbacks = body[body.index("send(patch).then("):].split("\n      () => {")
-    assert len(callbacks) == 3, "a success and a failure callback"
-    on_failure = callbacks[2]
-    assert "if (field.spec.kind !== 'gate') return;" in on_failure
-    assert "populate(key, displayValue(now, key));" in on_failure
-    assert "updateExtras(now, false);" in on_failure
+    assert "save(key === 'logicGate' ? gatePatch(now, result.value) : { [key]: result.value }," in body
+    assert "field.spec.kind === 'gate' ? {} : { [key]: text }" in body, "a gate has no typed text to keep"
+    # The refused save leaves the list of saves on their way; the redraw then fills the
+    # select from the stored gate, and a select is never kept as typing.
+    settle = _braced(src, src.index("function settle(entry, err)"))
+    assert "if (err) onWay = onWay.filter((s) => s !== entry);" in settle
+    assert "update(true);" in settle
+    refresh = _braced(src, src.index("function refresh(key, now, own)"))
+    assert "field.spec.kind === 'gate'" in refresh and "populate(key, want);" in refresh
 
 
 # ---- Add dialog stays open until the node is made (F-27) -------------------------------
@@ -850,25 +858,55 @@ def test_details_installs_the_last_success_when_the_newest_commit_fails(commits,
 @needs_node
 def test_details_refused_text_keeps_its_typing():
     src = _read(STATIC / "details.js")
-    fn = _braced(src, src.index("function restoreTyping(key, nodeId, typed)"))
+    fn = _braced(src, src.index("function settle(entry, err)"))
     script = r"""
-const document = { activeElement: null };
-const dirty = [];
-function syncDirty(key) { dirty.push(key); }
-function currentNode() { return { id: 'n1' }; }
+let onWay = [];
+let renderedId = 'n1';
+const shown = { id: 'n1', type: 'Event', logicGate: 'OR' };
+const log = { reported: [], errors: {}, banner: '', updates: [] };
+function expectedNode() { return Object.assign({}, shown); }
+function serialNow() { return 1; }
+function displayValue(node, key) { return node[key]; }
+function boxText(field, text) { return text; }
+function typing(field) { return field.control.value !== field.base; }
+function errorMessage(err) { return err.message; }
+function t(key) { return key; }
+function setBanner(message) { log.banner = message; }
+function setFieldError(key, message) { log.errors[key] = message; }
+function reportDropped(key, value, name) { log.reported.push([key, value, name]); }
+function update(own) { log.updates.push(own); }
+function markForm() {}
 const fields = {
-  type: { spec: { kind: 'text' }, control: { value: 'Event' } },
-  logicGate: { spec: { kind: 'gate' }, control: { value: 'OR' } },
+  type: { control: { value: 'Changed type' }, raw: 'Changed type', base: 'Changed type', refused: false },
+  logicGate: { control: { value: 'OR' }, raw: 'OR', base: 'OR', refused: false },
 };
 """ + fn + r"""
-restoreTyping('type', 'n1', 'Changed type');
-restoreTyping('logicGate', 'n1', 'AND');
-console.log(JSON.stringify([fields.type.control.value, fields.logicGate.control.value, dirty]));
+const refusal = new Error('refused');
+// refused while its node is shown: the text comes back with the message
+let entry = { id: 'n1', serial: 1, patch: { type: 'Changed type' }, texts: { type: 'Changed type' }, name: 'Alpha', waiting: true };
+onWay = [entry];
+settle(entry, refusal);
+const here = [fields.type.control.value, fields.type.refused, fields.type.raw, log.errors.type, log.banner, onWay.length, log.reported.length, log.updates.slice()];
+// refused for another node: nothing on this form, reported by name
+fields.type.control.value = 'Event'; fields.type.base = 'Event'; fields.type.raw = 'Event'; fields.type.refused = false;
+log.banner = ''; log.errors = {};
+entry = { id: 'n2', serial: 1, patch: { type: 'Other' }, texts: { type: 'Other' }, name: 'Beta', waiting: true };
+onWay = [entry];
+settle(entry, refusal);
+const elsewhere = [fields.type.control.value, fields.type.refused, log.errors.type === undefined, log.banner, log.reported];
+// a select has no typed text: only the redraw puts it back
+entry = { id: 'n1', serial: 1, patch: { logicGate: 'AND' }, texts: {}, name: 'Alpha', waiting: true };
+onWay = [entry];
+settle(entry, refusal);
+console.log(JSON.stringify([here, elsewhere, [fields.logicGate.control.value, fields.logicGate.refused]]));
 """
-    assert _node(script) == ["Changed type", "OR", ["type"]]
+    assert _node(script) == [
+        ["Changed type", True, "Event", "refused", "refused", 0, 0, [True]],
+        ["Event", False, True, "", [["type", "Other", "Beta"]]],
+        ["OR", False],
+    ]
     body = _braced(src, src.index("function commitField(key)"))
-    on_failure = body[body.index("send(patch).then("):].split("\n      () => {")[2]
-    assert "restoreTyping(key, nodeId, typed);" in on_failure
+    assert "field.spec.kind === 'gate' ? {} : { [key]: text }" in body
 
 
 # ---- filedialog.js: a late first listing leaves the user's typing alone (F-32) ----------
@@ -1334,9 +1372,9 @@ console.log(JSON.stringify(seen));
 
 # ---- main.js: the Graphviz capability row says what native dot is for (DOC-34) ---------
 #
-# Since 1.7.1 the screen is always drawn by the bundled WebAssembly Graphviz;
+# The screen is always drawn by the bundled WebAssembly Graphviz;
 # a native `dot` only draws the 300-dpi PNG export of the compact style
-# (diagram.js exportPng). The capability panel still said "Diagrams are drawn
+# (diagram.js exportPng). The capability panel must not say "Diagrams are drawn
 # by the Graphviz installed on this machine" under "Diagram rendering", and
 # the chip called a missing `dot` "Diagram quality limited".
 

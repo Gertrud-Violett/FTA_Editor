@@ -11,7 +11,7 @@ In FTA mode the cut sets are also expanded with the document's own limits
 (``analysis.cutsets``, 2 s budget) so ``CUTSETS_TRUNCATED`` can be reported.
 Works in both modes -- ETA has rules of its own (see ``lint``).
 
-The issue objects keep the frozen five keys of the Phase-0 contract. The
+The issue objects keep the five frozen keys of the issue contract. The
 ``nodeName``/``hintKey`` that ``lint.run`` adds for Python callers (report,
 CLI) are left out: the browser reads the current name from its store and
 derives the hint key (``val.fix.<code>``) from the code.

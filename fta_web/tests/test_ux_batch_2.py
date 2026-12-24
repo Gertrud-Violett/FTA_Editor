@@ -682,7 +682,7 @@ def test_21_the_examples_are_listed_from_the_examples_folder(client):
 
 def test_21_an_example_opens_untitled_and_save_cannot_reach_the_bundled_file(client, sandbox):
     originals = {name: (EXAMPLES / name).read_bytes() for name in bundled()}
-    add(client, name="left over")  # a dirty document: refused since 1.8.1, unless forced
+    add(client, name="left over")  # a dirty document: refused, unless forced
     assert error(client.post("/api/examples/open", json={"name": "sampleFTA.json"}))["code"] == "UNSAVED_CHANGES"
     opened = body(client.post("/api/examples/open", json={"name": "sampleFTA.json", "force": True}))
     assert opened["ok"] is True and opened["example"] == "sampleFTA.json"
@@ -783,7 +783,7 @@ def test_25_the_sandbox_root_is_as_narrow_as_it_was(client, sandbox, tmp_path):
     assert not (tmp_path / "outside" / "new.json").exists()
     assert state_of(client)["currentPath"] is None
     routes = {rule.rule for rule in client.application.url_map.iter_rules()}
-    # Since 1.8.1 one endpoint can change the root, and it takes no path:
+    # One endpoint can change the root, and it takes no path:
     # the person picks the folder in a dialog the server opens
     # (test_known_issues_1_8.py proves a request cannot name one).
     assert {rule for rule in routes if "root" in rule} == {"/api/fs/root/choose"}
@@ -807,7 +807,7 @@ def test_25_the_refusal_says_how_to_start_the_editor_on_another_folder(client, s
     assert "Program Files" not in json.dumps(packaged)
 
     dialog = _read(STATIC / "filedialog.js")
-    # Since 1.8.1 the function takes one more argument (whether the folder
+    # The function takes one more argument (whether the folder
     # can be changed from the page) and the outside_root test has a name.
     text = _function(dialog, "function errorText(err, fallbackKey, sources, canChoose)")
     assert "isOutsideRoot(err) && detail.relaunch" in text
@@ -835,7 +835,7 @@ def test_25_the_load_dialog_offers_the_examples_and_this_computer():
 
 
 def home_of(client):
-    # root and cwd; since 1.8.1 the answer also says whether the folder can
+    # root and cwd; the answer also says whether the folder can
     # be changed from the page (canChooseRoot, relaunch), which are not paths
     return {key: Path(value) for key, value in body(client.get("/api/fs/home")).items()
             if key in ("root", "cwd")}
@@ -1055,7 +1055,7 @@ def test_28_a_file_from_this_computer_goes_through_the_unsaved_prompt_and_opens_
     # what the endpoint the page posts to does with it
     add(client, name="left over")
     upload = {"file": (io.BytesIO(_read(EXAMPLES / "sampleFTA.json").encode("utf-8")), "from my desktop.json"),
-              "force": "true"}  # the node above is unsaved work (refused without it since 1.8.1)
+              "force": "true"}  # the node above is unsaved work (refused without it)
     opened = body(client.post("/api/import/json", data=upload, content_type="multipart/form-data"))
     assert opened["currentPath"] is None and opened["dirty"] is True
     assert client.post("/api/file/save", json={}).status_code == 409

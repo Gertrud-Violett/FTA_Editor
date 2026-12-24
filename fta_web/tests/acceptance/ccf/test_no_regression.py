@@ -1,4 +1,4 @@
-"""F2 BRIEF criterion 16 (FN-28): files without CCF groups give the 1.8.1 results.
+"""Files without CCF groups give the 1.8.1 results.
 
 For every file of ``fta_web/examples/*.json`` and ``fta_web/tests/b2b/*.json``
 (except ``expected.json``) the five CLI commands of the manifest in
@@ -11,7 +11,7 @@ the goldens made on the 1.8.1 release commit:
 1. the exit code equals the stored one;
 2. the parsed JSON equals the stored one after removing ``elapsedMs`` at any
    depth from the fresh output (the stored goldens have it removed already);
-   floats within relative 1e-13, everything else exact (CR-20261102-fn28-tolerance:
+   floats within relative 1e-13, everything else exact (the tolerance is needed because
    ``math.expm1`` differs in the last bits between interpreters and platforms);
 3. neither side is cut short by time (no ``truncatedByTime`` true, no ``"time"``
    in a ``truncatedBy``).

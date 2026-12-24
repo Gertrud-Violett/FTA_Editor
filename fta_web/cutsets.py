@@ -1,5 +1,5 @@
 """
-Minimal cut sets by bottom-up MOCUS (workstream A).
+Minimal cut sets by bottom-up MOCUS.
 
 :func:`compute` compiles the tree with :mod:`logic` and expands the formula
 graph bottom-up, memoised per operator, so a subtree shared through links or
@@ -163,7 +163,7 @@ class _Expander:
             if not s.reachable[i]:
                 continue
             self.memo[i] = self.expand(i, op)
-            # Free children no longer needed? The graph is small; keep all.
+            # Children that are no longer needed could be freed; the graph is small, so all are kept.
         return self.memo[s.top]
 
     def expand(self, i: int, op: tuple) -> List[int]:
@@ -235,9 +235,9 @@ def mcub_of(probs) -> float:
     Accumulated as the union ``Q <- Q + P(1 - Q)``: no cancellation, so
     1e-18 cut sets keep their digits (to ~1e-13 relative over hundreds of
     sets), and only + - * -- which IEEE 754 rounds identically everywhere --
-    so the MCUB headline has the same bits on every Python build. The 1.7.0
-    log1p/expm1 form differed in the last digit between the 3.14 exe and a
-    3.10 venv (libm). The callers pass the sets in a fixed order.
+        so the MCUB headline has the same bits on every Python build; a
+    log1p/expm1 form differs in the last digit between Python builds (libm).
+    The callers pass the sets in a fixed order.
     """
     q = 0.0
     for p in probs:
@@ -259,7 +259,7 @@ def compute(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None,
     ``on_expanded``, when given, is called once with the :class:`_Expander`
     right after the expansion (its memo holds the cut sets of every
     operator), so a caller can read gate values without a second expansion
-    (CCF gate values, FN-66). The result gains a ``ccf`` block and a ``ccf``
+    (CCF gate values). The result gains a ``ccf`` block and a ``ccf``
     marker on the events of a CCF group only when the document has groups.
 
     Raises :class:`CutsetError` when a voting gate is too large or the time
@@ -326,7 +326,7 @@ def compute(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None,
         "limits": {"maxOrder": max_order, "maxCount": max_count, "cutoff": cutoff},
         "elapsedMs": round((time.perf_counter() - started) * 1000.0, 1),
     }
-    if getattr(s, "ccf", None) is not None:  # a document with CCF groups (FN-22): which are applied
+    if getattr(s, "ccf", None) is not None:  # a document with CCF groups: which are applied
         result["ccf"] = logic.ccf.block(s.ccf.assessments)
     return result
 

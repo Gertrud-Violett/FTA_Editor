@@ -71,7 +71,7 @@ import errors
 # unauthenticated. The page then copies ``?t=`` into ``sessionStorage`` and
 # sends it as ``X-FTA-Token`` from JS afterwards.
 #
-# Consequences a reviewer should know about:
+# Consequences to know about:
 #
 #  * ``GET /`` is NOT gated on the query token, on purpose. Gating it would
 #    log the user out of their own app the moment the page strips the token
@@ -108,27 +108,33 @@ def generate_token() -> str:
 
 
 def _allowed_origins(port: int) -> FrozenSet[str]:
-    """Origins a legitimate page can be served from."""
-    return frozenset(
-        {
-            "http://127.0.0.1:%d" % port,
-            "http://localhost:%d" % port,
-        }
-    )
+    """Origins a legitimate page can be served from.
+
+    On port 80 a browser leaves the port out of ``Origin``.
+    """
+    origins = {
+        "http://127.0.0.1:%d" % port,
+        "http://localhost:%d" % port,
+    }
+    if port == 80:
+        origins |= {"http://127.0.0.1", "http://localhost"}
+    return frozenset(origins)
 
 
 def _allowed_hosts(port: int) -> FrozenSet[str]:
     """``Host`` header values a legitimate request can carry.
 
     Only these two. Anything else means the request reached us under a name
-    we did not publish -- i.e. DNS rebinding.
+    we did not publish -- i.e. DNS rebinding. On port 80 the port is left out
+    of ``Host`` by browsers, and Werkzeug strips it when it is sent.
     """
-    return frozenset(
-        {
-            "127.0.0.1:%d" % port,
-            "localhost:%d" % port,
-        }
-    )
+    hosts = {
+        "127.0.0.1:%d" % port,
+        "localhost:%d" % port,
+    }
+    if port == 80:
+        hosts |= {"127.0.0.1", "localhost"}
+    return frozenset(hosts)
 
 
 def _is_api_path(path: str) -> bool:

@@ -1,4 +1,4 @@
-"""F2A BRIEF criterion 3 (FN-41, FN-42): the consistency property of the alpha model.
+"""The consistency property of the alpha model.
 
 For every member, the independent part and the CCF events that contain it add up to its
 total probability::
@@ -7,8 +7,8 @@ total probability::
 
 (a member is in C(m-1, k-1) of the C(m, k) subsets of size k). Checked for m = 2, 3, 4 and for
 both testing schemes over at least 1,000 random alpha sets each, seeded (plain pytest, no
-hypothesis: PLAN Q6). Q_t is drawn log-uniform in [1e-9, 1e-1]. Half of the sets sum to 1 (up
-to rounding), a quarter sum to 1.0005 or 0.9995 (the normalised case of FN-43) and a few have
+hypothesis). Q_t is drawn log-uniform in [1e-9, 1e-1]. Half of the sets sum to 1 (up
+to rounding), a quarter sum to 1.0005 or 0.9995 (the normalised case) and a few have
 zero entries.
 
 The Q_k are read from the public ``ccf.event_probabilities`` (independent part = Q_1, the q of
@@ -38,7 +38,7 @@ def random_alpha(rng, m):
     pick = rng.random()
     if pick > 0.75:
         factor = 1.0005 if pick < 0.875 else 0.9995
-        if max(alpha) * factor > 1.0:       # FN-43: every alpha_k is a number in [0, 1]
+        if max(alpha) * factor > 1.0:       # every alpha_k is a number in [0, 1]
             factor = 0.9995
         alpha = [x * factor for x in alpha]
     assert all(0.0 <= x <= 1.0 for x in alpha), alpha
@@ -81,7 +81,7 @@ def test_sum_of_the_binomial_weighted_probabilities_is_q_t(m, testing):
         for k in range(2, m + 1):
             assert by_size[k][0] == pytest.approx(expected[k - 1], rel=1e-12, abs=0.0)
         checked += 1
-    assert checked >= 1000      # PLAN Q6 / BRIEF criterion 3: at least 1,000 sets for this (m, scheme)
+    assert checked >= 1000      # PLAN Q6 /At least 1,000 sets for this (m, scheme)
 
 
 @pytest.mark.parametrize("testing", ["staggered", "nonStaggered"])
@@ -105,10 +105,10 @@ def test_every_member_of_the_compiled_tree_adds_up_to_q_t(testing):
 
 @pytest.mark.parametrize("testing", ["staggered", "nonStaggered"])
 def test_monte_carlo_keeps_alpha_fixed_and_splits_each_sampled_q_t(testing):
-    """DESIGN 3.4 / BRIEF interfaces: alpha is not sampled (FN-24). Each trial draws one Q_t per
+    """DESIGN 3.4 / BRIEF interfaces: alpha is not sampled. Each trial draws one Q_t per
     member, and the per-trial CCF event q and independent part are Q_k = c_k * Q_t with the
     constants of Eq. 5.6 / 5.7 (``_alpha_models.oracle_q``), relative 1e-12, through the
-    sampler hook ``uncertainty.run(..., ccf_trial_hook=...)`` of F2."""
+    sampler hook ``uncertainty.run(..., ccf_trial_hook=...)`` of the beta-factor tests."""
     from fta_web import uncertainty
 
     quant = {"model": "fixed", "unc": {"dist": "lognormal", "median": 1e-3, "ef": 3}}

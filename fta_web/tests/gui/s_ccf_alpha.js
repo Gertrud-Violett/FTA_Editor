@@ -1,7 +1,5 @@
-// F2A acceptance (T0): CCF groups, alpha factor (groups of 2 to 4), in a real browser with real
-// mouse and keyboard input. BRIEF criterion 6 (UI-8) and the GUI part of criterion 9 (UI-18). The
-// numbered checks are those of DESIGN.md section 9 ("GUI checks for criterion 6"); every selector is
-// the one of DESIGN 7.8. Written before the feature exists: the alpha checks fail while the model
+// CCF groups, alpha factor (groups of 2 to 4), in a real browser with real
+// mouse and keyboard input. The alpha checks fail while the model
 // select, the alpha fields and the testing selector are missing.
 //   node s_ccf_alpha.js <url> <label> <root>
 //
@@ -13,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const L = require('./lib');
 
-// The shared vector file of FN-46 (the same text typed into a field and into the grid must read the same).
+// The shared vector file (the same text typed into a field and into the grid must read the same).
 const VECTORS = JSON.parse(fs.readFileSync(path.join(L.REPO, 'fta_web', 'tests', 'fixtures', 'number_inputs.json'), 'utf8'));
 
 // ---- the document -----------------------------------------------------------------
@@ -26,7 +24,7 @@ function gate(id, name, logicGate, children, extra) {
 
 /**
  * Cooling loss (OR): Voting (2-of-3 over Valve A, B, C), Pair (AND: Valve D, Valve E), Valve F, Valve G.
- * All seven leaves have q 1e-3, so any selection of them can form a group (FN-33: identical members).
+ * All seven leaves have q 1e-3, so any selection of them can form a group (identical members).
  */
 function documentText(mode) {
   const names = { A: 'Valve A', B: 'Valve B', C: 'Valve C', D: 'Valve D', E: 'Valve E', F: 'Valve F', G: 'Valve G' };
@@ -43,7 +41,7 @@ function documentText(mode) {
   return JSON.stringify({ title: 'CCF alpha GUI', date: '2026-10-28', mode: mode || 'FTA', tree }, null, 2);
 }
 
-// ---- texts (DESIGN sections 4.2, 5, 6) ---------------------------------------------
+// ---- texts ---------------------------------------------
 const T = {
   en: {
     modelAlpha: 'Alpha factor',
@@ -413,7 +411,7 @@ async function run(url, label, root) {
     L.check('check 4: no request was sent by any of the above', reqs.length === n0, reqs.slice(n0));
   }, async () => { await app.setLanguage('en'); });
 
-  // ===== check 4 (FN-46 table): every input of number_inputs.json into alpha1 ==========
+  // ===== check 4 (number reader table): every input of number_inputs.json into alpha1 ==========
   await part('check 4 (FN-46 table)', async () => {
     await openCcfTab();
     await openDraft(['A', 'B', 'C']);

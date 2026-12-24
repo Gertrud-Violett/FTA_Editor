@@ -4,7 +4,7 @@
  *
  * Three responsibilities, in this order:
  *
- *   1. `injectStyles()` plus the token sheet. Every colour this phase paints
+ *   1. `injectStyles()` plus the token sheet. Every colour this module paints
  *      with is a CSS custom property declared on `:where(:root)` (specificity
  *      0), so `theme.css` can override any of them from a plain `:root` rule
  *      regardless of load order. Nothing here writes a colour into an element's
@@ -17,7 +17,7 @@
  *      AND list and an OR list, each with Add/Remove buttons, entries rendered
  *      as `Name (id)`.
  *
- * P1 owns exactly three files, so the handful of helpers the other two both
+ * This module is imported by the others, so the handful of helpers they both
  * need -- `el`, `showError`, the field validators -- live here rather than in a
  * fourth module. tree.js and details.js import from this file; nothing here
  * imports from them.
@@ -27,7 +27,7 @@ import { formatProb, getSigFigs, parseNumberText } from './numfmt.js';
 import { BASIC_GATES, GATE_TYPES, projectLogicGate } from './schema.js';
 import gateCatalog from './i18n/gate.js';
 
-// Workstream B: gate/event strings live in i18n/gate.js. Registered here (the
+// Gate/event strings live in i18n/gate.js. Registered here (the
 // shell exists by the time the panels are dynamically imported) and also
 // consulted directly by t() below, so a missing shell never shows raw keys.
 try {
@@ -198,7 +198,7 @@ export function isImeKey(event) {
 /**
  * The node types the editor and the AI assistant's validator know. Type is
  * still free text (a file from the desktop editor may hold anything), but
- * the field used to offer nothing, so the same type was spelled three ways.
+ * the field offers these so the same type is not spelled three ways.
  */
 export const NODE_TYPES = Object.freeze(['Event', 'Gate', 'Intermediate']);
 const NODE_TYPE_LIST_ID = 'fta-node-types';
@@ -730,7 +730,7 @@ export function sanitizeName(value) {
 
 /**
  * Display form of a probability at the user's significant-figure preference
- * (numfmt.js). Rounding to six decimals used to show 1e-7 as "0".
+ * (numfmt.js). Rounding to six decimals would show 1e-7 as "0".
  */
 export function formatProbability(value) {
   return formatProb(value, getSigFigs());
@@ -778,7 +778,8 @@ export function createLinksEditor(options) {
   const nameById = new Map();
 
   const searchId = uid('fta-link-search');
-  const search = el('input', { type: 'search', id: searchId });
+  // dataset.noEnter: the dialog's own Enter handler leaves Enter in this box alone.
+  const search = el('input', { type: 'search', id: searchId, dataset: { noEnter: 'true' } });
   const searchLabel = el('label', { for: searchId });
   const matches = el('select', { multiple: true, size: '8' });
   const status = el('p', { class: 'fta-links-status', role: 'status' });
@@ -1330,10 +1331,9 @@ let selectOnFocusInstalled = false;
 
 /**
  * Select a numeric field's whole value when a mouse click focuses it, so
- * typing replaces the value. The Add dialog's probability used to start as
- * "1.0"; clicking into it left the caret at the end and typing 1e-3 stored
- * "1.01e-3" = 0.00101, and the same goes for any field that shows a stored
- * number. A click into a field that already has focus still
+ * typing replaces the value. In a field that starts as "1.0", clicking into it would leave
+ * the caret at the end and typing 1e-3 would store "1.01e-3" = 0.00101, and
+ * the same goes for any field that shows a stored number. A click into a field that already has focus still
  * places the caret, and a drag that selects part of the text is kept.
  * Installed once, on the document, for every present and future field.
  */
@@ -1393,7 +1393,7 @@ function field(labelText, control) {
 /**
  * A gate select. `createGateSelect('OR')` offers AND and OR only (basic mode,
  * divergence D5); `createGateSelect({value, advanced: true})` offers every
- * 1.7 gate type. NOT is never offered. A hand-edited file can carry an
+ * gate type. NOT is never offered. A hand-edited file can carry an
  * unsupported gate: it is shown disabled, so the user sees what is stored
  * instead of a silently rewritten value.
  */
@@ -1418,8 +1418,8 @@ export function createGateSelect(opts) {
  * name, probability, notes and links and waits for the next sibling. Type and
  * gate are kept, since a run of siblings usually shares them.
  *
- * The probability starts empty and has to be typed. It used to start at 1.0,
- * and Enter in the Name box made a certain event of every node; now Enter
+ * The probability starts empty and has to be typed: a default of 1.0 would
+ * make a certain event of every node on Enter in the Name box, so Enter
  * there moves on to the empty Probability box instead of submitting.
  */
 /** A dialog title names the parent as the user knows it; the id is the fallback. */
@@ -1478,8 +1478,8 @@ export function openAddNodeDialog(parentId, options) {
   });
 
   // Adding with nothing selected is allowed, but never silent: an id like
-  // root_0_0 in the title read as "root", and a node that went to the top
-  // event unasked looked like a bug.
+  // root_0_0 in the title reads as "root", and a node that goes to the top
+  // event unasked looks like a fault.
   if (opts.noSelection) {
     modal.body.appendChild(el('p', { class: 'fta-dialog-note', text: t('dialog.addNoSelection') }));
   }
@@ -1519,7 +1519,7 @@ export function openAddNodeDialog(parentId, options) {
   modal.footer.appendChild(okButton);
 
   // A complaint about a box goes away as soon as the box is typed in again;
-  // it used to stay under a corrected value until the next OK.
+  // otherwise it would stay under a corrected value until the next OK.
   for (const one of [nameField, typeField, probabilityField, notesField]) {
     one.control.addEventListener('input', () => one.setError(''));
   }
@@ -1613,7 +1613,7 @@ export function openAddNodeDialog(parentId, options) {
       notes: String(notesField.control.value || ''),
       links: linksEditor.getLinks(),
     };
-    // 1.7 gates travel as gateType; the server projects logicGate from it.
+    // Advanced gates travel as gateType; the server projects logicGate from it.
     if (GATES.indexOf(gate.value) === -1) result.gateType = gate.value;
     if (typeof opts.submit !== 'function') {
       modal.close(result);

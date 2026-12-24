@@ -1,5 +1,5 @@
 /**
- * i18n/shell17.js -- strings for the 1.7 shell: the bottom tab strip, the
+ * i18n/shell17.js -- strings for the shell: the bottom tab strip, the
  * Advanced switch, the significant-figure selector and the headline.
  *
  * Catalog format (parsed by fta_web/tests/test_catalog_parity.py, so keep it

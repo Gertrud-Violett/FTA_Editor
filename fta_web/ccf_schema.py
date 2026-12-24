@@ -1,5 +1,5 @@
 """
-Validators of the CCF group API input (FN-70, ``beta`` and ``alpha``).
+Validators of the CCF group API input (``beta`` and ``alpha``).
 
 ``POST`` and ``PATCH /api/ccf/groups`` read the body with
 ``strict_input.read_strict_json`` and check each field here. Errors are
@@ -7,9 +7,9 @@ Validators of the CCF group API input (FN-70, ``beta`` and ``alpha``).
 the offending key, like ``node_schema`` and ``strict_input``.
 
 ``validate_ccf_beta`` checks the beta factor and ``validate_ccf_alpha`` the
-list of alpha factors of the alpha model (F2A); the validators of the other
+list of alpha factors of the alpha model; the validators of the other
 group fields and :func:`parse_group_payload` (one body, whole) follow them.
-Length and sum of the alphas are not checked here: they are lint (FN-43).
+Length and sum of the alphas are not checked here: they are lint.
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ CREATE_FIELDS = ("name", "model", "beta", "members", "source", "alpha", "testing
 PATCH_FIELDS = ("name", "model", "beta", "alpha", "testing", "source", "members")
 #: The group models the API accepts.
 MODELS = ("beta", "alpha")
-#: The testing schemes (SPEC 7.1 spelling).
+#: The testing schemes, as files spell them.
 TESTING_SCHEMES = ("staggered", "nonStaggered")
 
 
@@ -48,7 +48,7 @@ def _invalid(field: str, message: str, **detail: Any) -> ApiError:
 
 
 def validate_ccf_beta(value: Any, field: str = "beta") -> Any:
-    """``value`` if it is a finite JSON number in [0, 1] (FN-70), else
+    """``value`` if it is a finite JSON number in [0, 1], else
     ``INVALID_FIELD`` naming ``field``.
 
     Both ends are allowed: beta 0 means no common cause and beta 1 means every
@@ -62,14 +62,14 @@ def validate_ccf_beta(value: Any, field: str = "beta") -> Any:
 
 def validate_ccf_alpha(value: Any, field: str = "alpha") -> List[float]:
     """The alpha factors of an alpha group: a list of finite JSON numbers, each
-    in [0, 1] (FN-70, like ``beta``), else ``INVALID_FIELD`` naming ``field``.
+    in [0, 1] (like ``beta``), else ``INVALID_FIELD`` naming ``field``.
 
     A bad item (a string such as ``"0.1"``, a bool, None, a list, a number
     outside the range) is refused with ``detail.index``, its 0-based position
     (the message names the 1-based position, like the field labels α1, α2 ...).
     ``-0`` comes back as ``0.0``; the empty list is accepted. The length and the
     sum are not checked: a list that does not fit the members or does not add
-    up to 1 is lint (``CCF_ALPHA_SUM``, FN-43), so the editor can save it and
+    up to 1 is lint (``CCF_ALPHA_SUM``), so the editor can save it and
     show the reason.
     """
     if not isinstance(value, list):
@@ -86,7 +86,7 @@ def validate_ccf_alpha(value: Any, field: str = "alpha") -> List[float]:
 
 def validate_ccf_testing(value: Any, field: str = "testing") -> Optional[str]:
     """``None`` (no scheme chosen), ``"staggered"`` or ``"nonStaggered"``, else
-    ``INVALID_FIELD`` naming ``field`` (SPEC 7.1 spells the second one without
+    ``INVALID_FIELD`` naming ``field`` (the second one is spelled without
     a hyphen)."""
     if value is not None and not (isinstance(value, str) and value in TESTING_SCHEMES):
         raise _invalid(field, "'%s' must be 'staggered', 'nonStaggered' or null." % field)
@@ -121,7 +121,7 @@ def validate_member_ids(value: Any, tree_ids: Collection[str], field: str = "mem
 
     An id that is not in the tree is refused with ``detail.ids`` listing every
     such id. A member that already belongs to another group, or is not a basic
-    event, is accepted here; lint flags it (FN-33).
+    event, is accepted here; lint flags it.
     """
     if not isinstance(value, list):
         raise _invalid(field, "'%s' must be a list of node ids." % field)
@@ -159,7 +159,7 @@ def parse_group_payload(payload: Mapping[str, Any], tree_ids: Collection[str],
     ``beta``, ``alpha``, ``testing``, ``members``, ``source``), plus the
     nulls the model rules imply: a new group, and a ``PATCH`` whose ``model``
     differs from ``stored_model``, get ``beta``, ``alpha`` and ``testing`` None
-    unless the body gives them for the model (SPEC 7.1: ``beta: null`` for an
+    unless the body gives them for the model (``beta: null`` for an
     alpha group; the old model's values are dropped, Undo restores them).
 
     A new group needs ``name``, ``model``, ``members`` and its model's

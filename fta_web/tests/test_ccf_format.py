@@ -1,4 +1,4 @@
-"""Unit tests of the CCF file format helpers and the beta validator (F2 T1).
+"""Unit tests of the CCF file format helpers and the beta validator.
 
 The acceptance tests in ``acceptance/ccf`` judge the feature end to end; these
 check the small pieces on their own, so a failure points at the piece.
@@ -94,7 +94,7 @@ def test_export_document_without_a_group_only_appends_analysis():
 
 
 def test_export_document_does_not_change_the_data_it_is_given():
-    """R4 (code advice): the no-group branch used to set data["analysis"] on the caller's dict."""
+    """The no-group branch must not set data["analysis"] on the caller's dict."""
     for analysis in ({"missionTime": 1, "ccfGroups": []},
                      {"ccfGroups": [ccf.make_group("g1", "Feed", 0.1, ["A", "B"])]}):
         data = {"title": "t", "date": "d", "mode": "FTA", "tree": {}}
@@ -115,7 +115,9 @@ def test_export_document_with_a_group_adds_version_2_before_the_tree():
     out = ccf.export_document(dict(data), {"ccfGroups": [group], "_ccfRenamed": {"g1": ["A"]}})
     assert list(out) == ["title", "date", "mode", "fileFormatVersion", "tree", "analysis"]
     assert out["fileFormatVersion"] == 2
-    assert out["analysis"] == {"ccfGroups": [group]}  # private keys are not written
+    # The private session keys are not written; the members the loader could not tell
+    # apart go into the group as a public key so that a reopened file still refuses it.
+    assert out["analysis"] == {"ccfGroups": [dict(group, unresolvedMembers=["A"])]}
 
 
 def test_make_group_has_the_eight_keys_in_file_order():
@@ -125,7 +127,7 @@ def test_make_group_has_the_eight_keys_in_file_order():
     assert group["members"] == ["A", "B"] and group["model"] == "beta"
 
 
-# ---- fileFormatVersion that is not an ordinary number (T1 review) ---------------------
+# ---- fileFormatVersion that is not an ordinary number ---------------------
 
 
 def test_format_version_infinity_warns_and_nan_does_not():

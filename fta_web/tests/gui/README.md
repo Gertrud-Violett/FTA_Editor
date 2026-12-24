@@ -3,13 +3,15 @@
 A back-to-back check of the web GUI. Playwright drives a real browser with
 real mouse and keyboard input, reads what the GUI shows (headline, Node
 Details, every diagram label, every analysis tab, the downloaded reports) and
-compares it with what the API computes for the same document. It has 1122
-checks in 18 sections and takes about 7 minutes.
+compares it with what the API computes for the same document. It has 48
+sections (the table below lists each one) and a full run takes many minutes.
 
 It complements the numeric back-to-back suite in [`../b2b/`](../b2b/README.md),
 which compares the engine, API, CLI and exe paths without a browser.
 
 ## What it checks
+
+The number is the count of checks in the last recorded run of the section; an empty cell has no recorded count.
 
 | Section | Checks | What |
 |---|---:|---|
@@ -27,10 +29,40 @@ which compares the engine, API, CLI and exe paths without a browser.
 | `more` | 79 | Escape in the title, Hide Zero, λ units, the standby model, document defaults for cut sets and Monte Carlo, the truncation marker on the headline, RRW ∞, New with the FV overlay on. |
 | `stale` | 59 | No stale values after undo / redo / delete: the Quantification form, Details, the title, the Validation list and badge. |
 | `race` | 4 | An edit made while the first Cut Sets / Importance run is still in flight (responses delayed with `page.route`). |
-| `view` | 150 | Every tab in en/light and ja/dark (screenshots), no raw i18n keys, tab-strip and tree keyboard navigation, F2 rename, drag and drop, the AI panel without credentials, four window sizes down to 420 px, and Japanese event names in a 420 px window (the Importance and Quantification tables keep six characters a line). |
+| `view` | 151 | Every tab in en/light and ja/dark (screenshots), no raw i18n keys, tab-strip and tree keyboard navigation, F2 rename, drag and drop, the AI panel without credentials, four window sizes down to 420 px, and Japanese event names in a 420 px window (the Importance and Quantification tables keep six characters a line). |
 | `big` | 16 | A 300-node tree: click to Details under 500 ms, no diagram re-layout on selection, the Add dialog under 3 s, five analysis tabs, the tree search. |
 | `i18n` | 3 | After a live switch to Japanese no English UI text is left in any tab, and no Japanese after switching back. |
 | `misc` | 38 | Save As without an extension, the splitter by keyboard, the sig-fig select by keyboard, basic mode showing an advanced gate read-only, the OS dark theme, a tab opened without a session token. |
+| `grid` | 160 | The Grid tab: layout, number reading, paste from Excel, the unit in the header, performance. |
+| `gridr1` | 128 | Grid: the refusal box of a cell, the ETA text, the paste hint, the failed-paste sentence. |
+| `gridr2` | 61 | Grid: a refused cell value leaves no stray editor behind when the table is repainted (sort, unit, language and more). |
+| `ccf` | 124 | Common-cause groups with a beta factor, with real mouse and keyboard input and the texts as shown. |
+| `bigccf` | 17 | The CCF tab on the 301-node fixture with ten groups: time budgets. |
+| `ccflayout` | 49 | The CCF badge in tree rows gives up space before the node name does, in English and Japanese. |
+| `ccf_alpha` | 179 | Common-cause groups with an alpha factor (groups of 2 to 4). |
+| `ccf_alpha_kbd` | 27 | Keyboard behaviour of the alpha editor: focus after Save, Escape, a late answer while a field has the focus. |
+| `ccf_alpha_details` | 27 | The Details panel of a member of an applied alpha group shows the server's independent part and subset events. |
+| `whatif` | 277 | The What-if tab: picker and slider, exports, notes, resets, the factor field, strings as shown. |
+| `whatifr1` | 87 | What-if: Reset after a typed value that is not committed yet, and one more tab defect. |
+| `whatifr2` | 549 | What-if together with CCF alpha groups and the Grid tab. |
+| `finalfix` | 38 | The marks of a CCF group follow Undo and Redo, and other cross-tab fixes. |
+| `tabstrip` | 72 | The selected tab is brought fully into view in the scrolling tab strip. |
+| `version` | 610 | The version in the browser tab title and the top bar, in both languages and modes. |
+| `pngfresh` | 11 | A rendered picture of the diagram shows the tree as it is, also right after an unfinished edit. |
+| `incomplete` | 39 | The top event never shows a bare tree-walk number when the cut sets could not be computed. |
+| `fix193_u1` | | A top-event value that the limits cut short is marked; mode, title and date stay in step with the server. |
+| `fix193_p2` | | The Uncertainty tab counts events with the distribution "none" as having no distribution. |
+| `fix193_s1c` | | Uncertainty and Importance decide "no cut set left" from the cut sets kept. |
+| `fix193_p3` | | FMEA import: the failures-per-million-hours unit, quoted numbers in the unit warning, the note on a removed uncertainty centre. |
+| `fix193_p2b` | | The Uncertainty hint when another event fixes the result at 0, and the warning for a value outside its stored range. |
+| `fix193_p3c` | | FMEA import: the unit follows a λ column picked by hand. |
+| `fix193_p3d` | | FMEA import: a λ unit is read from the header or chosen, never guessed; the numbers of "value outside its range". |
+| `fix193_u2` | 127 | Details, tree and diagram: typed text is kept while saves are on their way, drags end, exports are current, texts follow the language. |
+| `fix193_u3` | 16 | Grid, CCF tab and Add dialog: typing keeps its unit, refusals are shown, Save waits for CCF edits. |
+| `fix193_u4` | 47 | Analysis tabs: the FV colours of a common-cause group, model changes, a running Uncertainty run, untouched cells, Report exports. |
+| `fix193_u4c` | 18 | CCF Name and Source fields with line breaks stay unchanged when only clicked; the mission-time field follows a unit change. |
+| `fix193_p4` | 4 | The AI assistant's page: the update card, Dismiss, the cut-off notice, the refused Azure example address. |
+| `fix193_p4b` | 4 | The vote count box: letters that are no number are refused with a message. |
 
 Every section also fails on any console error or warning, page error, or
 unexpected HTTP 4xx/5xx from `/api` in the page. The harness's own API calls
@@ -45,7 +77,7 @@ environment (`uv sync --extra all --extra test`), and a Playwright browser.
 cd fta_web/tests/gui
 npm ci
 npx playwright install chromium      # once: the bundled Chromium
-node run.mjs                         # every section, ~5 minutes
+node run.mjs                         # every section
 ```
 
 `run.mjs` starts its own dev server,
@@ -62,7 +94,7 @@ DOCX / XLSX / CSV, `server.log` and `summary.txt`.
 
 | Option | Meaning |
 |---|---|
-| `node run.mjs tabs view` | Only these sections. `core` is added first when a section opens its file (all but `fit`, `treeclick`, `fixes`, `ux1`, `ux2`, `ux3`, `ki`, `big`). |
+| `node run.mjs tabs view` | Only these sections. `core` is added first when a section opens its file (`tabs`, `files`, `diagram`, `more`, `stale`, `race`, `view`, `i18n`, `misc`). |
 | `node run.mjs --list` | The sections in run order. |
 | `FTA_GUI_CHANNEL=chrome` | Use the installed Google Chrome instead of the bundled Chromium (`msedge` works too). Playwright launches it with a fresh temporary profile, never your own. |
 | `FTA_GUI_BROWSER=firefox` | Drive Firefox or WebKit (`webkit`) instead of Chromium. See [Firefox and WebKit](#firefox-and-webkit). |
@@ -133,7 +165,7 @@ apart. `FTA_GUI_CHANNEL` only applies to Chromium.
 A check that only Chromium can make is not weakened for Chromium: it is
 recorded as `SKIP` with its reason (`L.chromiumOnly()` or `L.skip()` in
 `lib.js`), and the summary counts skips apart from passes and failures. On
-the last full run (Windows 11, Playwright 1.63.0 builds: Firefox 155, WebKit
+the last full run of the first 18 sections of the table (Windows 11, Playwright 1.63.0 builds: Firefox 155, WebKit
 26.6):
 
 | Browser | PASS | FAIL | SKIP |

@@ -1,4 +1,4 @@
-"""The batch CLI: ``python fta_web/run.py <command> ...`` (workstream D).
+"""The batch CLI: ``python fta_web/run.py <command> ...``.
 
 Subprocess tests cover the real entry point (dispatch before Flask, exit
 codes, output formats). In-process tests call ``cli.main`` with fake
@@ -300,7 +300,7 @@ def test_mc_uses_n_and_seed(fakes, tmp_path, capsys):
 
 def test_mc_csv_shows_requested_and_completed(fakes, tmp_path, capsys):
     """uncertainty.run reports ``requested``/``completed`` (there is no ``n``):
-    the CSV and text rows used to show an empty n column."""
+    the CSV and text rows must not show an empty n column."""
     assert cli.main(["mc", str(write_doc(tmp_path / "t.json")), "--n", "123", "--csv"]) == 0
     rows = list(csv.DictReader(io.StringIO(capsys.readouterr().out)))
     assert rows[0]["requested"] == "123" and rows[0]["completed"] == "123"

@@ -1,8 +1,8 @@
-// The editor version in the UI (feature R191, task T0), in a real browser.
+// The editor version in the UI, in a real browser.
 //   node s_version.js <url> <label> <root>
 //
-// CR-20261115-version-in-ui: the browser tab reads "<file name> - FTA Editor <version>" (with "● " in front while unsaved)
-// and a small muted "v<version>" is the last item of the top bar. BRIEF criteria 2 to 4:
+// The browser tab reads "<file name> - FTA Editor <version>" (with "● " in front while unsaved)
+// and a small muted "v<version>" is the last item of the top bar:
 //   identity   TOOL_VERSION is read from <repo>/fta_web/report_docx.py of the tree under test (never from the API). In en and ja,
 //              Basic and Advanced, FTA and ETA, after load and after every language switch: document.title ends with
 //              " - FTA Editor <version>" and there is exactly one #app-version, shown, with the text "v<version>".
@@ -31,13 +31,12 @@
 // is read from the layout of the run itself.
 // Four shots (en and ja, 1100 and MIN_WIDTH, named version-<lang>-<width>.png) are taken after all the assertions, with the
 // pointer moved away and nothing focused. Environment: FTA_VERSION_SHOTS=<dir> sets where they go; otherwise
-// <main folder>/.division/artifacts/release-1.9.1/ui (the main folder is found through git), otherwise the run's output folder.
+// the run's output folder.
 //
 // Every check name starts with version_.
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const L = require('./lib');
 
 // The minimum width at which the full "no layout shift" rule is checked. SPEC defines no minimum supported width. The app's own
@@ -71,11 +70,6 @@ function toolVersion() {
 /** Where the four shots go (see the header). */
 function shotDir() {
   if (process.env.FTA_VERSION_SHOTS) return path.resolve(process.env.FTA_VERSION_SHOTS);
-  try {
-    const common = execFileSync('git', ['-C', L.REPO, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    const main = path.dirname(path.resolve(common));
-    if (fs.existsSync(path.join(main, '.division'))) return path.join(main, '.division', 'artifacts', 'release-1.9.1', 'ui');
-  } catch (_e) { /* no git, or not a clone: fall back to the output folder */ }
   return L.OUT;
 }
 

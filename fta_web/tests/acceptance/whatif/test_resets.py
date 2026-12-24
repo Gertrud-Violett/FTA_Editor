@@ -1,12 +1,12 @@
-"""F4 BRIEF criterion 6 (FN-58): every factor returns to 1 when the document changes.
+"""Every factor returns to 1 when the document changes.
 
-The factors live in the browser only (DESIGN D1); the server's part of FN-58 is the
+The factors live in the browser only; the server's part of the reset rule is the
 revision check: every request carries ``{revision, documentSerial}`` and a request
 for a document version that is no longer the live one answers ``409 STALE_REVISION``
 with the current numbers (DESIGN 2.6 / 3.1). The browser resets on that, and on the
 change of ``revision`` or ``documentSerial`` it sees in the store.
 
-For every trigger of FN-58 -- New, Open, Import, an example, a mode switch, undo,
+For every trigger of the reset rule -- New, Open, Import, an example, a mode switch, undo,
 redo, a Details edit, a grid paste, and also an analysis-settings change and a CCF
 group edit -- this file calls the real route and asserts:
 
@@ -186,7 +186,7 @@ def test_a_mode_switch_is_a_trigger_and_eta_answers_mode_unsupported_first(api):
 
 def test_a_save_is_not_a_trigger_the_same_version_still_answers(api):
     """Saving does not raise the revision (state.revision_fields): factors survive a Save,
-    and FN-53 proves the saved file is nominal."""
+    and the isolation tests prove the saved file is nominal."""
     api.open_doc(W.r1_doc())
     before = api.fields()
     first = api.whatif_ok({"A": 10})

@@ -100,7 +100,8 @@ def cross(name, ref, got, maker):
 def divergence_tags(row) -> list:
     """The DOCUMENTED DIVERGENCES keys a divergence row is counted under."""
     # FIX_MC_EVENT and FIX_MCUB before FIX_MC: "FIXED:MC" is a substring of both.
-    fixed_tags = (B.FIX_MC_EVENT, B.FIX_MCUB, B.FIX_MC, B.FIX_OR, B.FIX_FMT, B.FIX_IMP)
+    fixed_tags = (B.FIX_MC_EVENT, B.FIX_MCUB, B.FIX_MC, B.FIX_OR, B.FIX_FMT, B.FIX_IMP,
+                  B.FIX_XML_TOP, B.FIX_NO_CUTS)
     plain_tags = ("LIBM", "TIME", "FRONTEND BUG", B.OR_LOG, "D8", "D14", "D15", "D16", "D17")
     tags = [t for t in fixed_tags if t in row.note][:1]
     if not tags:  # a row can carry several (desktop: D14 and OR-UNION)
@@ -244,7 +245,7 @@ def main(argv=None) -> int:
         for n in names:
             got = rel_cli.get(n, {})
             rows += B.classify_release(B.relabel_timing(
-                B.cli_rows(n, refs[n], got, "release->branch"), refs[n], got), or_trees)
+                B.cli_rows(n, refs[n], got, "release->branch"), refs[n], got), or_trees, refs[n])
     else:
         if os.environ.get("FTA_B2B_REQUIRE_RELEASE") == "1":
             phase("release: MISSING (required), %s" % skip_note)
@@ -272,7 +273,7 @@ def main(argv=None) -> int:
         for n in names:  # and, loosely, against this branch
             got = exe_cli.get(n, {})
             rows += B.classify_release(cross(n, refs[n], got, lambda rel, n=n, got=got: B.cli_rows(
-                n, refs[n], got, "exe:cli", rel=rel)), or_trees)
+                n, refs[n], got, "exe:cli", rel=rel)), or_trees, refs[n])
         if not args.no_server:
             phase("exe:server (and the release source's server under Python %s)"
                   % (python_version(py2) if py2 else "-"))
@@ -297,7 +298,7 @@ def main(argv=None) -> int:
                 got = exe_api[n]
                 rows += B.classify_release(cross(n, refs[n], got, lambda rel, n=n, got=got:
                                                  B.api_rows(n, refs[n], got, "exe:server",
-                                                            rel=rel)), or_trees)
+                                                            rel=rel)), or_trees, refs[n])
     phase("done")
     elapsed = time.perf_counter() - started
 

@@ -1,4 +1,4 @@
-"""F0 BRIEF criterion 1: ``fta_web/strict_input.py`` (the shared part of FN-70).
+"""``fta_web/strict_input.py`` (the shared strict-input part).
 
 ``read_strict_json(request)``, ``number_field(value, field, lo, hi, *, lo_open,
 hi_open)`` and ``validate_revision(value, field)`` are tested directly and on
@@ -203,7 +203,7 @@ def test_number_field_accepts_ints_and_floats_at_both_bounds():
 
 
 def test_number_field_accepts_an_unbounded_upper_end():
-    """FN-70 table: lambda is >= 0 with no upper bound (hi = infinity)."""
+    """Strict-input table: lambda is >= 0 with no upper bound (hi = infinity)."""
     si = strict_input()
     assert si.number_field(1e300, "lambda", 0, math.inf) == 1e300
     assert si.number_field(0, "lambda", 0, math.inf) == 0
@@ -395,7 +395,7 @@ def test_wire_validate_revision(wire):
 
 
 # --------------------------------------------------------------------------
-# the module changes nothing else (FN-70: no route yet, provider untouched)
+# the module changes nothing else (no route yet, provider untouched)
 # --------------------------------------------------------------------------
 
 _ISOLATION_SCRIPT = r"""

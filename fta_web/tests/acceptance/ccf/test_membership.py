@@ -1,4 +1,4 @@
-"""F2 BRIEF criterion 4 (FN-38): membership follows the tree.
+"""Membership follows the tree.
 
 One test per operation, each checking the group's member list before, after
 the operation, after one undo and after a redo:
@@ -337,9 +337,13 @@ def test_the_rename_flag_is_never_saved(api):
 
     collect(saved["tree"])
     assert len(ids) == len(set(ids))  # the saved file has unique ids
-    # Opened again, the file has nothing left to repair: the group is applied.
+    # The ids are unique now, but which event the group meant is still open: the
+    # file keeps the members the loader could not tell apart in a public key, so a
+    # reopened file does not apply the group to whichever node kept the id.
+    assert saved["analysis"]["ccfGroups"][0]["unresolvedMembers"] == ["A"]
     api.open_doc(saved, "reopened.json")
-    assert status_of(api)["applied"] is True
+    check_renamed_group(api)
+    assert "unresolvedMembers" not in api.groups()["groups"][0]
 
 
 def test_an_import_with_duplicate_ids_flags_the_group_like_an_open(api):
@@ -382,7 +386,7 @@ def test_a_member_that_gets_a_child_keeps_its_membership_and_the_group_is_flagge
 
 
 def test_a_member_turned_into_a_transfer_gate_keeps_its_membership_and_the_group_is_flagged(api):
-    # FN-38 (c), the second listed operation, "setting a gate": PATCH /api/nodes/A with
+    # The second listed operation, "setting a gate": PATCH /api/nodes/A with
     # gateType TRANSFER and a transferTo (an existing sub tree, so the document stays sound).
     tree = M.top([
         M.gate("G1", "AND", [M.pump("A"), M.pump("B"), M.pump("X")], name="Pumps fail"),

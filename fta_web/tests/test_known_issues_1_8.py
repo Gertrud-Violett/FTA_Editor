@@ -403,22 +403,36 @@ def test_1_port_0_is_any_free_port_and_a_given_port_is_taken_as_given(launcher, 
     monkeypatch.setattr(launcher.config, "DEFAULT_PORT", launcher._free_port())
     chosen, fell_back = launcher.choose_port(0)
     assert fell_back is False and chosen != launcher.config.DEFAULT_PORT and chosen > 1024
-    # an explicit port is never replaced, also when it is taken: the server
-    # then fails to start with "address in use", as it always did
+    # an explicit port is never replaced, also when it is taken: the start
+    # then fails with a clear message
     taken = _listening(launcher)
     try:
         port = taken.getsockname()[1]
-        assert launcher.choose_port(port) == (port, False)
+        with pytest.raises(SystemExit) as stop:
+            launcher.choose_port(port)
+        assert "port %d is in use" % port in str(stop.value)
     finally:
         taken.close()
+    free = launcher._free_port()
+    assert launcher.choose_port(free) == (free, False)
 
 
 class _FakeApp:
     def __init__(self):
         self.ran = None
 
-    def run(self, **kwargs):
-        self.ran = kwargs
+
+class _FakeServer:
+    """What the launcher serves with: records the host and port it was bound to."""
+
+    def __init__(self, app, host, port):
+        app.ran = {"host": host, "port": port}
+
+    def serve_forever(self):
+        pass
+
+    def server_close(self):
+        pass
 
 
 def _launch(launcher, monkeypatch, capsys, argv):
@@ -429,6 +443,8 @@ def _launch(launcher, monkeypatch, capsys, argv):
         return built["app"]
 
     monkeypatch.setattr(launcher, "create_app", create_app)
+    monkeypatch.setattr(launcher, "_bind_server",
+                        lambda app, port: _FakeServer(app, launcher.config.HOST, port))
     assert launcher.main(argv + ["--no-browser"]) == 0
     return built, capsys.readouterr().out
 
@@ -975,7 +991,7 @@ def test_5_nothing_is_written_unless_the_launcher_started_it(client, per_user_ho
     assert body(client.get("/api/recovery")) == {"ok": True, "copies": []}
     # the launcher is what starts it, and it ends it on the way out
     launcher = _read(REPO / "fta_web" / "run.py")
-    assert launcher.index("recovery.start()") < launcher.index("app.run(")
+    assert launcher.index("recovery.start()") < launcher.index("server.serve_forever(")
     assert "finally:" in launcher and "recovery.end_session()" in launcher
     assert '"recovery",' in _read(REPO / "build" / "fta_editor.spec")
 
@@ -1595,7 +1611,7 @@ def test_6_the_remembered_folder_is_checked_against_the_new_root(client, sandbox
     assert body(client.get("/api/fs/home"))["cwd"] == str(sub.resolve())
 
     _choose(client, monkeypatch, str(other))
-    # the stored value is still the old folder, and it is no longer offered
+    # the stored value is still the old folder, and it is not offered
     assert user_prefs.last_folder() == str(sub.resolve())
     home = body(client.get("/api/fs/home"))
     assert home["cwd"] == str(other.resolve()) == home["root"]
@@ -1959,8 +1975,8 @@ def test_5_with_the_home_folder_as_root_the_recovery_folder_is_still_out_of_reac
         assert error(answer)["code"] == "PATH_REJECTED" and error(answer)["detail"]["reason"] == "reserved"
     assert copy_file.read_bytes() == before and not (folder / "new.json").exists()
     assert state_of(client)["currentPath"] is None
-    # The per-user folder as a whole is reserved too, after the 1.9.2 external review (the saved AI key and the
-    # preferences are in it; test_file_safety.py): this used to save "beside" the recovery
+    # The per-user folder as a whole is reserved too (the saved AI key and the
+    # preferences are in it; test_file_safety.py): a save must not land "beside" the recovery
     # folder, in the per-user folder. The folder that holds it is an ordinary one.
     beside = tmp_path / "notes.json"
     assert client.post("/api/file/save-as", json={"path": str(beside)}).status_code == 200
@@ -2014,9 +2030,9 @@ def test_8_the_suite_can_drive_the_two_other_engines_and_ci_does_not():
 
 
 def test_a_file_with_ccf_groups_loads_without_a_warning_and_saves_them_in_version_2(client, sandbox):
-    """FN-68 pinned how 1.8.1 treats ``analysis.ccfGroups`` (``analysis_invalid``, "reset to
-    their defaults: ccfGroups", groups dropped on save).  FN-18 replaces that from the CCF
-    release on: the dedicated CCF loader keeps the groups, there is no such warning, and the
+    """This pins how 1.8.1 treats ``analysis.ccfGroups`` (``analysis_invalid``, "reset to
+    their defaults: ccfGroups", groups dropped on save).  The CCF
+    release replaces that: the dedicated CCF loader keeps the groups, there is no such warning, and the
     file saved again carries them with ``fileFormatVersion`` 2.  The 1.8.1 behaviour stays
     pinned on the 1.8.x release commit."""
     members = [dict(_leaf(name, "pump " + name), type="Event", logicGate="OR", notes="", links=[], children=[])

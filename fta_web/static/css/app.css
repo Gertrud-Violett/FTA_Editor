@@ -161,7 +161,7 @@ button, input, select, textarea {
 .actionbar .btn[data-action]:active:not(:disabled):not([aria-disabled="true"]) {
   filter: brightness(0.88);
 }
-/* A missing-dependency button (spec 6.8) stays legible: grey out the fill
+/* A missing-dependency button stays legible: grey out the fill
    rather than dimming a colour that would otherwise read as "still usable". */
 .actionbar .btn[data-action][aria-disabled="true"],
 .actionbar .btn[data-action]:disabled {
@@ -301,8 +301,8 @@ input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px;
 /* One width for "Saved" and "Unsaved changes", in any language. The pill is a
    two-column grid, the dot and the text; both wordings sit unseen in the text
    column (main.js puts them in data-saved / data-unsaved) and the wider one
-   sets its width. The pill used to grow on the first edit, and the top bar
-   wrapped onto a second row and pushed the whole workspace down. */
+   sets its width. A pill that grew on the first edit would wrap the top bar
+   onto a second row and push the whole workspace down. */
 .dirty { display: inline-grid; grid-template-columns: auto auto; column-gap: 6px; }
 .dirty > #dirty-text { grid-column: 2; grid-row: 1; }
 .dirty::before,
@@ -445,7 +445,7 @@ body.is-resizing--h, body.is-resizing--h * { cursor: row-resize !important; }
 }
 .panel__body--flush { padding: 0; }
 
-/* ---- placeholders for panels that arrive in a later phase ---------------- */
+/* ---- placeholders for panels that have no content yet ------------------- */
 
 .placeholder {
   height: 100%;
@@ -827,11 +827,9 @@ body.is-resizing--h, body.is-resizing--h * { cursor: row-resize !important; }
   box-shadow: inset 2px 0 0 var(--accent);
 }
 .tree-node.is-zero,
-/* tree.js emits .fta-tree-row; .tree-row was a P1 placeholder name that the
-   P5 rewrite replaced. Both are matched so neither selector silently stops
-   applying again -- this mismatch meant the "Hide Zero" toggle had no visible
-   effect on the tree panel at all, while still filtering the diagram, which
-   read as the toggle being half-broken rather than mis-selectored. */
+/* tree.js emits .fta-tree-row. A selector that misses the row's class leaves the
+   "Hide Zero" toggle without effect on the tree panel while it still filters
+   the diagram. */
 .tree-row.is-zero,
 .fta-tree-row.is-zero { color: var(--text-faint); font-style: italic; }
 .is-dangling { color: var(--warn); }
@@ -1151,7 +1149,7 @@ body { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 }
 
 
-/* P2: the diagram panel manages its own toolbar/stage/status rows, so its body
+/* The diagram panel manages its own toolbar/stage/status rows, so its body
    is a flush flex column rather than the padded default. */
 .panel__body--flush {
   padding: 0;
@@ -1161,16 +1159,14 @@ body { grid-template-rows: auto auto minmax(0, 1fr) auto; }
   overflow: hidden;
 }
 
-/* P3: a button switched off by a missing optional dependency rather than by an
-   unbuilt phase (Excel without openpyxl, Render without a system Graphviz).
+/* A button switched off by a missing optional dependency (Excel without openpyxl, Render without a system Graphviz).
 
    It keeps the dimmed-but-focusable treatment every aria-disabled button has,
    so it cannot be mistaken for a live control -- and it keeps its badge, which
    would otherwise be blanked by the `:not([data-phase])` rule above. The badge
    only draws the eye; the explanation and the remedy are in the button's title
    and in the message its click raises. Hiding the button instead would read as
-   "this build never had Excel export", which is the misunderstanding spec 6.8
-   exists to prevent. This rule must stay after that `:not([data-phase])` rule:
+   "this build has no Excel export". This rule must stay after that `:not([data-phase])` rule:
    they have equal specificity, so source order decides. */
 .btn[aria-disabled="true"][data-capability]::after {
   content: "!";
@@ -1178,7 +1174,7 @@ body { grid-template-rows: auto auto minmax(0, 1fr) auto; }
   border-color: var(--warn);
 }
 
-/* The action bar carries eleven buttons at P3 and wraps on a narrow window; the
+/* The action bar carries eleven buttons and wraps on a narrow window; the
    status line then needs its own row rather than a 30ch sliver at the end. */
 @media (max-width: 1100px) {
   .actionbar .statusline { flex-basis: 100%; margin-left: 0; }
@@ -1302,7 +1298,7 @@ html[data-booting] .tabstrip { pointer-events: none; }
   cursor: help;
 }
 .headline__marker[hidden] { display: none; }
-/* CCF groups (F2): what the headline includes, the tree-walk value beside an
+/* CCF groups: what the headline includes, the tree-walk value beside an
    incomplete one, and the count of groups that are not applied. */
 .headline__ccf, .headline__walk, .headline__note { font-size: var(--fs-xs); }
 .headline__ccf { color: var(--accent-hover); }
@@ -1407,7 +1403,7 @@ html[data-booting] .tabstrip { pointer-events: none; }
   }
 }
 
-/* ---- 1.7 integration: Validation tab badge, toast action ------------------ */
+/* ---- Validation tab badge, toast action ---------------------------------- */
 .tabstrip__badge {
   margin-left: 6px;
   min-width: 18px;
@@ -1553,7 +1549,7 @@ html[data-booting] .tabstrip { pointer-events: none; }
 /* ---- analysis tabs ---------------------------------------------------------- */
 .anl-stat__note { color: var(--warn); white-space: normal; }
 
-/* ---- AI panel: the switch is a word now, Stop, links, readable changes ------ */
+/* ---- AI panel: the switch in words, Stop, links, readable changes ------ */
 .chat__md { font-family: inherit; font-weight: 600; }
 .chat__stop {
   margin-left: auto;

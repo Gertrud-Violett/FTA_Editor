@@ -1,5 +1,5 @@
 """
-The structure function of a fault tree (workstream A).
+The structure function of a fault tree.
 
 :func:`compile_tree` turns the document tree into a small formula graph -- a
 DAG of Boolean operators over *events* -- that the cut-set, importance and
@@ -43,14 +43,14 @@ tuple whose first item is the kind:
 ``Structure.op_nodes[i]`` is the tree node id op ``i`` came from (None for
 variables/constants shared across nodes).
 
-CCF groups (FN-19)
+CCF groups
 ------------------
 When the document has CCF groups that are *applied* (``ccf.assess``), each
 member leaf is replaced, at its first reference, by ``OR(independent part,
 CCF event)`` (:meth:`Structure.ccf_member`): the independent part is a
 variable with the member's id and ``q = (1 - beta) Q_t``, the CCF event a
 variable ``ccf:<groupId>`` with ``q = beta Q_t`` created once per group and
-shared by all its members. An alpha-factor group (F2A) has one event
+shared by all its members. An alpha-factor group has one event
 ``ccf:<groupId>:<m1>+<m2>...`` per member subset of two or more, and a member
 is ``OR(independent part, every event that contains it)``. Every later
 reference to the member (links, transfers, a repeated id) gets the same OR operator, so the CCF event is one
@@ -99,7 +99,7 @@ class Structure:
         self.ccf: Optional[Any] = None
         #: Gate node id -> its final operator (only filled when ``ccf`` is set). A
         #: gate is any node whose operator is not its own variable: a node with
-        #: children, a TRANSFER, or a leaf with links (FN-66).
+        #: children, a TRANSFER, or a leaf with links.
         self.node_ops: Dict[str, int] = {}
         #: Per operator: does its subtree hold a CCF event? ([] without a plan).
         self.ccf_flag: List[bool] = []
@@ -176,7 +176,7 @@ class Structure:
         self.event_index[eid] = index
         # Every event of the group is created at the first reference of any member, in the
         # order of ``group.events``, so the slots and the operator order do not depend on
-        # which member comes first (F2A DESIGN 3.3). A beta group has one event over all
+        # which member comes first. A beta group has one event over all
         # members, so nothing changes for it.
         for ccf_id, positions, q in group.events:
             if ccf_id in self.event_index:
@@ -287,7 +287,7 @@ def compile_tree(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None
 
     The CCF groups (``analysis["ccfGroups"]``) and the loader's rename map are
     read from the RAW ``analysis`` argument, because ``coerce_analysis`` drops
-    both from the core's settings (FN-19, DESIGN D1 and D8).
+    both from the core's settings.
     """
     groups = ccf.groups_of(analysis)
     renamed = analysis.get(ccf.RENAMED_KEY) if isinstance(analysis, dict) else None
@@ -422,7 +422,7 @@ def compile_core(core, ccf_groups: Any = None, ccf_renamed: Any = None) -> Struc
             base = s.add(("or", (base,) + tuple(or_refs)), nid)
 
         if plan is not None and (children or gate_type == "TRANSFER" or and_refs or or_refs):
-            # The final operator of a gate (FN-66): also of a leaf whose links made
+            # The final operator of a gate: also of a leaf whose links made
             # its operator something else than its own variable, member leaf included.
             s.node_ops.setdefault(nid, base)
         memo[key] = base
@@ -455,7 +455,7 @@ def _analyse(s: Structure) -> None:
             paths[r] = min(2, paths[r] + paths[i])
     s.repeated = [i for i, e in enumerate(s.events) if paths[e["op"]] >= 2]
     if s.ccf is not None and s.ccf.groups:
-        # Which operators have a CCF event somewhere below them (FN-66): those
+        # Which operators have a CCF event somewhere below them: those
         # gates show the cut-set MCUB, never the tree-walk value.
         ccf_ops = {e["op"] for e in s.events if (e.get("ccf") or {}).get("role") == "event"}
         flag = [False] * n

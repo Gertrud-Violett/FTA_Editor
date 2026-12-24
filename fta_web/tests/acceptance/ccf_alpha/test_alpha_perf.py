@@ -1,15 +1,15 @@
-"""F2A BRIEF criterion 7 (PERF-5) on F0's ``perf_alpha_301.json``.
+"""Performance of the alpha fixture ``perf_alpha_301.json``.
 
-The fixture (SPEC 7.6): the 301-node tree of ``perf_ccf_301.json`` with five staggered alpha
+The fixture: the 301-node tree of ``perf_ccf_301.json`` with five staggered alpha
 groups A1..A5 of four members, alpha (0.95, 0.03, 0.01, 0.01), settings ``maxOrder 6, maxCount
 5000, cutoff 1e-30``. Each group has 11 CCF events, 55 in all.
 
-PERF-5: in-process ``engine.summary`` takes at most 1.5 s (provisional; median of 5 runs after a
-warm-up run, as PERF-2 of F2) and returns ``capped`` false and no ``time``, ``count``,
+Summary: in-process ``engine.summary`` takes at most 1.5 s (provisional; median of 5 runs after a
+warm-up run, as in the beta-factor performance test) and returns ``capped`` false and no ``time``, ``count``,
 ``cutoff`` or ``error`` in ``truncatedBy``; the cut sets it used
 (``engine.summary_with_cut_sets``) contain each of the 55 CCF events, and their number equals
-F0's derived value (``EXPECTED_ALPHA_CUTSET_COUNT``, 321, recorded in ``make_perf_fixtures.py``).
-Timings go to ``<repo>/.division/artifacts/perf/PERF-5.json`` (no absolute path in it).
+the derived value (``EXPECTED_ALPHA_CUTSET_COUNT``, 321, recorded in ``make_perf_fixtures.py``).
+Timings go to ``<repo>/fta_web/tests/_perf_out/PERF-5.json`` (no absolute path in it).
 """
 import importlib.util
 import json
@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 FIXTURES = REPO_ROOT / "fta_web" / "tests" / "fixtures"
 FIXTURE = FIXTURES / "perf_alpha_301.json"
 GENERATOR = FIXTURES / "make_perf_fixtures.py"
-ARTIFACTS = REPO_ROOT / ".division" / "artifacts" / "perf"
+ARTIFACTS = REPO_ROOT / "fta_web" / "tests" / "_perf_out"
 
 BUDGET_S = 1.5
 RUNS = 5

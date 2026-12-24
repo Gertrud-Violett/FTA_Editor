@@ -1,8 +1,8 @@
-"""Test models, expected texts and small readers of the F2 acceptance tests.
+"""Test models, expected texts and small readers of the CCF beta-factor acceptance tests.
 
-Everything here is built from SPEC 7.1, 7.4 and DESIGN section 14 and 13, not
+Everything here is built from the specified reference cases and texts, not
 from product code. The module imports no product module at the top (the
-helpers that need one import it inside the function), so a missing F2 module
+helpers that need one import it inside the function), so a missing CCF module
 fails the test that needs it and nothing else.
 
 Names carry plain ASCII on purpose: a group name or a member name must be
@@ -20,7 +20,7 @@ from pathlib import Path
 NOTE_EN = "Check CCF results with a qualified engineer before use."
 NOTE_JA = "CCF の結果は、使用前に有資格の技術者が確認してください。"
 
-#: The six UI-7 sentences, en and ja (DESIGN 13.1, keys ccf.assume.*).
+#: The six assumption sentences, en and ja (catalog keys ccf.assume.*).
 ASSUMPTIONS_EN = {
     "model": "Beta-factor model: Q_1 = (1 − β)·Q_t is the independent part of each member "
              "and Q_m = β·Q_t is one event failing all m members (NUREG/CR-4780 Vol. 2, "
@@ -68,7 +68,7 @@ OVERLAP_JA = (
     "大きくなることがあります。ベータファクターのグループには CCF 事象が 1 つしかないため、該当しません。"
 )
 
-#: SPEC FN-69 (the CHANGELOG sentences, en and ja).
+#: The two CHANGELOG sentences, en and ja.
 FN69_EN = ("Files with CCF groups lose the groups when saved by FTA Editor 1.8.x (it warns "
            "'reset to their defaults: ccfGroups'), and lose all analysis settings when saved "
            "by the desktop app.")
@@ -136,7 +136,7 @@ def group(gid="g1", name=GROUP_NAME, members=("A", "B"), beta=BETA, source="test
 
 
 def r1_tree(tag=""):
-    """R1: root OR [ G1 AND [A, B], C ], A and B 1e-3, C 0 (the top is G1).
+    """R1 (the reference case the CCF tests share): root OR [ G1 AND [A, B], C ], A and B 1e-3, C 0 (the top is G1).
 
     ``tag`` renames the top event, so that a test that changes how the
     headline is computed uses a document no earlier test used (the diagram
@@ -150,7 +150,7 @@ def r1_tree(tag=""):
 
 
 def r2_tree():
-    """R2: root OR [ A, B ]."""
+    """R2 (reference case): root OR [ A, B ]."""
     return top([pump("A"), pump("B")])
 
 
@@ -264,7 +264,7 @@ def find_cut_set(result, ids):
 
 
 # --------------------------------------------------------------------------
-# the lint cases (SPEC FN-33: one document per code and kind)
+# the lint cases (one document per code and kind)
 # --------------------------------------------------------------------------
 
 
@@ -284,9 +284,9 @@ def _case(case_id, doc, code, severity, applied, reasons, names, gi=(0,), msg_en
 
 
 def lint_cases():
-    """The twelve FN-33 codes (every kind), each with the document that raises it.
+    """The twelve lint codes (every kind), each with the document that raises it.
 
-    ``reasons`` is the (en, ja) reason of DESIGN section 9; ``names`` are the
+    ``reasons`` is the (en, ja) reason of each code; ``names`` are the
     strings the English and the Japanese message must both contain (an item
     that is a tuple means any one of them). ``gi`` are the indexes of the
     groups the finding is reported for.
@@ -376,7 +376,7 @@ def lint_cases():
                  [group()]),
         "CCF_MEMBERS_DIFFER", "error", False, differ("Pump B", "Pump A"),
         [gp, "Pump A", "Pump B"], msg_en=["different model parameters"]))
-    # Every parameter within the relative 1e-6 of FN-33, yet Q_t = lambda / (lambda + mu)
+    # Every parameter within the relative 1e-6 of the lint's equality rule, yet Q_t = lambda / (lambda + mu)
     # differs by 1.64e-6 relative: the Q_t kind.
     eps = 0.9e-6
     cases.append(_case(
@@ -388,7 +388,7 @@ def lint_cases():
         "CCF_MEMBERS_DIFFER", "error", False, differ("Pump B", "Pump A"),
         [gp, "Pump A", "Pump B"], msg_en=["different probability Q_t"]))
     unc3 = {"dist": "lognormal", "median": 1e-3, "ef": 3}
-    # FN-33 / DESIGN 9: the compared parameter is equal when math.isclose(a, b, rel_tol=1e-6).
+    # The compared parameter is equal when math.isclose(a, b, rel_tol=1e-6).
     # 1.5e-6 apart is over the edge (|a - b| = 1.5e-9 > 1e-6 * 1e-3 = 1e-9), 0.5e-6 is inside
     # (no_lint_cases). For the fixed model the compared parameter is q itself; for the rate
     # model it is lambda (the mission time is the same for both members).
@@ -469,9 +469,9 @@ def lint_cases():
     cases.append(_case(
         "RENAMED", document(dup_tree, [group()]),
         "CCF_MEMBER_RENAMED", "error", False,
-        ('"Pump A" was renamed when the file was opened',
-         "「Pump A」はファイルを開いたときに ID が付け替えられました"),
-        [gp, "Pump A"], msg_en=["duplicate id repair"]))
+        ('the id of "Pump A" was used more than once in the file',
+         "「Pump A」の ID がファイル内で複数回使われていました"),
+        [gp, "Pump A"], msg_en=["used more than once in the file"]))
 
     # warnings: the group stays applied
     cases.append(_case(
@@ -480,7 +480,7 @@ def lint_cases():
         [('probability of "Pump A" is above 0.01', "「Pump A」の確率が 0.01 を超えています"),
          ('probability of "Pump B" is above 0.01', "「Pump B」の確率が 0.01 を超えています")],
         [gp, ("Pump A", "Pump B")], msg_en=["0.02", "above 0.01"], warning=True))
-    # FN-33: HIGH_Q is Q_t > 0.01 (strictly): 0.0101 raises it, exactly 0.01 does not
+    # HIGH_Q is Q_t > 0.01 (strictly): 0.0101 raises it, exactly 0.01 does not
     # (no_lint_cases "qt_at_0p01").
     cases.append(_case(
         "HIGH_Q_just_above", document(r2_tree_with(pump("A", 0.0101), pump("B", 0.0101)), [group()]),
@@ -518,7 +518,7 @@ def no_lint_cases():
     cases.append(("lambda_h_vs_y", document(
         r2_tree_with(pump("A", quant=_rate(lam_h)), pump("B", quant=_rate(lam_y / 8760.0))),
         [group()])))
-    # FN-33 thresholds: Q_t exactly 0.01 is not "above 0.01" (CCF_HIGH_Q needs Q_t > 0.01);
+    # Threshold: Q_t exactly 0.01 is not "above 0.01" (CCF_HIGH_Q needs Q_t > 0.01);
     # parameters 0.5e-6 apart are equal under isclose(rel_tol=1e-6) (1.5e-6 apart: lint_cases).
     cases.append(("qt_at_0p01", document(
         r2_tree_with(pump("A", 0.01), pump("B", 0.01)), [group()])))

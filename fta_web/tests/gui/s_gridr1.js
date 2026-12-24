@@ -1,4 +1,4 @@
-// Grid tab, polish round R1 (F3): the refusal box of a cell, the ETA text, the paste hint, the failed-paste sentence.
+// Grid tab: the refusal box of a cell, the ETA text, the paste hint, the failed-paste sentence.
 // node s_gridr1.js <url> <label> <root>
 //
 //   1  the refusal message of an edited cell does not cover the row below (en and ja, 1600x1000 and a narrow pane)

@@ -1,5 +1,5 @@
 /**
- * tabs/whatif.js -- the What-if tab (F4): "what if this valve fails ten times as often?"
+ * tabs/whatif.js -- the What-if tab: "what if this valve fails ten times as often?"
  *
  * The user picks one basic event, moves a logarithmic slider (1/100 to 100) or types a
  * factor, and sees the main parameter, q, the baseline top event, the what-if top event
@@ -8,7 +8,7 @@
  * factors}, and the server keeps nothing. While any factor is not 1 a banner says
  * "What-if values, not saved" and offers Reset per event and Reset all.
  *
- * Resets (FN-58). A change of `revision` or `documentSerial` in the store -- an edit, undo,
+ * Resets. A change of `revision` or `documentSerial` in the store -- an edit, undo,
  * redo, a mode switch, New, Open, Import, an example, an edit made in another browser tab
  * and loaded by the shell -- sets every factor back to 1; the tab subscribes at mount, so
  * a tab in the background resets too. The server's 409 STALE_REVISION to the next request
@@ -214,7 +214,7 @@ export function mount(panel, ctx) {
   injectStyles('fta-whatif', CSS);
   const t = translator(ctx);
 
-  // ---- state (DESIGN 2.1) ------------------------------------------------------------------
+  // ---- state ------------------------------------------------------------------
   const factors = new Map(); // nodeId -> f, only f != 1, as the user set it
   const groups = new Map(); // memberId -> {id, name, members}
   let pickedId = null;
@@ -363,7 +363,7 @@ export function mount(panel, ctx) {
   };
 
   /**
-   * Pick the event for the picker (DESIGN 2.7): the tree selection when it is a basic event
+   * Pick the event for the picker: the tree selection when it is a basic event
    * and is new to this tab (or `forceSelection`), else the event already picked while it
    * still exists, else the first basic event. @returns {boolean} true when the pick changed.
    */
@@ -498,7 +498,7 @@ export function mount(panel, ctx) {
     paint();
   }
 
-  // ---- resets (DESIGN 2.4) ---------------------------------------------------------------------
+  // ---- resets ---------------------------------------------------------------------
   function nominalize() {
     if (result) result.cautions = []; // at nominal values nothing is cautioned (the server says [] for factor 1 too)
     if (!result || !Array.isArray(result.events)) return;
@@ -725,7 +725,7 @@ export function mount(panel, ctx) {
    * A press on a button of the tab while the field holds typed text: the browser would blur the field, the
    * blur would commit the value and repaint the chips before the click arrives, and the click could land on a
    * chip that moved. Keeping the focus where it is lets onClick do the commit first. Text selection in the
-   * field and the slider are not buttons and are not touched; the keyboard path (Tab) blurs and commits as before.
+   * field and the slider are not buttons and are not touched; the keyboard path (Tab) blurs and commits.
    */
   function onMousedown(event) {
     if (fieldDirty && event.target instanceof Element && event.target.closest('button')) event.preventDefault();
@@ -984,6 +984,23 @@ export function mount(panel, ctx) {
     else cRatio.removeAttribute('title');
   }
 
+  /** The document limits among the answer's `truncatedBy` (a time-out or an error is not one). */
+  function limitKinds() {
+    const by = result && Array.isArray(result.truncatedBy) ? result.truncatedBy : [];
+    return by.filter((kind) => kind === 'order' || kind === 'count' || kind === 'cutoff');
+  }
+
+  function limitsWhich() {
+    const shell = window.ftaShell;
+    return shell && typeof shell.limitsPhrase === 'function'
+      ? shell.limitsPhrase(limitKinds(), shell.headlineLimits ? shell.headlineLimits() : null)
+      : '';
+  }
+
+  function limitsText() {
+    return t('limits.whatifTruncated', { which: limitsWhich() });
+  }
+
   function paintNotes() {
     const method = result ? result.method : null;
     const groupInfo = pickedId === null ? null : groups.get(pickedId);
@@ -1007,7 +1024,10 @@ export function mount(panel, ctx) {
     methodEl.hidden = !(method === 'mcub' || method === 'treeWalk');
     if (!methodEl.hidden) {
       methodEl.dataset.method = method;
-      methodEl.textContent = t(method === 'mcub' ? 'whatif.method.mcub' : 'whatif.method.treeWalk');
+      const cut = method === 'mcub' && limitKinds().length > 0;
+      methodEl.textContent = t(method === 'mcub' ? 'whatif.method.mcub' : 'whatif.method.treeWalk')
+        + (cut ? ' (' + t('limits.mark') + ')' : '');
+      methodEl.title = cut ? limitsText() : '';
     }
     const note = result && result.note ? String(result.note) : null;
     if (note === 'cutsets_from_nominal') {
@@ -1027,7 +1047,9 @@ export function mount(panel, ctx) {
         incompleteEl = el('p', { class: 'anl-note', style: 'margin:0', dataset: { testid: 'whatif-incomplete-note' } });
         notes.appendChild(incompleteEl);
       }
-      incompleteEl.textContent = t('whatif.incomplete');
+      incompleteEl.textContent = limitKinds().length > 0
+        ? t('limits.whatifNone', { which: limitsWhich() })
+        : t('whatif.incomplete');
     } else if (incompleteEl) {
       incompleteEl.remove();
       incompleteEl = null;

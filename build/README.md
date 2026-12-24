@@ -121,6 +121,7 @@ Unpacked as data, under the root the app knows as
 | `templates/` | `fta_web/templates/` | `index.html`, rendered by Flask |
 | `static/` | `fta_web/static/` | the whole frontend: JS, CSS, and `vendor/viz-js/viz.js` (~1.1 MB) |
 | `core/` | `fta_web/core/` | the vendored core **as source**, so it can be hashed against `core/BASELINE.json` |
+| `LICENSE` | `LICENSE` | the project's licence text, which a redistributed binary has to carry; it lands in `_internal/` beside the other data |
 | `examples/` | `fta_web/examples/` | the worked examples (`challenger_fta_en.json`, `challenger_fta_ja.json`, `tmi2_eta_en.json`, `tmi2_eta_ja.json`) and `sampleFTA.json`; users open them from `fta_editor\_internal\examples\` |
 
 `core/` is shipped twice on purpose: the compiled copy in the archive is what
@@ -287,7 +288,7 @@ diagram style): a browser stores them per origin, and the port is part of the
 origin. When 8765 is taken (a second copy, another program) it starts on a
 free port instead and prints one `Note` line saying that the settings will
 not carry over. `--port <n>` fixes another port and `--port 0` asks for any
-free port, as every start did up to 1.8.0.
+free port.
 
 To verify a build, start it on a spare port without opening a browser:
 

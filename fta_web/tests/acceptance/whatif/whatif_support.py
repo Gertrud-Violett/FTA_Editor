@@ -1,10 +1,10 @@
-"""Shared helpers of the F4 (What-if sliders) acceptance tests.
+"""Shared helpers of the What-if (sliders) acceptance tests.
 
-Written from DESIGN.md of F4 (sections 2 to 4, 6 and 10), BRIEF.md and SPEC 4.5,
-7.4 (R1) and 7.5, before any F4 code exists. Nothing here imports a product module
+Written from the design and specification of the What-if tab,
+with the reference case R1, before any what-if code exists. Nothing here imports a product module
 at the top of the file: the helpers that need one import it inside the function,
 and ``fta_web.whatif`` is imported only by the tests that read the cache, inside
-the test. So an F4 module that is not built yet fails the tests that need it and
+the test. So a what-if module that is not built yet fails the tests that need it and
 stops nothing else from being collected.
 
 ``make_app`` builds a bare Flask app from the blueprints, imported through the
@@ -13,8 +13,8 @@ them a second AppState). The what-if blueprint is added when
 ``fta_web.routes.whatif`` exists; until then ``POST /api/whatif`` answers 404 and
 every test that calls it fails on that status and on nothing else.
 
-The documents are built with the ``_ccf_models`` helpers of the F2 tests (loaded
-by path under a private name, so this file works without the F2 conftest).
+The documents are built with the ``_ccf_models`` helpers of the beta-factor tests (loaded
+by path under a private name, so this file works without the beta-factor conftest).
 """
 import copy
 import importlib
@@ -29,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 #: <repo>/fta_web/tests/acceptance/whatif/whatif_support.py -> parents[3] is the repo root.
 REPO_ROOT = HERE.parents[3]
 FIXTURES = REPO_ROOT / "fta_web" / "tests" / "fixtures"
-ARTIFACTS = REPO_ROOT / ".division" / "artifacts" / "perf"
+ARTIFACTS = REPO_ROOT / "fta_web" / "tests" / "_perf_out"
 
 URL = "/api/whatif"
 
@@ -66,7 +66,7 @@ def absolute(expected, tol):
 # hand-calculated numbers shared by several files (derivations in the tests)
 # --------------------------------------------------------------------------
 
-#: R1 (SPEC 7.4): A, B fixed 1e-3 under an AND, beta group beta = 0.1, Q_t = 1e-3.
+#: R1: A, B fixed 1e-3 under an AND, beta group beta = 0.1, Q_t = 1e-3.
 #: CCF event 0.1 * 1e-3 = 1e-4; independent part 0.9 * 1e-3 = 9e-4 each, set {A', B'} 8.1e-7.
 #: MCUB = 1 - (1 - 1e-4)(1 - 8.1e-7) = 1e-4 + 8.1e-7 - 8.1e-11 = 1.00809919e-4.
 R1_BASELINE = 1.00809919e-4
@@ -76,7 +76,7 @@ R1_F10 = 1.080919e-3
 #: R1_F10 / R1_BASELINE = 1.080919e-3 / 1.00809919e-4 (exact fractions, 14 digits).
 R1_F10_RATIO = 10.72234766898285
 
-#: rate, lambda = 1e-5 /h, T = 1000 h (SPEC FN-55): q = 1 - exp(-lambda T).
+#: rate, lambda = 1e-5 /h, T = 1000 h: q = 1 - exp(-lambda T).
 RATE_Q_NOMINAL = 0.009950166250831947      # 1 - exp(-0.01)
 RATE_Q_F10 = 0.0951625819640404            # 1 - exp(-0.1)  (SPEC: 0.0951626)
 
@@ -168,7 +168,7 @@ def repeated_doc():
 
 
 def unapplied_group_doc():
-    """R1 shape, but B has q 2e-3: the members differ, so FN-33 does not apply the group.
+    """R1 shape, but B has q 2e-3: the members differ, so the lint does not apply the group.
 
     Both members are then ordinary events: AND[A, B] with the tree walk as headline.
     """
@@ -497,7 +497,7 @@ def row_of(body, node_id):
 
 
 def fingerprint():
-    """Everything the endpoint must leave alone (DESIGN 2.3), comparable with ``==``."""
+    """Everything the endpoint must leave alone, comparable with ``==``."""
     from fta_web.state import get_state
 
     state = get_state()
@@ -516,7 +516,7 @@ def fingerprint():
 
 
 def whatif_module():
-    """``fta_web.whatif``; raises ModuleNotFoundError (a failing test) until F4 exists."""
+    """``fta_web.whatif``; raises ModuleNotFoundError (a failing test) until the module exists."""
     return importlib.import_module("fta_web.whatif")
 
 

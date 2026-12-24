@@ -1,13 +1,13 @@
 """
-External review of 1.9.2, finding C1: a silently wrong headline when the cut sets fail.
+A silently wrong headline when the cut sets fail.
 
 ``cutsets.compute`` can raise (a voting gate over 20,000 combinations, the time
-budget, a tree too deep for the recursion). ``engine.summary_with_cut_sets`` then
-fell back to the tree walk even for a tree with repeated events or an XOR gate,
-where the tree walk is wrong, and reported ``repeatedEvents: []``. The example
-below showed 1.2078e-4 (tree walk) where the exact value is 1.0001e-2.
+budget, a tree too deep for the recursion). ``engine.summary_with_cut_sets`` must not fall back to
+the tree walk for a tree with repeated events or an XOR gate,
+where the tree walk is wrong, and must not report ``repeatedEvents: []``. The example
+below has 1.2078e-4 (tree walk) where the exact value is 1.0001e-2.
 
-Now such a tree has no headline (``headlineMethod`` is ``incomplete``, with an
+Such a tree has no headline (``headlineMethod`` is ``incomplete``, with an
 ``incompleteReason``) in every consumer: the summary, the diagram's top box,
 Validation, the report, the workbook, the what-if baseline and the command line.
 A coherent tree without repeated events keeps its tree walk, which is exact.
@@ -347,7 +347,7 @@ class TestTheCatalogsHaveBothLanguages:
 
 
 # ---------------------------------------------------------------------------------------
-# Second review of C1
+# Exact tree walk and timeouts
 # ---------------------------------------------------------------------------------------
 
 
@@ -946,7 +946,7 @@ class TestTheHeadlineStatesInTheShell:
 
 
 # ---------------------------------------------------------------------------------------
-# Review round 4: ONE default-deny rule, tested over the whole grid of states
+# One default-deny rule, tested over the whole grid of states
 # ---------------------------------------------------------------------------------------
 
 #: The headline left over from the document before (method and flags, as refreshHeadline sets them).
@@ -1221,7 +1221,7 @@ class TestTheWholeGridOfStatesNeverShowsABareNumber:
 
 
 # ---------------------------------------------------------------------------------------
-# Review round 2: the root row of the tree panel, a CCF tree too deep to compile, the texts
+# The root row of the tree panel, a CCF tree too deep to compile, the texts
 # ---------------------------------------------------------------------------------------
 
 UX3 = STATIC / "i18n" / "ux3.js"

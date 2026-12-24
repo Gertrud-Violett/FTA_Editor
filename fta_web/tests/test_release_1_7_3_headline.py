@@ -515,13 +515,13 @@ class TestTheFrontendFollowsTheSameRule:
     def test_the_shell_rule_is_the_servers(self):
         """main.js rootHeadline(): MCUB (a capped one marked as such) or no number at
         all, a finite number, and computed for the tree on screen. (Review 193 C1: for
-        another tree it is no longer null -- the previous state stays, marked
+        another tree it is not null -- the previous state stays, marked
         updating, with no number; the behaviour is run in
         test_review_193_c1_headline_fallback.py.)"""
         source = (STATIC / "main.js").read_text(encoding="utf-8")
         fn = re.search(r"^function rootHeadline\(\) \{(.*?)\n\}", source, re.S | re.M).group(1)
 
-        # (round 4 of the 193 review: one default-deny rule, rootMayShowTreeWalk(), decides first;
+        # (one default-deny rule, rootMayShowTreeWalk(), decides first;
         # rootHeadline() is its display, and "computed for the tree on screen" is headlineIsCurrent())
         current = re.search(r"^function headlineIsCurrent\(\) \{(.*?)\n\}", source, re.S | re.M).group(1)
 

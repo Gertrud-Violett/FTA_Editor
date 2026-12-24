@@ -59,6 +59,12 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
     "STALE_REVISION:whatif": {
         "ja": "解析が変更されました。倍率を 1 に戻して、もう一度操作してください",
     },
+    "AI_REPLY_TRUNCATED": {
+        "ja": (
+            "AI の返答が出力の上限で途中で切れたため、更新後のツリーが不完全です。"
+            "何も変更されていません。出力上限の大きいモデルを選ぶか、小さいツリーで試してください。"
+        ),
+    },
     "AI_UPDATE_EXPIRED": {
         "ja": (
             "その更新はもう保留されていません（適用済み・破棄済み、または新しい更新に置き換えられました）。"
@@ -99,7 +105,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
         "ja": (
             "DOCXレポートには 'python-docx' パッケージが必要ですが、"
             "このマシンにはインストールされていません。"
-            "'uv sync --extra report' を実行してエディターを再起動してください。"
+            "'uv sync --inexact --extra report' を実行してエディターを再起動してください。"
         ),
     },
     # "<code>:<detail.reason>" -- the export ran and failed (routes/files.py);
@@ -119,6 +125,10 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
             "'pip install openpyxl' を実行してエディターを再起動するか、"
             "シートを .csv で保存してそちらを取り込んでください。"
         ),
+    },
+    # "<code>:<detail.reason>" -- a λ column is mapped but no unit was given.
+    "INVALID_FIELD:lambda_unit_missing": {
+        "ja": "λの列の単位が指定されていません（lambdaUnit: h、y、FIT、FPMHのいずれか）。単位は推測しません。",
     },
     "MODE_UNSUPPORTED": {
         "ja": "この解析はFTAモードでのみ使用できます。ETAモードでは利用できません。",
@@ -154,6 +164,35 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
             "そのファイルには保存できません（書き込み権限がないか、名前が長すぎます）。"
             "別の場所か名前を選んでください。"
         ),
+    },
+    # "<code>:<detail.reason>" -- the file exists but cannot be read (held by another
+    # program, no permission) and the other refusals the general text does not fit.
+    "PATH_REJECTED:unreadable": {
+        "ja": (
+            "そのファイルまたはフォルダーは読み取れません"
+            "（他のプログラムが使用中か、読み取り権限がないか、名前が無効または長すぎます）。"
+        ),
+    },
+    "PATH_REJECTED:not_found": {
+        "ja": "そのファイルまたはフォルダーは見つかりません。",
+    },
+    "PATH_REJECTED:not_a_file": {
+        "ja": "指定されたパスはファイルではありません。",
+    },
+    "PATH_REJECTED:not_a_directory": {
+        "ja": "指定されたパスはフォルダーとして使用できません。",
+    },
+    "PATH_REJECTED:parent_missing": {
+        "ja": "保存先のフォルダーが見つかりません。",
+    },
+    "PATH_REJECTED:too_large": {
+        "ja": "ファイルが大きすぎるため、開けません。",
+    },
+    "PATH_REJECTED:extension": {
+        "ja": "このファイルの種類は、ここでは使用できません。",
+    },
+    "PATH_REJECTED:root_unavailable": {
+        "ja": "許可されたフォルダーが使用できません。正しい --root を指定して、エディターを再起動してください。",
     },
     # "<code>:<detail.reason>" -- a path into the editor's own folder (settings,
     # saved AI key, recovery copies).

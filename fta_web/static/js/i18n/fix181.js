@@ -1,5 +1,5 @@
 /**
- * i18n/fix181.js -- strings for the fixes of the known issues of 1.8.0: Stop
+ * i18n/fix181.js -- strings for Stop
  * in the assistant freeing the editor's AI slot, the recovery copy of unsaved
  * work offered at start-up, and choosing the allowed folder while the editor
  * runs.

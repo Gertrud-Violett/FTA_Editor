@@ -462,7 +462,7 @@ async function run(url, label, root) {
   const card = page.locator('#ai-root .chat-update').last();
   await card.waitFor({ state: 'visible' });
   const lines = await card.locator('.chat-update__line').allTextContents();
-  // Since 1.8.1 the request also names itself (requestId), for Stop.
+  // The request also names itself (requestId), for Stop.
   L.check('Update FTA: the request asks for a preview', calls.update.length === 1 && calls.update[0].preview === true
     && typeof calls.update[0].requestId === 'string' && Object.keys(calls.update[0]).sort().join() === 'preview,requestId', calls.update);
   L.check('Update FTA: the card lists what would be added, changed and removed, by name',

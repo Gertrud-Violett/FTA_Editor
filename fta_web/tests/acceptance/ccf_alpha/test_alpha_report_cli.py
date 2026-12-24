@@ -1,13 +1,13 @@
-"""F2A BRIEF criterion 8 (FN-25, FN-41, FN-42, SPEC 7.3): the alpha parts of the report and the CLI.
+"""The alpha parts of the report and the CLI.
 
 * the DOCX CCF section: Model cell, Parameters cell ``α = (...)`` (stored values), the Testing
   scheme column, the normalisation sum, the alpha formulas with source and page, the
   ``assume.alpha`` bullet (only with an alpha group), the overlap line for groups of 3 or 4
   members (not for 2), the subset labels ``CCF: <group> (<names>)`` in the cut-set table, the
-  Not applied line; Japanese equivalents; an F2 beta-only report is unchanged;
+  Not applied line; Japanese equivalents; a beta-only report is unchanged;
 * the CLI ``ccf`` block: ``alpha``, ``testing``, ``alphaSum``, ``alphaNormalised`` on applied
   alpha items, equal to the API's, exit 1 for a missing scheme, exit 0 for a normalised group;
-* ``docs/CCF.md`` has the alpha formulas with pages, the source errors not to copy and R5 to
+* ``docs/CCF.md`` has the alpha formulas with pages, the source errors not to copy and the reference cases R5 to
   R10h; the docstring of the alpha model cites source and page of every formula.
 """
 import json
@@ -107,7 +107,7 @@ def test_docx_has_the_alpha_formulas_with_source_and_page_and_the_assumption(api
     assert M.report_text("assume.alpha", "en") in text
     for beta_formula in ("Eq. 5.11-5.13", "Table C-1"):          # the beta formulas stay
         assert beta_formula in text
-    assert M.OVERLAP_EN_F2 in text                                # F2's paragraph is unchanged
+    assert M.OVERLAP_EN_F2 in text                                # the beta paragraph is unchanged
     assert NOTE_EN in text
 
 
@@ -118,7 +118,7 @@ def test_the_alpha_assumption_and_overlap_line_appear_only_with_an_alpha_group(a
     assert "Alpha-factor model: Q_k" not in text
     assert "(alpha," not in text
     assert group_row(tables)["Testing scheme"] == "—"
-    assert M.OVERLAP_EN_F2 in text                                # F2's always-printed paragraph
+    assert M.OVERLAP_EN_F2 in text                                # the always-printed beta paragraph
 
 
 @pytest.mark.parametrize("make, members", [(doc3, 3), (doc4, 4)])
@@ -175,7 +175,7 @@ def test_docx_in_japanese(api):
     assert M.report_text("assume.alpha", "ja") in text
     assert M.report_text("report.alpha.overlap", "ja", group=NAME, n=3) in text
     assert any("CCF: %s（Pump A + Pump B）" % NAME in c for c in cells)
-    # DESIGN 6: one Japanese term, アルファファクター. (F2's pinned overlap paragraph uses it too,
+    # One Japanese term, アルファファクター. (The pinned overlap paragraph of the beta report uses it too,
     # so the term is not forbidden in the whole text; the wrong spellings are.)
     assert "α ファクター" not in text and "α モデル" not in text
 
@@ -194,7 +194,7 @@ def test_a_non_staggered_group_in_japanese_reads_同時試験(api):
 
 
 def test_the_alpha_report_text_has_no_fn64_word_in_either_language(api):
-    """FN-64 over the whole DOCX text (alpha group with a normalisation note, en and ja) and over
+    """No forbidden compliance word over the whole DOCX text (alpha group with a normalisation note, en and ja) and over
     a report of a group without a scheme."""
     en_texts, ja_texts = [], []
     for doc in (doc3(alpha=(0.9555, 0.034, 0.011)), doc4("nonStaggered"), doc3(testing=None)):

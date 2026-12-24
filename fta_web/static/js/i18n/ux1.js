@@ -30,6 +30,7 @@ export default {
 
     'details.probabilityUnused': 'Not used in the calculation: this node has children, and its value comes from them.',
     'details.notSaved': '{field} of "{name}" was not saved: "{value}" is not a valid value.',
+    'details.notSavedText': '{field} of "{name}" was not saved: "{value}" was dropped.',
 
     'status.untitled': 'Untitled',
 
@@ -56,6 +57,7 @@ export default {
 
     'details.probabilityUnused': '計算には使用されません。このノードには子ノードがあり、値は子ノードから計算されます。',
     'details.notSaved': '「{name}」の{field}は保存されませんでした。「{value}」は有効な値ではありません。',
+    'details.notSavedText': '「{name}」の{field}は保存されませんでした。「{value}」は破棄されました。',
 
     'status.untitled': '無題',
 

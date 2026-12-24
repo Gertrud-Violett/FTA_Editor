@@ -1,4 +1,4 @@
-"""F0 BRIEF criteria 3, 4, 5 and 6: the shape of the committed performance fixtures.
+"""The shape of the committed performance fixtures.
 
 Every expected value is built here from SPEC 7.6 / 7.1 / 7.3 by loops (ids,
 parent-child structure, gate rule per node, component q, the CCF groups,

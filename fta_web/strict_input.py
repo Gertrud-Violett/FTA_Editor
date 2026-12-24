@@ -1,5 +1,5 @@
 """
-Strict reading of request input (FN-70, the shared part).
+Strict reading of request input.
 
 Three helpers that a route calls instead of ``request.get_json(silent=True)``
 and ad-hoc ``float()``: they differ from today's readers only in strictness.
@@ -35,7 +35,7 @@ def _refuse_constant(token: str) -> Any:
 
 
 def read_strict_json(request: Any) -> Any:
-    """The parsed JSON body of ``request`` (FN-70).
+    """The parsed JSON body of ``request``.
 
     The Content-Type header does not matter. A body that is empty, truncated,
     not JSON, not UTF-8, nested too deeply, or that holds ``NaN``,
@@ -72,7 +72,7 @@ def number_field(
     lo_open: bool = False,
     hi_open: bool = False,
 ) -> Any:
-    """``value`` if it is a finite JSON number inside the range (FN-70).
+    """``value`` if it is a finite JSON number inside the range.
 
     The range is ``lo`` .. ``hi``; each end is excluded when its ``*_open``
     flag is set, and ``hi`` may be ``math.inf`` (``lo`` ``-math.inf``).
@@ -107,7 +107,7 @@ def number_field(
 
 
 def validate_revision(value: Any, field: str) -> int:
-    """``value`` if it is a non-negative integer (FN-70), else ``INVALID_FIELD``.
+    """``value`` if it is a non-negative integer, else ``INVALID_FIELD``.
 
     Only a JSON integer counts: a bool, a float (even ``1.0``), a negative
     number, a string and None are refused.

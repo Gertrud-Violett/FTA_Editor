@@ -42,7 +42,7 @@ const REPO = path.resolve(HERE, '..', '..', '..');
 // Run order. core builds a tree through the GUI and saves it as
 // b2b_core_<label>.json in the sandbox root; the sections in NEEDS_CORE open it.
 const SECTIONS = ['core', 'fit', 'treeclick', 'fixes', 'ux1', 'ux2', 'ux3', 'ki', 'tabs', 'files', 'diagram', 'more',
-  'stale', 'race', 'view', 'big', 'i18n', 'misc', 'grid', 'gridr1', 'gridr2', 'ccf', 'bigccf', 'ccflayout', 'ccf_alpha', 'ccf_alpha_kbd', 'ccf_alpha_details', 'whatif', 'whatifr1', 'whatifr2', 'finalfix', 'tabstrip', 'version', 'pngfresh', 'incomplete'];
+  'stale', 'race', 'view', 'big', 'i18n', 'misc', 'grid', 'gridr1', 'gridr2', 'ccf', 'bigccf', 'ccflayout', 'ccf_alpha', 'ccf_alpha_kbd', 'ccf_alpha_details', 'whatif', 'whatifr1', 'whatifr2', 'finalfix', 'tabstrip', 'version', 'pngfresh', 'incomplete', 'fix193_u1', 'fix193_p2', 'fix193_s1c', 'fix193_p3', 'fix193_p2b', 'fix193_p3c', 'fix193_p3d', 'fix193_u2', 'fix193_u3', 'fix193_u4', 'fix193_u4c', 'fix193_p4', 'fix193_p4b'];
 const NEEDS_CORE = new Set(['tabs', 'files', 'diagram', 'more', 'stale', 'race', 'view', 'i18n', 'misc']);
 
 const env = process.env;

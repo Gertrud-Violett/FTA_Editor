@@ -1,5 +1,5 @@
 """
-FMEA import -- ``/api/fmea/*`` (1.7, workstream C).
+FMEA import -- ``/api/fmea/*``.
 
 Both endpoints read a ``.csv`` or ``.xlsx`` file **on the server**, named by a
 path the client picked with the sandboxed file dialog -- exactly like
@@ -11,15 +11,18 @@ is 4xx ``PATH_REJECTED`` with ``detail.reason``.
 ``POST /api/fmea/preview``
     Body ``{path, sheet?, mapping?}``. Returns ``{path, name, sheets: [names],
     sheet, columns: [header], rows: [[cell]] (first 50), rowNumbers, rowCount,
-    suggestedMapping: {field: column}, suggestedLambdaUnit: h|y|FIT, fields,
+    suggestedMapping: {field: column}, columnUnit: {column: h|y|FIT|FPMH} (only a
+    column whose header spells one unit completely and nothing that could scale a
+    value; every other column is left out, and no unit is guessed), columnMax:
+    {column: largest positive number as the import reads it}, fields,
     occurrenceTable}`` -- the table is the document's
     ``analysis.fmeaOccurrenceTable``. ``rows`` are as the import reads them:
     a blank item is filled down (``fmea_import.fill_down``) for ``mapping``,
     else for the suggested mapping. Read-only.
 
 ``POST /api/fmea/import``
-    Body ``{path, sheet?, mapping: {field: column}, lambdaUnit: h|y|FIT,
-    parentId, update: true, occurrenceTable?: {"1".."10": p}}``.
+    Body ``{path, sheet?, mapping: {field: column}, lambdaUnit?: h|y|FIT|FPMH
+    (required when ``mapping`` has a ``lambda`` column; 400 otherwise), parentId, update: true, occurrenceTable?: {"1".."10": p}}``.
     One undo step, pushed only when something changes: rows whose key matches
     a node's ``fmea.id`` update it in place, the rest become new events under
     ``parentId`` (see ``fmea_import`` for the rules). An ``occurrenceTable``
@@ -27,8 +30,11 @@ is 4xx ``PATH_REJECTED`` with ``detail.reason``.
     ``analysis.fmeaOccurrenceTable`` in the same undo step. Returns the
     mutation payload plus ``{created: [ids], updated: [ids], unchanged: [ids],
     skipped: [{row, fmeaId, reason, field?, value?, message}], notInSheet:
-    [{id, name, fmeaId}], changed}`` -- ``notInSheet`` lists the nodes of an
-    earlier import of the sheet whose rows are gone (kept, not deleted).
+    [{id, name, fmeaId}], uncertaintyReset: [ids], changed}`` -- ``notInSheet``
+    lists the nodes of an earlier import of the sheet whose rows are gone (kept,
+    not deleted); ``uncertaintyReset`` lists the updated events whose stored
+    uncertainty median or mean was removed because the row replaced the value it
+    belonged to.
 
 Errors: 409 ``MODE_UNSUPPORTED`` in ETA mode (checked first); 503
 ``EXPORT_UNAVAILABLE`` with ``detail.package = 'openpyxl'`` for an ``.xlsx``
@@ -203,6 +209,7 @@ def _import_error(exc: "fmea_import.FmeaImportError") -> ApiError:
         "unknown_column": "mapping",
         "no_key_column": "mapping",
         "lambda_unit": "lambdaUnit",
+        "lambda_unit_missing": "lambdaUnit",
         "parent_transfer": "parentId",
     }.get(exc.reason, "path"))
     return ApiError(INVALID_FIELD, str(exc), 400, detail)
@@ -259,10 +266,7 @@ def post_preview():
     # first row is filled down (for the body's mapping, else the suggested).
     rows = fmea_import.fill_down(
         table, _mapping_arg(payload) if "mapping" in payload else suggested)
-    unit = (fmea_import.suggest_lambda_unit(
-        suggested["lambda"], fmea_import.column_values(table, suggested["lambda"]),
-        delimiter=table.get("delimiter"))
-        if "lambda" in suggested else "h")
+    column_units = {str(c): u for c in columns if (u := fmea_import.header_lambda_unit(c))}
     return ok_response(
         path=str(target),
         name=target.name,
@@ -274,7 +278,8 @@ def post_preview():
         rowCount=len(table["rows"]),
         fields=list(fmea_import.FIELDS),
         suggestedMapping=suggested,
-        suggestedLambdaUnit=unit,
+        columnUnit=column_units,
+        columnMax=fmea_import.column_maxima(table),
         occurrenceTable=table_setting or copy.deepcopy(engine.AIAG_OCCURRENCE_TABLE),
         defaultOccurrenceTable=copy.deepcopy(engine.AIAG_OCCURRENCE_TABLE),
     )
@@ -288,12 +293,17 @@ def post_import():
         _require_fta(state)
 
     mapping = _mapping_arg(payload)
-    lambda_unit = payload.get("lambdaUnit", "h") or "h"
+    lambda_unit = payload.get("lambdaUnit") or None
     # isinstance first: LAMBDA_UNITS is a dict, and a list/object value is
     # unhashable (TypeError -> 500) in the membership test.
-    if not isinstance(lambda_unit, str) or lambda_unit not in fmea_import.LAMBDA_UNITS:
-        raise ApiError(INVALID_FIELD, "'lambdaUnit' must be one of h, y, FIT.", 400,
+    if lambda_unit is not None and (
+            not isinstance(lambda_unit, str) or lambda_unit not in fmea_import.LAMBDA_UNITS):
+        raise ApiError(INVALID_FIELD, "'lambdaUnit' must be one of h, y, FIT, FPMH.", 400,
                        {"field": "lambdaUnit", "value": lambda_unit})
+    if "lambda" in mapping and lambda_unit is None:
+        raise ApiError(INVALID_FIELD, "Choose the unit of the λ column ('lambdaUnit': h, y, FIT "
+                       "or FPMH); it is not assumed.", 400,
+                       {"field": "lambdaUnit", "reason": "lambda_unit_missing"})
     update = payload.get("update", True)
     if not isinstance(update, bool):
         raise ApiError(INVALID_FIELD, "'update' must be true or false.", 400, {"field": "update"})
@@ -349,7 +359,7 @@ def post_import():
             old_ids = all_ids(core)
             core.set_data(tree)
             core.analysis = analysis
-            # FN-38 (a): an import normally removes no node; if one did, its
+            # An import normally removes no node; if one did, its
             # membership goes in the same undo step.
             ccf.remove_members(core, old_ids - all_ids(core))
             core.recalculate_probabilities()
@@ -360,6 +370,7 @@ def post_import():
             unchanged=result["unchanged"],
             skipped=result["skipped"],
             notInSheet=result["notInSheet"],
+            uncertaintyReset=result["uncertaintyReset"],
             changed=changed,
             source=label,
             **_mutation_payload(state),

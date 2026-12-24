@@ -1,7 +1,7 @@
 /**
- * tabs/placeholder.js -- the "coming soon" body the Phase 0 tab stubs share.
- * Each workstream replaces its tabs/<id>.js wholesale; nothing else imports
- * this, so it can be deleted once every tab is real.
+ * tabs/placeholder.js -- the "coming soon" body a tab without a module of its
+ * own shows. Nothing else imports this, so it can be deleted once every tab
+ * is real.
  */
 
 /**

@@ -122,8 +122,8 @@ def _without_leaf_gate_text(dot, leaf_names):
 
 def test_compact_legacy_is_identical_apart_from_the_probability_text(legacy):
     """Apart from the sig-fig probabilities, the padding, the size of the
-    meta row's type and -- deliberately, since 1.7.1 -- the gate text on leaf
-    events (a leaf has no gate; 1.6 showed its default "Gate: OR")."""
+    meta row's type and -- deliberately -- the gate text on leaf
+    events (a leaf has no gate, so none is shown)."""
     old = build_dot_text(legacy)
     new, _ = build_dot_text2(legacy, sig_figs=2)
     strip = re.compile(r"P:[^ |<]+ \| P_calc:[^ <]+")
@@ -178,8 +178,8 @@ def test_padding_is_proportional_and_split_evenly_around_the_text(legacy):
             # even split: never more than one space of imbalance
             assert len(trail) - len(lead) in (0, 1)
         if scale == 0:
-            # scale 0 used to mean "no padding" and spilled in the browser;
-            # the proportional part now always applies.
+            # at scale 0 the padding must not vanish:
+            # the proportional part always applies.
             assert any(lead for lead, _, _ in rows)
 
 

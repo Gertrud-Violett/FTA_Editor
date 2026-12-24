@@ -1,7 +1,5 @@
 # ETA (Event Tree Analysis) Mode Documentation
 
-**Version**: 1.5.0 | **Updated**: December 16, 2025
-
 ## Overview
 
 The FTA Editor supports both **FTA (Fault Tree Analysis)** and **ETA (Event Tree Analysis)** modes, with AI-powered analysis assistance in both modes.
@@ -33,8 +31,8 @@ System Failure (calculated from children)
 Initiating Event (0.5)
   ├─ Branch 1 Success (0.8) → Calc: 0.5 × 0.8 = 0.4
   │   ├─ Outcome A (0.9) → Calc: 0.4 × 0.9 = 0.36
-  │   └─ Outcome B (0.7) → Calc: 0.4 × 0.7 = 0.28
-  └─ Branch 2 Failure (0.6) → Calc: 0.5 × 0.6 = 0.3
+  │   └─ Outcome B (0.1) → Calc: 0.4 × 0.1 = 0.04
+  └─ Branch 2 Failure (0.2) → Calc: 0.5 × 0.2 = 0.1
 ```
 
 ## UI Features
@@ -117,11 +115,11 @@ Initiating Event (base: 0.5)
   │   ├─ Good Outcome (base: 0.9)
   │   │   calc = 0.4 × 0.9 = 0.36
   │   │
-  │   └─ Degraded Outcome (base: 0.7)
-  │       calc = 0.4 × 0.7 = 0.28
+  │   └─ Degraded Outcome (base: 0.1)
+  │       calc = 0.4 × 0.1 = 0.04
   │
-  └─ Failure Branch (base: 0.6)
-      calc = 0.5 × 0.6 = 0.3
+  └─ Failure Branch (base: 0.2)
+      calc = 0.5 × 0.2 = 0.1
 ```
 
 ## Usage Examples

@@ -1,4 +1,4 @@
-"""Unit tests of two assessment rules of the alpha-factor groups (F2A T1, FN-41, FN-43).
+"""Unit tests of two assessment rules of the alpha-factor groups.
 
 * CCF event ids join group and member ids with ``+`` and ``:``. When two events
   of the applied groups would get the same id, the structure would merge them,
@@ -6,7 +6,7 @@
   ``event_id``). Ordinary ids, and an id like ``x+y`` that clashes with nothing,
   are not affected.
 * An alpha sum exactly 0.001 away from 1 in decimal is inside the tolerance of
-  FN-43 although the float sum can land a few ulps beyond it.
+  the alpha-sum rule although the float sum can land a few ulps beyond it.
 """
 import pytest
 
@@ -107,7 +107,7 @@ def test_a_group_that_is_refused_for_another_reason_still_counts_for_the_clash()
     assert clash_event(first) == clash_event(second) == "ccf:g:a+b"
 
 
-# ---- the FN-43 boundary ------------------------------------------------------------------
+# ---- the sum tolerance boundary ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("alpha", [(0.899, 0.1), (0.9, 0.101), (0.5, 0.501), (0.4991, 0.5),
