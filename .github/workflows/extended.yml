@@ -51,7 +51,7 @@ jobs:
           # (b2b_lib.RELEASE_COMMIT) with `git archive` when that commit is in
           # this repository's history, which needs the full history, not the
           # default depth-1 clone. The 1.7.0 commit is not in it (the repository
-          # was restarted at 1.9.1), so the release->branch comparison is skipped
+          # starts after it), so the release->branch comparison is skipped
           # here and reported as a warning; every other path still runs.
           fetch-depth: 0
 

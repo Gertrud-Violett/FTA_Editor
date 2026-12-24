@@ -76,7 +76,7 @@ function info(msg, extra) {
 }
 
 // ---- number formatting mirror (fta_web/numfmt.py / static/js/numfmt.js) ----
-// Plain/exponent form is chosen from the ROUNDED magnitude (1.7.1), so
+// Plain/exponent form is chosen from the ROUNDED magnitude, so
 // 0.00099996 at 3 s.f. reads "0.00100", as in the DOCX and the CLI.
 function fmt(v, sf) {
   if (v === null || v === undefined || v === '') return '—';
@@ -297,7 +297,7 @@ function makeApp(page, context, errors, expected) {
         const spans = meta ? meta.querySelectorAll(':scope > span') : [];
         const id = spans[0] ? spans[0].querySelector('code').textContent : null;
         const calc = spans[1] ? spans[1].querySelector('b').textContent : null;
-        // 1.7.3: on the root of a tree whose headline is the MCUB, `calc` is the
+        // On the root of a tree whose headline is the MCUB, `calc` is the
         // headline and this note carries "(MCUB) · tree walk <Q>".
         const noteEl = spans[1] ? spans[1].querySelector('.fta-details-calc-note') : null;
         const calcNote = noteEl && !noteEl.hidden ? noteEl.textContent.trim() : '';

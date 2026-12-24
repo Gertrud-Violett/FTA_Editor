@@ -1,5 +1,5 @@
 /**
- * tabs/quant.js -- the Quantification tab (1.7, workstream A).
+ * tabs/quant.js -- the Quantification tab.
  *
  * Three parts:
  *   1. Document settings: the mission time (shown in h / d / y, stored in
@@ -63,7 +63,7 @@ export function writeLambdaUnit(unit) {
 /**
  * The message key for a value outside a field's bounds: [min, max], (min, ∞)
  * when `exclusive`, else [min, ∞). It must state the real constraint: q = 2
- * and a mission time of 0 both used to read "Enter a number of at least 0."
+ * and a mission time of 0 must not both read "Enter a number of at least 0."
  */
 export function invalidKey({ exclusive = false, max = Infinity } = {}) {
   if (Number.isFinite(max)) return 'quant.invalidRange';
@@ -102,6 +102,9 @@ export function mount(panel, ctx) {
   let view = null; // GET /api/nodes/<id> node view of the selected event
   let viewId = null;
   let formSignature = '';
+  let selHeading = null;
+  let docUnitSelect = null;
+  let docNote = null;
   let fetchSeq = 0;
   let pending = Promise.resolve();
   const fields = new Map(); // key -> {input, baseline, commit(value)}
@@ -171,8 +174,9 @@ export function mount(panel, ctx) {
   function textField(key, baseline, parse, commit, attrs) {
     const input = el('input', Object.assign({ type: 'text', dataset: { field: key } }, attrs || {}));
     input.value = baseline;
-    // The field's own tooltip; an error message replaces it only while invalid.
-    const field = { key, input, baseline, parse, commit, title: input.title || '' };
+    // The baseline is what the control holds: a single-line input drops line
+    // breaks, and that alone is not an edit.
+    const field = { key, input, baseline: input.value, parse, commit, title: input.title || '' };
     fields.set(key, field);
     input.addEventListener('blur', () => commitField(field));
     input.addEventListener('input', () => setInvalid(field, ''));
@@ -234,15 +238,43 @@ export function mount(panel, ctx) {
     const hours = Number(a.missionTime) || 8760;
     const shown = formatPlain(hours / TIME_FACTORS[unit]);
     const existing = fields.get('missionTime');
-    if (existing && document.activeElement === existing.input && !force) return;
+    if (!force && existing && existing.input.isConnected && docNote && docUnitSelect) {
+      // Update in place: a control the user has just moved to keeps its focus
+      // (and an open list stays open). The field being typed in keeps its text.
+      // The baseline always follows the stored number, so Escape and the "unchanged" test refer to the
+      // current unit. A field that has not been typed in is rewritten too; when it has the focus its
+      // text is selected again, so the next key replaces the number as it would have before.
+      const untouched = existing.input.value === existing.baseline;
+      const focused = document.activeElement === existing.input;
+      existing.baseline = shown;
+      if (!focused || untouched) {
+        if (existing.input.value !== shown) {
+          existing.input.value = shown;
+          if (focused) existing.input.select();
+        }
+        setInvalid(existing, '');
+      }
+      docUnitSelect.value = unit;
+      docUnitSelect.setAttribute('aria-label', t('quant.mission') + ' (' + t('quant.unit.' + unit) + ')');
+      docNote.textContent = t('quant.stored', { hours: formatPlain(hours) });
+      return;
+    }
     clear(docSection);
+    // The unit is read from the selector when the value is committed: a unit chosen a moment ago
+    // may not be stored yet, and the typed number is in the unit shown.
+    const currentUnit = () => {
+      const shownUnit = docUnitSelect ? docUnitSelect.value : analysis().timeUnit;
+      return TIME_FACTORS[shownUnit] ? shownUnit : 'h';
+    };
     const input = textField('missionTime', shown, numberParser(0, { exclusive: true, allowBlank: false }),
-      (value) => postSettings({ missionTime: value * TIME_FACTORS[unit] }), { inputmode: 'decimal', title: t('quant.missionTitle') });
+      (value) => postSettings({ missionTime: value * TIME_FACTORS[currentUnit()] }), { inputmode: 'decimal', title: t('quant.missionTitle') });
     const unitSelect = el('select', { dataset: { field: 'timeUnit' } },
       Object.keys(TIME_FACTORS).map((u) => el('option', { value: u, text: t('quant.unit.' + u) })));
     unitSelect.value = unit;
     unitSelect.setAttribute('aria-label', t('quant.mission') + ' (' + t('quant.unit.' + unit) + ')');
     unitSelect.addEventListener('change', () => postSettings({ timeUnit: unitSelect.value }));
+    docUnitSelect = unitSelect;
+    docNote = el('span', { class: 'anl-note', text: t('quant.stored', { hours: formatPlain(hours) }) });
     docSection.append(
       el('h3', { text: t('quant.doc') }),
       el('div', { class: 'anl-grid' }, [
@@ -250,7 +282,7 @@ export function mount(panel, ctx) {
         input,
         unitSelect,
         el('span'),
-        el('span', { class: 'anl-note', text: t('quant.stored', { hours: formatPlain(hours) }) }),
+        docNote,
         el('span'),
       ])
     );
@@ -298,6 +330,15 @@ export function mount(panel, ctx) {
     ];
   }
 
+  /** The empty exposure-time field reads the mission time in hours. */
+  function exposurePlaceholder() {
+    return t('quant.TPlaceholder') + ' (' + formatPlain(analysis().missionTime) + ')';
+  }
+
+  function headingText(node) {
+    return t('quant.selected') + (node ? ' — ' + (node.name || node.id) : '');
+  }
+
   function paintSelected(force) {
     const nodeId = ctx.store.selectedId;
     const node = ctx.store.findNode(nodeId);
@@ -314,13 +355,19 @@ export function mount(panel, ctx) {
     if (!force && signature === formSignature && view && viewId === String(nodeId)) {
       // Same form: refresh values of the fields the user is not typing in.
       refreshValues(focusedKey ? focusedKey[0] : null);
+      if (selHeading) selHeading.textContent = headingText(node);
       paintDerived();
       return;
     }
     formSignature = signature;
+    // A selector the user is working with by keyboard is rebuilt under them: the new one takes the focus.
+    const active = document.activeElement;
+    const focusedSelect = active && active.tagName === 'SELECT' && active.dataset.field && selSection.contains(active)
+      ? active.dataset.field : null;
     for (const key of [...fields.keys()]) if (key !== 'missionTime') fields.delete(key);
     clear(selSection);
-    selSection.appendChild(el('h3', { text: t('quant.selected') + (node ? ' — ' + (node.name || node.id) : '') }));
+    selHeading = el('h3', { text: headingText(node) });
+    selSection.appendChild(selHeading);
 
     if (!node) {
       selSection.appendChild(el('p', { class: 'anl-empty', text: t('quant.noSelection') }));
@@ -332,6 +379,8 @@ export function mount(panel, ctx) {
       return;
     }
     if (!view || viewId !== String(nodeId)) {
+      // No form was built: the answer must not take the "same form" branch.
+      formSignature = '';
       selSection.appendChild(el('p', { class: 'anl-note', text: t('anl.running') }));
       return;
     }
@@ -341,7 +390,15 @@ export function mount(panel, ctx) {
     const modelSelect = el('select', { dataset: { field: 'model' } },
       MODELS.map((m) => el('option', { value: m, text: t('quant.model.' + m) })));
     modelSelect.value = model;
-    modelSelect.addEventListener('change', () => setQuant({ model: modelSelect.value }));
+    modelSelect.addEventListener('change', () => {
+      const next = modelSelect.value;
+      const partial = { model: next };
+      // The centre value of the uncertainty belongs to q or to λ: it does not carry
+      // over between the fixed model and a rate model, so it is left blank (the
+      // point value stands in) and the distribution and its error factor stay.
+      if ((model === 'fixed') !== (next === 'fixed') && dist === 'lognormal') partial.unc = { median: null, mean: null };
+      setQuant(partial);
+    });
 
     const grid = el('div', { class: 'anl-grid' });
     grid.append(...row(t('quant.model'), modelSelect, ''));
@@ -366,9 +423,8 @@ export function mount(panel, ctx) {
         (v) => setQuant({ lambda: toHour(v) }), { inputmode: 'decimal' }), lambdaSelect));
     }
     if (model === 'rate') {
-      const mission = formatPlain(analysis().missionTime);
       grid.append(...row(t('quant.T'), textField('T', formatPlain(quant.T), numberParser(0, { exclusive: true }),
-        (v) => setQuant({ T: v }), { inputmode: 'decimal', placeholder: t('quant.TPlaceholder') + ' (' + mission + ')' }), 'h'));
+        (v) => setQuant({ T: v }), { inputmode: 'decimal', placeholder: exposurePlaceholder() }), 'h'));
     } else if (model === 'standby') {
       grid.append(...row(t('quant.tau'), textField('tau', formatPlain(quant.tau), numberParser(0, { exclusive: true }),
         (v) => setQuant({ tau: v }), { inputmode: 'decimal' }), 'h'));
@@ -425,6 +481,10 @@ export function mount(panel, ctx) {
         (v) => setQuant({ unc: { ef: v } }), { inputmode: 'decimal' }), t('quant.unc.efNote')));
     }
     selSection.appendChild(grid);
+    if (focusedSelect) {
+      const again = [...grid.querySelectorAll('select')].find((s) => s.dataset.field === focusedSelect);
+      if (again) again.focus();
+    }
     derivedBox = el('div', { class: 'anl-derived', 'aria-live': 'polite' });
     derivedWarnings = el('ul', { class: 'anl-warnings' });
     selSection.append(derivedBox, derivedWarnings);
@@ -451,10 +511,12 @@ export function mount(panel, ctx) {
       })(),
       uncEf: formatPlain(unc.ef),
     };
+    const exposure = fields.get('T');
+    if (exposure) exposure.input.placeholder = exposurePlaceholder();
     for (const [key, field] of fields) {
       if (key === skipKey || !(key in values)) continue;
-      field.baseline = values[key];
       field.input.value = values[key];
+      field.baseline = field.input.value;
       setInvalid(field, '');
     }
   }

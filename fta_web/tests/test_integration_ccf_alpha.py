@@ -1,7 +1,7 @@
-"""Integration of CCF beta (F2) and alpha (F2A): PLAN section 6, scenario F2 + F2A.
+"""Integration of CCF beta and alpha: one tree with a beta group and an alpha group.
 
 One file holds a beta group of 2 members and a staggered alpha group of 3 members
-in one tree. It must round-trip through the file routes (FN-18, SPEC 7.1: the
+in one tree. It must round-trip through the file routes (the
 eight keys of a group, ``fileFormatVersion`` 2), and both groups must appear in the
 cut sets (with the MCUB as headline), in the DOCX report and in the CLI ``ccf``
 block. The expected top value is written out here from S1 Eq. 5.6 (staggered

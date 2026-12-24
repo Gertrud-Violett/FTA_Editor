@@ -183,8 +183,8 @@ release notes list it as a known issue), and three tests that watch the
 temp folder failed when two test runs overlapped.
 
 The two worked examples added in 1.7.2 (`fta_web/examples/`) went through
-reviews by an analyst agent (facts, logic, arithmetic; two rounds) and an
-editor agent (the Japanese against the English, terms, units; three rounds)
+reviews by an analysis reviewer (facts, logic, arithmetic; two rounds) and an
+editing reviewer (the Japanese against the English, terms, units; three rounds)
 before they shipped. The first analyst review changed the structure of the
 Challenger tree: the cold alone no longer defeats both O-rings; the common
 cause is the cold together with a tight squeeze, as the report's tests show.

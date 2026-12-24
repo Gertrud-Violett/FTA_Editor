@@ -9,9 +9,9 @@ Two values, in ``ui_prefs.json`` beside the AI credentials (``~/.fta_editor``):
 * ``aiPanelCollapsed`` -- whether the AI panel is folded away.
 
 Why on the server and not in the browser: a browser keeps its storage per
-origin, port included, and up to 1.8.0 the app listened on a new port at
-every launch, so whatever the page stored was gone at the next start. The
-launcher now has a fixed default port (``config.DEFAULT_PORT``); these two
+origin, port included, so an app that listened on a new port at
+every launch would lose whatever the page stored. The
+launcher has a fixed default port (``config.DEFAULT_PORT``); these two
 stay here, where they also survive a start on another port.
 
 What this file is not

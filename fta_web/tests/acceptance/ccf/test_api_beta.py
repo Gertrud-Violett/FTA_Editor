@@ -1,11 +1,11 @@
-"""F2 BRIEF criteria 2 and 3 (FN-70 for ``beta``, SPEC 7.5): ``/api/ccf/groups``.
+"""``/api/ccf/groups``.
 
-Criterion 2: POST and PATCH read the body with F0's ``read_strict_json`` and
+POST and PATCH read the body with ``read_strict_json`` and
 check ``beta`` with ``validate_ccf_beta`` -- a number in [0, 1] is accepted;
 ``"0.1"``, the tokens NaN and Infinity, ``-0.1`` and ``1.5`` are refused with
 the right code and field name; ``-0`` is stored as 0.
 
-Criterion 3: GET, POST, PATCH and DELETE; every change is one undo step and
+GET, POST, PATCH and DELETE; every change is one undo step and
 raises ``revision``.
 """
 import json
@@ -36,14 +36,14 @@ def raw_group(beta_text, **over):
 
 @pytest.fixture
 def plain(api):
-    """R1 tree, no groups yet."""
+    """The R1 tree, no groups yet."""
     api.open_doc(M.document(M.r1_tree(), None))
     return api
 
 
 @pytest.fixture
 def one(api):
-    """R1 tree with group g1 (A, B) already stored."""
+    """The R1 tree with group g1 (A, B) already stored."""
     api.open_doc(M.document(M.r1_tree(), [M.group()]))
     return api
 

@@ -43,8 +43,8 @@ def _fit_source() -> str:
 
 @needs_node
 def test_fit_scale_never_enlarges_a_small_diagram():
-    # A one-node document (~150 x 60 pt) on a 2542 x 1261 window used to fit
-    # at ~675%, drawing the title in giant letters.
+    # A one-node document (~150 x 60 pt) on a 2542 x 1261 window must not fit
+    # at ~675%, which would draw the title in giant letters.
     cases = [
         [1800, 700, 150, 60],     # tiny diagram, huge stage -> capped at 1
         [600, 400, 1200, 800],    # big diagram -> shrinks
@@ -126,7 +126,7 @@ def test_validation_number_params_formatting():
         "\nconst fmt = %s;\nconsole.log(JSON.stringify(%s.map(([k, v]) => formatNumberParam(k, v, fmt, 3))));"
         % (fmt, json.dumps(cases)))
     got = _node(script)
-    # PARENT_PROBABILITY_IGNORED used to read "(1)" next to "(0.160)"
+    # PARENT_PROBABILITY_IGNORED reads "(1)" next to "(0.160)" without the cleaned number
     assert got == ["1.00", "0.160", "0", "2.00", "1.00", "0.250", "3", "5", "1.20e2", "4.50e-6"]
 
 
@@ -152,29 +152,37 @@ def test_fmea_lambda_unit_check():
     ]
     code = "\n".join(p.replace("export ", "") for p in parts)
     cases = [
-        [["120", 45, ""], "h", "FIT"],       # the sample CSV: FIT read as /h
-        [["120", "45"], "FIT", "FIT"],       # right unit: nothing
-        [["1.0e-6", "5e-7"], "h", "h"],      # per-hour rates: nothing
-        [["0.5", "0.2"], "h", "y"],          # per-year values read as /h
-        [["0.5"], "y", "y"],                 # 0.5/y = 5.7e-5/h: fine
-        [["2e-3"], "h", "y"],                # plausible value, but the server suggests /y
+        [["120", 45, ""], "h", None],        # the sample CSV: FIT read as /h; the values name no unit
+        [["120", "45"], "FIT", None],        # right unit: nothing
+        [["1.0e-6", "5e-7"], "h", None],     # per-hour rates: nothing
+        [["2e-3"], "h", None],               # plausible per hour: nothing, whatever the size
+        [["0.5"], "y", None],                # 0.5/y = 5.7e-5/h: fine
+        [["120"], "h", "FIT"],               # too high; the header names FIT
+        [["120"], "", None],                 # no unit chosen: no check
     ]
     got = _node(code + "\nconsole.log(JSON.stringify(%s.map((c) => lambdaUnitCheck(...c))));" % json.dumps(cases))
-    assert got[0]["high"]["suggest"] == "FIT" and got[0]["high"]["max"] == 120
-    assert got[1] == {"high": None, "differs": None}
-    assert got[2] == {"high": None, "differs": None}
-    assert got[3]["high"]["suggest"] == "y" and got[3]["differs"] == "y"
-    assert got[4] == {"high": None, "differs": None}
-    assert got[5] == {"high": None, "differs": "y"}
+    assert got[0]["high"]["suggest"] is None and got[0]["high"]["max"] == 120
+    assert got[1] == {"high": None}
+    assert got[2] == {"high": None}
+    assert got[3] == {"high": None}
+    assert got[4] == {"high": None}
+    assert got[5]["high"]["suggest"] == "FIT"
+    assert got[6] == {"high": None}
 
 
 def test_fmea_unit_warning_is_wired_and_translated():
     src = _read(TABS / "fmea.js")
     assert "paintUnitWarning();" in src
-    assert "if (field === 'lambda') paintUnitWarning();" in src
+    # Picking the λ column sets the unit of that column and then repaints the warning.
+    branch = re.search(r"if \(field === 'lambda'\) \{(.*?)\n          \}", src, re.S).group(1)
+    assert "columnUnit(select.value, state.preview)" in branch and "state.lambdaUnit =" in branch
+    assert branch.rstrip().endswith("paintUnitWarning();")
     cat = _read(STATIC / "i18n" / "fmea.js")
-    for key in ("fmea.lambdaHighH", "fmea.lambdaHigh", "fmea.lambdaHighSuggest", "fmea.unitDiffers"):
+    for key in ("fmea.lambdaHighH", "fmea.lambdaHigh", "fmea.lambdaHighSuggest", "fmea.unitChoose",
+                "fmea.unitMissing", "fmea.unitFromHeader"):
         assert cat.count("'%s'" % key) == 2, key
+    for key in ("fmea.unitDiffers", "fmea.unitUnsupported"):
+        assert key not in cat, key
 
 
 # ---- Shortcuts: Alt+N is the browser-safe New ----------------------------------------

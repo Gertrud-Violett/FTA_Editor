@@ -162,7 +162,7 @@ See [README.md](README.md#ai-assistant-setup) for detailed setup instructions.
 - ✅ **Standalone executable**: a build that needs neither Python nor Graphviz on the target machine — see [build/README.md](build/README.md).
 - ✅ **Five defect fixes** in the web app's copy of the core, each written up in [`fta_web/core/DIVERGENCE.md`](fta_web/core/DIVERGENCE.md) — notably `NOT` gates that were silently computed as `OR`, a move guard that permitted exactly the moves that corrupt the tree, and minified JSON files that failed to open with a misleading "encoding" error.
 - ✅ **Desktop app unchanged**, but not supported: it gets no fixes.
-- ✅ **Installation via `pyproject.toml`**: `uv sync --extra <name>` is the
+- ✅ **Installation via `pyproject.toml`**: `uv sync --inexact --extra <name>` is the
   recommended path (fast, exact versions pinned in `uv.lock`); plain
   `pip install -r requirements.txt` still works if you don't have uv.
 

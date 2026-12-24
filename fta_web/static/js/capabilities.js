@@ -44,8 +44,7 @@
  * visible, unalarming state.
  *
  * The payload carries `capabilities: {nativeDot, excelExport, aiConfigured}`.
- * The P1 state also carried `nativeDot` and `aiConfigured` at the top level, so
- * those are read as a fallback and a server from either generation is handled.
+ * `nativeDot` and `aiConfigured` at the top level are read as a fallback.
  *
  * Capabilities are read once at boot and only change between launches, which is
  * why nothing here polls. The one thing that CAN change mid-session -- system
@@ -59,8 +58,8 @@ import { clear, el } from './dialogs.js';
 
 /**
  * Translate through the shell's table (main.js owns STRINGS and the EN/JA
- * toggle). Never hardcode English here: Japanese is a later phase and a literal
- * in this file would be work for it.
+ * toggle). Never hardcode English here: a literal in this file would not follow
+ * the language switch.
  */
 function t(key, vars) {
   const shell = window.ftaShell;

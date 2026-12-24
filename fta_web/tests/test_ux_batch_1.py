@@ -158,11 +158,16 @@ def test_42_the_server_still_refuses_the_typed_forms(client, value):
 
 def test_42_details_warns_before_an_invalid_entry_is_dropped():
     details = _read(STATIC / "details.js")
-    update = _function(details, "function update()")
+    update = _function(details, "function update(own)")
     assert update.index("if (switched && renderedId !== null) warnDropped();") < update.index("clearErrors();")
     warn = _function(details, "function warnDropped()")
-    assert "control.dataset.dirty !== 'true' || control.getAttribute('aria-invalid') !== 'true'" in warn
-    assert "t('details.notSaved'" in warn and "value: control.value" in warn
+    assert "(typing(field) || field.refused)" in warn
+    # the entry belongs to the node that was drawn, not to the one selected next
+    assert "reportDropped(key, field.control.value, name, !validateField(key, field.control.value, renderedNode).ok)" in warn
+    report = _function(details, "function reportDropped(key, value, name, invalid)")
+    # an entry the rules refuse is called invalid; any other is only "not saved"
+    assert "'details.notSaved'" in report and "'details.notSavedText'" in report
+    assert "value: value" in report
 
 
 # ---- 3: the Add dialog's probability starts empty and is required -------------------------
@@ -308,7 +313,7 @@ def test_4_add_move_and_drag_all_ask_before_the_change():
 
 def test_4_details_greys_the_base_probability_of_a_node_with_children():
     details = _read(STATIC / "details.js")
-    extras = _function(details, "function updateExtras(node, force)")
+    extras = _function(details, "function updateExtras(node)")
     assert "const unused = !model && n > 0 && store.metadata().mode !== 'ETA';" in extras
     assert "prob.parentNode.classList.toggle('is-unused', unused);" in extras
     assert "t('details.probabilityUnused')" in extras

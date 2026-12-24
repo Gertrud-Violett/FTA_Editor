@@ -1,4 +1,4 @@
-// Tab strip (feature FY, task Y2), in a real browser.
+// Tab strip, in a real browser.
 //   node s_tabstrip.js <url> <label> <root>
 //
 // Two defects of the final UI review (round 1, required changes 1 and 2):

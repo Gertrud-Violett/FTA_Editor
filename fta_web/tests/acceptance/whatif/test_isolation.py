@@ -1,7 +1,7 @@
-"""F4 BRIEF criterion 3 (FN-53, G5): what-if never changes the file or any output.
+"""What-if never changes the file or any output.
 
 The factors live in the browser and ``POST /api/whatif`` is the only request that carries
-one (DESIGN D1). So the server-side proof of FN-53 is: with the endpoint called with factor
+one. So the server-side proof that what-if never changes the saved file is: with the endpoint called with factor
 10 (the cache then holds the baseline), every output path of the app gives exactly what it
 gave before the first call --
 
@@ -196,7 +196,7 @@ def test_the_capture_notices_a_real_edit(outputs):
         assert second[key] != first[key], "an edit left %s unchanged" % key
 
 
-# ------------------------------------------------------------- FN-53 proper
+# ------------------------------------------------------------- the saved file stays nominal
 
 
 def test_every_output_is_the_same_with_factor_10_active(outputs):

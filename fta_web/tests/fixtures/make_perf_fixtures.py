@@ -1,4 +1,4 @@
-"""Deterministic generator of the performance fixtures (SPEC 7.6).
+"""Deterministic generator of the performance fixtures.
 
 Usage::
 
@@ -25,15 +25,15 @@ import json
 import os
 
 # ---------------------------------------------------------------------------
-# Expected results of the two CCF fixtures (F0 BRIEF criterion 7).
+# Expected results of the two CCF fixtures.
 #
-# Derived during T0 and T2, not computed here: a hand-expanded copy of each tree (every
+# Derived by hand, not computed here: a hand-expanded copy of each tree (every
 # CCF member replaced by OR(independent part, shared CCF events), the
-# probabilities from SPEC 7.3: beta factor Q_ind = (1 - beta) * Q_t, shared
+# probabilities of the models: beta factor Q_ind = (1 - beta) * Q_t, shared
 # event beta * Q_t; staggered alpha Q_k = alpha_k / C(m-1, k-1) * Q_t) was run
 # through the 1.8.1 ``cutsets.compute`` with maxOrder 6 / maxCount 5000 /
 # cutoff 1e-30. The numbers were re-derived independently by the acceptance
-# tests (test_derived_counts.py) and by a reviewer:
+# tests (test_derived_counts.py):
 #   beta : 92  = 72 single events + 2 x 8 + 4
 #   alpha: 321 = 72 + 5 x 49 + 4
 # The AND subsystems S1, S3, S5 give cut sets of order 27 or more, so the beta

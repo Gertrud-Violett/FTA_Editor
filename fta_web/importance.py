@@ -1,5 +1,5 @@
 """
-Importance measures on the min-cut upper bound (workstream A).
+Importance measures on the min-cut upper bound.
 
 ``Q = 1 - Π_j (1 - P_j)`` over the minimal cut sets of a
 :func:`cutsets.compute` result, and for each event ``i``:
@@ -82,11 +82,11 @@ def compute(cutset_result: Dict[str, Any]) -> List[Dict[str, Any]]:
     """``[{id, name, q, fv, birnbaum, raw, rrw, rrwInfinite, cutSetCount}]``,
     sorted by FV (largest first), for every event in the cut sets.
 
-    No formula is specific to CCF (FN-23): with CCF groups the cut sets come
+    No formula is specific to CCF: with CCF groups the cut sets come
     from the expanded structure, so the CCF event ``ccf:<groupId>`` has its own
     row and a member's row is its independent part; there is no combined row.
     A row gains a ``ccf`` marker (copied from the cut-set event) only for those
-    events, so a document without groups keeps the 1.8.1 row keys (FN-28)."""
+    events, so a document without groups keeps the 1.8.1 row keys."""
     cut_sets = cutset_result.get("cutSets") or []
     events: Dict[str, Dict[str, Any]] = {}
     order: List[str] = []
@@ -98,7 +98,7 @@ def compute(cutset_result: Dict[str, Any]) -> List[Dict[str, Any]]:
             if eid not in events:
                 events[eid] = {"id": eid, "name": ev.get("name", ""),
                                "q": float(ev.get("q") or 0.0), "index": len(order)}
-                if ev.get("ccf") is not None:  # a CCF event or an independent part (FN-23)
+                if ev.get("ccf") is not None:  # a CCF event or an independent part
                     events[eid]["ccf"] = copy.deepcopy(ev["ccf"])
                 order.append(eid)
             idx.append(events[eid]["index"])

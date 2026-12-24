@@ -1,8 +1,7 @@
-// What-if tab (F4), review round 2 follow-up: two defects the code review found in tabs/whatif.js that section
-// `whatif` does not cover (.division/reviews/F4-T2-code-2.md, REQUIRED CHANGES 1 and 2; F4-T2-code-1.md change 1).
+// What-if tab, follow-up: two defects found in tabs/whatif.js that section `whatif` does not cover.
 //   node s_whatifr1.js <url> <label> <root>
 //
-// Case A  FN-58 / UI-15: "Reset after a typed value that is not committed yet". With two chips, committing the
+// Case A  "Reset after a typed value that is not committed yet". With two chips, committing the
 //         typed value on mousedown (the blur) moved that event to the end of the factors list, so the chips swapped
 //         under the pointer between mousedown and mouseup and the click was lost. Real mouse events, both chips,
 //         the single chip, and Reset all.
@@ -323,7 +322,7 @@ async function main(url, label, root) {
   // ---- (d) an edit that leaves the field text equal to its display: no change event, the field stays "dirty" -----------------
   // Chips [E1 = typed factor with more digits than the field shows, E2 x 20], E1 picked. The text is edited and put back
   // (End, one digit, Backspace; or select all and retype the display). A Reset of E2 must not commit the display text
-  // over the typed factor (DESIGN 5.4: the typed value is kept exactly).
+  // over the typed factor (the typed value is kept exactly).
   const dirtyTextCase = async (tag, factorText, route, how) => {
     await openTab();
     const f = Number(factorText);

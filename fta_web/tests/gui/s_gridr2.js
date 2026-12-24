@@ -1,4 +1,4 @@
-// Grid tab, polish round R2 (F3): a refused cell value must not leave an orphan editor behind.
+// Grid tab: a refused cell value must not leave an orphan editor behind.
 // node s_gridr2.js <url> <label> <root>
 //
 // While the cell editor holds a REFUSED value (error row shown, editor stays open), six things repaint the table body:

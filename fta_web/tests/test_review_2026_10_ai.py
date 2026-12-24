@@ -1,5 +1,5 @@
 """
-Regressions from the October 2026 review of the AI assistant (findings AI-*).
+Regressions of the AI assistant (findings AI-*).
 
 Same rules as ``test_api_ai.py``: no test reaches the network (the provider
 singletons inside ``AIProviderFactory`` are patched on the instance, so the
@@ -529,7 +529,7 @@ def test_a_partial_apply_shows_what_was_rejected():
     assert "appliedCount(result, indices.length)" in body_src
     assert "Number(result.applied)" not in body_src
     # Batch 3: each rejected suggestion is named with the server's reason
-    # (showRejected); the same records no longer follow as raw JSON.
+    # (showRejected); the same records do not follow as raw JSON.
     assert "showRejected(result.rejected);" in body_src
     assert "showDiagnostics({ rejected: result.rejected })" not in body_src
 
@@ -898,11 +898,9 @@ def _provider_call(name, base, monkeypatch):
         return lambda: provider.send_message("k", base, "fta-dep", messages)
     if name == "Anthropic Claude":
         pytest.importorskip("anthropic")
-        monkeypatch.setenv("ANTHROPIC_BASE_URL", base)
-        return lambda: provider.send_message("k", "ignored", "claude-opus-5-5", messages)
+        return lambda: provider.send_message("k", base, "claude-opus-5-5", messages)
     pytest.importorskip("google.genai")
-    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", base + "/")
-    return lambda: provider.send_message("AIzaKey", "ignored", "gemini-2.5-flash", messages)
+    return lambda: provider.send_message("AIzaKey", base, "gemini-2.5-flash", messages)
 
 
 PROVIDERS = ["OpenAI", "Microsoft Copilot", "Anthropic Claude", "Google Gemini"]
@@ -1260,7 +1258,7 @@ class TestAnUpdateSaysWhatItDidToExistingNodes:
         assert summary["added"] == [{"id": "new_1", "name": "Power loss"}]
         assert summary["removed"] == [{"id": ids["valve"], "name": "Valve stuck"}]
         assert summary["changed"] == [
-            {"id": ids["pump"], "name": "Pump fails", "fields": ["probability"]},
+            {"id": ids["pump"], "name": "Pump fails", "fields": ["notes", "probability"]},
             {"id": ids["gate"], "name": "Loss of flow", "fields": ["gate"]},
             {"id": ids["Filter clogged"], "name": "Filter blocked", "fields": ["name"]},
         ]

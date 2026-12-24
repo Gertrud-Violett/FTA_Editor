@@ -1,4 +1,4 @@
-"""F2A: the tool against published numbers (NUREG/CR-5485 Chapter 6 example, MOV group).
+"""CCF alpha factor: the tool against published numbers (NUREG/CR-5485 Chapter 6 example, MOV group).
 
 Source S1 = NUREG/CR-5485 (Mosleh et al., 1998). Printed page = PDF page - 16.
 
@@ -13,7 +13,7 @@ is a 3-of-4 failure gate (a K-out-of-N gate, k = 3, over the four valves).
 The alpha values are the alpha values as printed in NUREG/CR-5485 Table 6-9 p. 104 (read by
 one reader; the table prints no sum) - the plant-specific column (the same values are in Table
 6-8 p. 103): (0.9668498, 1.47E-2, 1.16E-2, 6.86E-3). Their sum is 1.0000098, not 1, so this
-tool divides every alpha by the sum (FN-43) and raises the NORMALISED warning; the published
+tool divides every alpha by the sum and raises the NORMALISED warning; the published
 terms rest on the unrounded alpha values of the CCF software, which the table does not print.
 
 Published terms of the valve group (Table 6-10 p. 105; inputs Tables 6-8 p. 103 and 6-9 p. 104;
@@ -212,7 +212,7 @@ def formula_g(testing, fail_at, alpha=ALPHA_TABLE_5_11):
     product code. The m = 4 rows printed in S1 Tables 5-4 and 5-5 are swapped (source error, see
     the SPEC 7.3 error list), so they are not copied: the forms below are derived from Eq. 5.6 and
     Eq. 5.7-5.9. Staggered: 4 a3/3 + a4 (3 failing), 2 a2 + 4 a3/3 + a4 (2 failing). Non-staggered:
-    4 (a3 + a4)/a_t and 4 (a2 + a3 + a4)/a_t. The alpha are divided by their sum first (FN-43)."""
+    4 (a3 + a4)/a_t and 4 (a2 + a3 + a4)/a_t. The alpha are divided by their sum first."""
     total_alpha = math.fsum(alpha)
     a1, a2, a3, a4 = (x / total_alpha for x in alpha)
     if testing == "staggered":      # Table 5-4: Q_k = alpha_k / C(3, k-1) Q_t

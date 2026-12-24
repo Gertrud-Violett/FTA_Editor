@@ -1,5 +1,5 @@
-"""Integration of the what-if sliders (F4) with the alpha-factor CCF model (F2A):
-PLAN section 6 (F2A + F4) and the post-merge list of the F4 engineering review.
+"""Integration of the what-if sliders with the alpha-factor CCF model:
+The what-if sliders on a tree with an alpha group, checked against hand calculations.
 
 Every case goes through ``POST /api/whatif`` on a real document opened through the
 file route, with the Flask test client. The expected numbers are written out HERE,
@@ -15,7 +15,7 @@ from the sources, and nothing is taken from the product for them:
 
       alpha_t = sum_k k * alpha_k        Q_k = k / C(m-1, k-1) * alpha_k / alpha_t * Q_t
 
-* FN-43: an alpha list whose sum is within 1e-3 of 1 is divided by its sum first.
+* An alpha list whose sum is within 1e-3 of 1 is divided by its sum first.
 
 The top event of AND[A, B, C] with an alpha group over A, B, C is then worked out by
 hand: member i fails through its independent part i' (probability Q_1) or through any
@@ -26,7 +26,7 @@ method. (As the editor treats the CCF events of a group as independent basic eve
 cut sets with two overlapping CCF events are kept; this hand value keeps them too.)
 
 A what-if factor on a member of an applied group multiplies the Q_t of EVERY member
-(DESIGN 4.2), so after a factor f on one member each member has Q_t = f * q.
+, so after a factor f on one member each member has Q_t = f * q.
 """
 import datetime
 import itertools
@@ -43,14 +43,14 @@ flask = pytest.importorskip("flask")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-ARTIFACTS = REPO_ROOT / ".division" / "artifacts" / "perf"
+ARTIFACTS = REPO_ROOT / "fta_web" / "tests" / "_perf_out"
 
 Q = 1e-3
 ALPHA = [0.95, 0.04, 0.01]
 FACTOR = 10.0
 MEMBERS = ["A", "B", "C"]
 
-#: The numbers of the F4 engineering review (AND[A,B,C], q 1e-3, alpha (0.95, 0.04, 0.01),
+#: The numbers of the hand calculation (AND[A,B,C], q 1e-3, alpha (0.95, 0.04, 0.01),
 #: factor 10 on B), written as literals so that a transcription error in the hand code shows.
 LITERAL_STAGGERED = 1.0667669e-4
 LITERAL_NON_STAGGERED = 2.9430865e-4
@@ -66,7 +66,7 @@ def close(expected, tol=1e-9):
 
 def hand_q_k(alpha, testing, qt):
     """``[Q_1 .. Q_m]``: Eq. 5.6 (staggered) or Eq. 5.7-5.9 (non-staggered), with the
-    alphas divided by their sum first (FN-43)."""
+    alphas divided by their sum first."""
     m = len(alpha)
     total = sum(alpha)
     a = [value / total for value in alpha]
@@ -230,7 +230,7 @@ def row_of(body, node_id):
 
 def test_the_hand_code_itself_gives_the_review_numbers():
     """A check on the hand calculation before it is used as an oracle: every member has
-    Q_t = 10 * 1e-3, the literals of the engineering review come out (rel 1e-7, abs 0)."""
+    Q_t = 10 * 1e-3, the literals of the hand calculation come out (rel 1e-7, abs 0)."""
     assert hand_and_top(ALPHA, "staggered", FACTOR * Q) == close(LITERAL_STAGGERED, 1e-7)
     assert hand_and_top(ALPHA, "nonStaggered", FACTOR * Q) == close(LITERAL_NON_STAGGERED, 1e-7)
     # Eq. 5.6 on the numbers of the case: Q_1 = 0.95 Qt, Q_2 = 0.04/2 Qt, Q_3 = 0.01 Qt
@@ -273,7 +273,7 @@ def test_no_factor_gives_the_headline_exactly(api, testing):
 # ---------------------------------------------------------------- 3. CCF_ALPHA_NORMALISED
 
 
-NORMALISED_ALPHA = [0.95, 0.04, 0.0105]       # sum 1.0005, inside the 1e-3 tolerance (FN-43)
+NORMALISED_ALPHA = [0.95, 0.04, 0.0105]       # sum 1.0005, inside the 1e-3 tolerance
 
 
 @pytest.mark.parametrize("testing", ["staggered", "nonStaggered"])
@@ -306,7 +306,7 @@ def _independent_or_of_ands(a, b, c, d):
 
 def _clash_two_groups():
     """Alpha group g on a, b makes ccf:g:a+b; the beta group "g:a+b" on p, q makes it too: both
-    groups are refused (FN-41, CR-20261102-event-id-refusal)."""
+    groups are refused."""
     tree_children = [
         {"id": "G1", "name": "Pair 1", "type": "Event", "logicGate": "AND", "probability": 1.0,
          "notes": "", "links": [], "children": [_leaf("a", Q), _leaf("b", Q)]},
@@ -385,7 +385,7 @@ def test_a_group_refused_for_its_event_id_is_not_applied_by_the_what_if_one_grou
     assert api.whatif_ok({"b+c": 100})["whatIf"] == close(100 * Q * Q ** 3, 1e-12)
 
 
-# ---------------------------------------------------------------- 5. F2A + F4: a member scales all
+# ---------------------------------------------------------------- 5. alpha group: a member scales all
 
 
 @pytest.mark.parametrize("testing", ["staggered", "nonStaggered"])
@@ -416,7 +416,7 @@ def test_a_factor_on_one_alpha_member_scales_every_member(api, testing):
     assert status == 400 and error["error"]["detail"]["reason"] == "group_conflict"
 
 
-# ---------------------------------------------------------------- 6. PERF-8 (alpha fixture)
+# ---------------------------------------------------------------- 6. performance bound (alpha fixture)
 
 
 PERF_BOUND_MS = 300.0

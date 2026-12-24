@@ -1,8 +1,8 @@
 """
 The recovery copy: unsaved work that survives a crash.
 
-The editor keeps the one open document in memory. Until 1.8.1 nothing else
-held it: a power cut, a killed process or a closed terminal window took every
+The editor keeps the one open document in memory, so without a copy on disk
+a power cut, a killed process or a closed terminal window would take every
 change since the last Save. While the document has unsaved changes, this
 module keeps a copy of it on disk, and the next start offers it back.
 
@@ -102,6 +102,9 @@ DIRECTORY_NAME = "recovery"
 DEBOUNCE_SECONDS = 2.0
 #: ... and at the latest this long after the first unwritten change.
 MAX_WAIT_SECONDS = 30.0
+#: After a write failed for a reason outside the document (a full disk, a
+#: file that could not be created), the next try comes this long after it.
+RETRY_SECONDS = 10.0
 
 #: A document larger than this is not copied (the limit for opening one: a
 #: copy that could not be opened again would be of no use).
@@ -116,6 +119,14 @@ MAX_COPIES = 5
 _ID = re.compile(r"^[0-9a-f]{16}$")
 
 _SIDECAR_VERSION = 1
+
+#: What :func:`_write_document` returns when the disk refused the write, as
+#: opposed to None for a document that must not be copied (too large).
+_IO_FAILED = object()
+
+#: What :func:`_write_document` returns for a document that cannot be written
+#: as JSON: no disk change would help, so it is not tried again on a timer.
+_UNSERIALISABLE = object()
 
 
 def directory() -> Path:
@@ -245,7 +256,7 @@ def start(background: bool = True) -> Optional[str]:
     """Begin keeping a recovery copy for this process. Idempotent.
 
     Returns the session id, or None when the folder cannot be used (a
-    read-only home, a full disk): the editor then runs as it did before,
+    read-only home, a full disk): the editor then runs
     without a recovery copy, and says so in the log.
 
     ``background=False`` starts no thread: the copy is then written only by
@@ -382,10 +393,18 @@ def _sync(session: _Session) -> bool:
         state = state_module.get_state()
         temp_doc: Optional[Path] = None
         meta: Optional[Dict[str, Any]] = None
+        failed_on_disk = False
+        unserialisable = False
         with state.lock:
             if state.dirty:
                 temp_doc = _write_document(state.core, paths["doc"].parent)
-                if temp_doc is not None:
+                if temp_doc is _IO_FAILED:
+                    failed_on_disk = True
+                    temp_doc = None
+                elif temp_doc is _UNSERIALISABLE:
+                    unserialisable = True
+                    temp_doc = None
+                elif temp_doc is not None:
                     meta = {
                         "version": _SIDECAR_VERSION,
                         "session": session.id,
@@ -393,6 +412,17 @@ def _sync(session: _Session) -> bool:
                         "originalPath": str(state.current_path) if state.current_path else None,
                         "savedAt": datetime.now().isoformat(timespec="seconds"),
                     }
+        if failed_on_disk:
+            # The disk refused the write, not the document: the copy that is
+            # there stays (it is the last good one) and the write is tried
+            # again while the document is still unsaved.
+            _retry_later(session)
+            return False
+        if unserialisable:
+            # The document itself cannot be written, and trying again cannot
+            # change that: the last good copy stays and the next change tries
+            # once more.
+            return False
         if temp_doc is None or meta is None:
             # Nothing unsaved (or a document that cannot be copied): no copy
             # may claim to be this document.
@@ -400,26 +430,62 @@ def _sync(session: _Session) -> bool:
             _unlink(paths["meta"])
             return False
         try:
+            former = paths["meta"].read_bytes()
+        except OSError:
+            former = None
+        try:
             # The sidecar first: a document without one is not offered, so a
             # crash between the two leaves nothing half-described.
             _write_json_atomic(paths["meta"], meta)
+        except OSError as exc:
+            log.warning("The recovery copy could not be written: %s", exc)
+            _unlink(temp_doc)
+            _retry_later(session)
+            return False
+        try:
             os.replace(temp_doc, paths["doc"])
         except OSError as exc:
             log.warning("The recovery copy could not be written: %s", exc)
             _unlink(temp_doc)
+            _restore_sidecar(paths["meta"], former)
+            _retry_later(session)
             return False
         return True
 
 
-def _write_document(core, folder: Path) -> Optional[Path]:
+def _restore_sidecar(target: Path, former: Optional[bytes]) -> None:
+    """Put the sidecar back as it was before a write whose document could not
+    be replaced, so that sidecar and document describe the same state. With no
+    former sidecar, or when it cannot be put back, the sidecar is removed: a
+    document without one is not offered."""
+    if former is not None:
+        try:
+            _write_bytes_atomic(target, former)
+            return
+        except OSError as exc:
+            log.warning("The recovery copy's description could not be restored: %s", exc)
+    _unlink(target)
+
+
+def _retry_later(session: _Session) -> None:
+    """Schedule another write ``RETRY_SECONDS`` from now, and wake the writer."""
+    now = time.monotonic()
+    with session.mark:
+        session.first_change = now
+        session.last_change = now + RETRY_SECONDS - DEBOUNCE_SECONDS
+    session.wake.set()
+
+
+def _write_document(core, folder: Path):
     """The document as Save writes it, in a temp file in ``folder``. None
-    when it cannot be written or is over ``MAX_COPY_BYTES``. Caller holds
-    ``state.lock``."""
+    when the document is over ``MAX_COPY_BYTES``; ``_UNSERIALISABLE`` when the
+    document cannot be written as JSON; ``_IO_FAILED`` when the disk refused
+    the write. Caller holds ``state.lock``."""
     try:
         handle, name = tempfile.mkstemp(prefix=".write_", suffix=".tmp", dir=str(folder))
     except OSError as exc:
         log.warning("The recovery copy could not be written: %s", exc)
-        return None
+        return _IO_FAILED
     os.close(handle)
     temp = Path(name)
     # save_to_json() records where it wrote and fills in an empty date. This
@@ -427,32 +493,45 @@ def _write_document(core, folder: Path) -> Optional[Path]:
     # JSON export, routes/files.py).
     previous = getattr(core, "last_saved_file", None)
     date = core.date
+    unserialisable = False
     try:
         ok, error = core.save_to_json(str(temp))
     except Exception as exc:  # a document the writer cannot serialise
-        ok, error = False, str(exc)
+        ok, error, unserialisable = False, str(exc), True
     finally:
         core.last_saved_file = previous
         core.date = date
     if not ok:
+        # save_to_json reports its own exceptions as an error text, so a
+        # document that cannot be serialised looks like a refused disk write.
+        # Serialising it again in memory tells the two apart.
+        if not unserialisable:
+            try:
+                json.dumps(core.prepare_export_data(), ensure_ascii=False).encode("utf-8")
+            except Exception:
+                unserialisable = True
         log.warning("The recovery copy could not be written: %s", error)
         _unlink(temp)
-        return None
+        return _UNSERIALISABLE if unserialisable else _IO_FAILED
     try:
         if temp.stat().st_size > MAX_COPY_BYTES:
             _unlink(temp)
             return None
     except OSError:
         _unlink(temp)
-        return None
+        return _IO_FAILED
     return temp
 
 
 def _write_json_atomic(target: Path, payload: Dict[str, Any]) -> None:
+    _write_bytes_atomic(target, json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8"))
+
+
+def _write_bytes_atomic(target: Path, data: bytes) -> None:
     handle, name = tempfile.mkstemp(prefix=".write_", suffix=".tmp", dir=str(target.parent))
     try:
-        with os.fdopen(handle, "w", encoding="utf-8") as out:
-            json.dump(payload, out, ensure_ascii=False, indent=2)
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
         os.replace(name, target)
     except BaseException:
         _unlink(Path(name))

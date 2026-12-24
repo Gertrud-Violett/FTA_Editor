@@ -1,5 +1,4 @@
-"""The What-if caution line, server half (feature FR, task X3; CR-20261102-whatif-caution.md,
-FR DESIGN sections 1 and 8.1): ``POST /api/whatif`` answers one more field, ``cautions``.
+"""The What-if caution line, server half: ``POST /api/whatif`` answers one more field, ``cautions``.
 
 A caution is a machine-coded entry about the WHAT-IF values (never the nominal ones), worked out
 from data the endpoint already holds. The four codes mirror what a typed document warns about:
@@ -18,7 +17,7 @@ product, and cross-checked against ``ccf.HIGH_Q`` where the design says so. Ever
 outcome rests on a float comparison first asserts the arithmetic it relies on, so a platform
 surprise fails loudly there and not in the endpoint.
 
-Y3 (CR-20261104, FR DESIGN section 10) adds a fifth code, ``CCF_NOT_APPLIED`` (first in the order,
+A fifth code, ``CCF_NOT_APPLIED`` (first in the order,
 entry ``{code, groupIds}``): a factor other than 1 sits on a member of a CCF group that is NOT applied
 at baseline, whatever the reason, so the what-if scales that member alone and the CCF event is missing
 from the number. Cases N1-N11 and the typed oracle N10 (random documents over every not-applied reason,
@@ -37,7 +36,7 @@ flask = pytest.importorskip("flask")
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "acceptance" / "whatif"))
-import whatif_support as W  # noqa: E402  (the helpers of the F4 acceptance tests)
+import whatif_support as W  # noqa: E402  (the helpers of the what-if acceptance tests)
 
 M = W.M
 
@@ -45,13 +44,13 @@ M = W.M
 HIGH_Q = 0.01
 STANDBY_LT = 0.2
 
-#: What POST /api/whatif answered before X3, plus the new field.
+#: What POST /api/whatif answers apart from the new field.
 OLD_KEYS = {"ok", "revision", "documentSerial", "baseline", "whatIf", "ratio", "method", "note",
             "truncatedBy", "cache", "baselineMs", "groups", "events"}
 
-#: Y3 (CR-20261104, FR DESIGN 10.1): ``CCF_NOT_APPLIED`` is first; the other four keep their order.
+#: ``CCF_NOT_APPLIED`` is first; the other four keep their order.
 ORDER = ["CCF_NOT_APPLIED", "CCF_Q_ONE", "CCF_HIGH_Q", "STANDBY_LARGE_LT", "CUTSETS_TRUNCATED"]
-#: The four codes of X3 (documents that have no group outside the plan fire only these).
+#: The four other codes (documents that have no group outside the plan fire only these).
 FOUR = ORDER[1:]
 
 
@@ -94,7 +93,7 @@ def api(tmp_path):
 
 
 def beta_doc(q, analysis=None):
-    """R1 with this member q: root OR [ G1 AND [A, B] ], A and B fixed ``q``, beta group g1 (0.1)."""
+    """R1 (the reference tree of ``whatif_support``) with this member q: root OR [ G1 AND [A, B] ], A and B fixed ``q``, beta group g1 (0.1)."""
     tree = M.top([M.gate("G1", "AND", [M.pump("A", q), M.pump("B", q)], name="Pumps fail")])
     return M.document(tree, [M.group()], analysis=analysis)
 
@@ -149,6 +148,20 @@ def three_gate_tree():
         M.gate("G3", "OR", [M.leaf("D", 0.1, name="Event D"), M.leaf("E", 0.1, name="Event E")],
                name="Branch 3"),
     ], name="Top event", type_="Root")
+
+
+def spread_tree(deep=0.1):
+    """OR [ A, B, C, AND [D, E, X] ]: X has an OR link to A, so A is reached twice (an MCUB
+    headline). The cut sets are {A}, {B}, {C} (order 1) and {D, E, X} (order 3); an order limit and a
+    count limit can both drop some of them while others are left. ``deep`` is the probability of
+    D, E and X."""
+    return M.gate("root", "OR", [
+        M.leaf("A", 0.01, name="Event A"), M.leaf("B", 0.02, name="Event B"),
+        M.leaf("C", 0.03, name="Event C"),
+        M.gate("G1", "AND", [
+            M.leaf("D", deep, name="Event D"), M.leaf("E", deep, name="Event E"),
+            M.leaf("X", deep, name="Event X", links=[{"target_id": "A", "relation": "OR"}])],
+            name="Branch")], name="Top event", type_="Root")
 
 
 def cutsets_doc(**limits):
@@ -213,7 +226,7 @@ def ask(api, doc, factors):
 
 
 def test_s1_the_field_is_always_present_and_a_list(api):
-    """R1: ``{}`` gives ``[]``; ``{"A": 10}`` gives a list too (here: empty, Q_t 0.01 is not above)."""
+    """R1 (reference tree): ``{}`` gives ``[]``; ``{"A": 10}`` gives a list too (here: empty, Q_t 0.01 is not above)."""
     api.open_doc(W.r1_doc())
     first = api.whatif_ok({})
     assert cautions_of(first) == []
@@ -243,7 +256,7 @@ def test_s1_cautions_is_a_list_for_every_kind_of_document(api, doc, factors):
 
 
 def test_s1_the_old_keys_and_their_values_are_unchanged(api):
-    """R1, factor 10 on A: exactly the answer of F4 (the hand values of acceptance/whatif) plus the
+    """R1, factor 10 on A: exactly the hand values of acceptance/whatif plus the
     one new key."""
     body = ask(api, W.r1_doc(), {"A": 10})
     assert set(body) == OLD_KEYS | {"cautions"}
@@ -384,7 +397,7 @@ NOT_APPLIED_G1 = {"code": "CCF_NOT_APPLIED", "groupIds": ["g1"]}
 
 
 def test_h7_a_group_that_is_not_applied_at_baseline_is_outside_the_what_if_and_says_so(api):
-    """Rewritten for Y3 (was: ``[]``). A (1e-3) and B (2e-3) differ, so FN-33 does not apply the
+    """A (1e-3) and B (2e-3) differ, so the lint does not apply the
     group: whatever the factor does to them, there is no CCF group in the what-if (``groups == []``,
     members are scaled one by one), and the one caution is ``CCF_NOT_APPLIED`` for g1. Q_ONE and
     HIGH_Q never join it, although the factors push the members past 0.01 (and past 1). The second
@@ -516,7 +529,8 @@ def test_k2_count_limit(api):
 def test_k3_order_and_count_are_listed_in_the_fixed_order(api):
     """The engine lists ``count`` before ``order`` in ``truncatedBy``; the caution's ``by`` is
     ``["order", "count"]`` whatever that order is."""
-    body = ask(api, cutsets_doc(maxOrder=1, maxCount=1), {"A": 10})
+    body = ask(api, M.document(spread_tree(), None, analysis={"cutsets": {"maxOrder": 1, "maxCount": 2}}),
+               {"A": 10})
     assert sorted(body["truncatedBy"]) == ["count", "order"]
     assert entry_of(body, "CUTSETS_TRUNCATED")["by"] == ["order", "count"]
 
@@ -546,7 +560,8 @@ def test_k5_a_cutoff_alone_gives_the_note_and_no_caution(api):
 def test_k6_cutoff_with_order_gives_the_note_and_the_caution(api):
     """A cutoff and an order limit that both drop sets: the note is the cutoff's, the caution
     names only order and count (the texts differ, so nothing is said twice)."""
-    doc = M.document(three_gate_tree(), None, analysis={"cutsets": {"maxOrder": 2, "cutoff": 1e-2}})
+    doc = M.document(spread_tree(0.5), None,
+                       analysis={"cutsets": {"maxOrder": 2, "cutoff": 0.015}})
     body = ask(api, doc, {"B": 2})
     assert sorted(body["truncatedBy"]) == ["cutoff", "order"]                       # the premise
     assert body["note"] == "cutsets_from_nominal"
@@ -616,8 +631,9 @@ def test_k10_no_factor_no_cut_set_caution(api, monkeypatch, case, factors):
         doc = W.repeated_doc()
     else:
         limits = {"order": {"maxOrder": 1}, "count": {"maxCount": 1},
-                  "both": {"maxOrder": 1, "maxCount": 1}}[case]
-        doc = cutsets_doc(**limits)
+                  "both": {"maxOrder": 1, "maxCount": 2}}[case]
+        doc = (M.document(spread_tree(), None, analysis={"cutsets": limits}) if case == "both"
+               else cutsets_doc(**limits))
     api.open_doc(doc)
     body = api.whatif_ok(factors)
     assert body["method"] == "mcub"
@@ -644,7 +660,7 @@ def test_o1_the_four_x3_codes_in_the_fixed_order(api):
 
 
 def test_o1b_all_five_codes_in_the_fixed_order_not_applied_first(api):
-    """Y3: g1 at Q_t 1, g2 at 0.06, g3 (F, H) not applied, a scaled standby event, a maxOrder limit."""
+    """g1 at Q_t 1, g2 at 0.06, g3 (F, H) not applied, a scaled standby event, a maxOrder limit."""
     body = ask(api, all_five_doc(), ALL_FIVE_FACTORS)
     assert codes_of(body) == ORDER
     assert entry_of(body, "CCF_NOT_APPLIED")["groupIds"] == ["g3"]
@@ -777,7 +793,7 @@ def test_p2_the_standby_caution_is_what_derive_quant_warns(api, lam, tau, factor
 # ``ccf.assess`` reads the q of ``derive_quant`` (the raw model q, not rounded); the engine's cut sets use the
 # same q rounded to 12 significant digits (``engine._tidy``). The caution mirrors the typed document, so it
 # compares the raw q (``row["q"]``, ``scaled[m][3]``). A rate member with lambda*T of about 30 has raw q
-# 1 - 1e-13: below 1 for the typed document (applied, CCF_HIGH_Q), 1.0 for the engine. Engineering review of X3.
+# 1 - 1e-13: below 1 for the typed document (applied, CCF_HIGH_Q), 1.0 for the engine.
 
 
 def rate_group_doc(lam, hours=1000.0):
@@ -859,7 +875,7 @@ def test_r3_a_rate_member_a_hair_around_the_high_q_limit_follows_the_raw_q(api, 
     assert ("CCF_HIGH_Q" in [w["code"] for w in status.get("warnings") or []]) == bool(expected)
 
 
-# ---------------------------------------------------------------- N: CCF_NOT_APPLIED (Y3, CR-20261104)
+# ---------------------------------------------------------------- N: CCF_NOT_APPLIED
 #
 # A factor other than 1 on a member of a CCF group that is not applied at baseline (whatever the reason) gives
 # ``{"code": "CCF_NOT_APPLIED", "groupIds": [...]}`` (group ids in document order, each once, no ``limit``).
@@ -984,19 +1000,19 @@ def test_n5_a_repeated_group_id_is_listed_once(api):
     assert body["groups"] == []
 
 
-def test_n5_a_group_without_an_id_fires_with_no_id(api):
-    """The trigger does not need an id; the id list may be empty for this code only (the caller invents none)."""
+def test_n5_a_group_without_an_id_fires_under_its_session_id(api):
+    """The trigger does not need a stored id: the loader gives the group a free g<N> id for the session, and the caution names it."""
     nameless = M.group()
     del nameless["id"]
     api.open_doc(pair_doc(a=1e-3, b=1e-3, groups=[nameless]))
     body = api.whatif_ok({"A": 2})
     assert body["groups"] == []
-    assert cautions_of(body) == [na()]
+    assert cautions_of(body) == [na("g1")]
     assert cautions_of(api.whatif_ok({"A": 1})) == []
     api.open_doc(pair_doc(a=1e-3, b=1e-3, groups=[nameless, M.group("g2", "Valves", members=("D", "E"))]))
-    assert cautions_of(api.whatif_ok({"A": 2})) == [na()]
-    assert cautions_of(api.whatif_ok({"A": 2, "D": 2})) == [na("g2")]        # the nameless group adds no id
-    assert cautions_of(api.whatif_ok({"D": 1.5, "A": 2})) == [na("g2")]
+    assert cautions_of(api.whatif_ok({"A": 2})) == [na("g1")]
+    assert cautions_of(api.whatif_ok({"A": 2, "D": 2})) == [na("g1", "g2")]  # the nameless group is g1
+    assert cautions_of(api.whatif_ok({"D": 1.5, "A": 2})) == [na("g1", "g2")]
     assert cautions_of(api.whatif_ok({"D": 1.5})) == [na("g2")]
 
 
@@ -1078,7 +1094,7 @@ def test_n9_cache_the_slot_is_built_once_and_the_caution_follows_the_request(api
     assert whatif._cache is entry and entry.unapplied is kept and len(kept) == 1       # never written afterwards
     for body in (first, silent, again, other):            # the slot changes nothing else
         assert body["groups"] == [] and body["method"] == "treeWalk"
-    assert entry.plan is None                              # plan stays None unless a group is applied (DESIGN 10.3)
+    assert entry.plan is None                              # plan stays None unless a group is applied
 
 
 def test_n9_the_slot_for_documents_without_a_not_applied_group(api):
@@ -1389,7 +1405,9 @@ def test_n10_the_typed_oracle_over_random_documents(api):
         for row in body["events"]:
             if row["groupId"] is None:
                 assert row["viaGroup"] is False, where                       # a not-applied member is never a group-mate
-        assert all(a.id is None or a.id in [g.get("id") for g in doc["analysis"]["ccfGroups"]] for a in assessments), where
+        stored_ids = [g.get("id") for g in doc["analysis"]["ccfGroups"]]
+        assert all(a.id is None or a.id in stored_ids or (reason == "no_id" and a.id.startswith("g"))
+                   for a in assessments), where
 
         fired = "CCF_NOT_APPLIED" in codes_of(body)
         fire += fired

@@ -1,8 +1,8 @@
-"""The What-if caution line, texts (feature FR, task X3; FR DESIGN revision 2, section 4 and the X1 row of 8.1).
+"""The What-if caution line, texts.
 
 The seven strings live in a NEW catalog, ``fta_web/static/js/i18n/whatifcaution.js``, because the
 protected ``acceptance/whatif/test_texts.py`` pins ``i18n/whatif.js`` to exactly its 30 keys
-(Y3, CR-20261104, FR DESIGN 10.4 added ``ccfNotApplied``: 7 keys):
+(7 keys, including ``ccfNotApplied``):
 
 =================================  ======================================================
 ``whatif.caution.ccfNotApplied``   CCF_NOT_APPLIED (a factor on a member of a group not applied at baseline)
@@ -15,15 +15,14 @@ protected ``acceptance/whatif/test_texts.py`` pins ``i18n/whatif.js`` to exactly
 =================================  ======================================================
 
 What is checked: the keys exist in en and ja with equal ``{placeholders}``; both languages say
-the exact text of DESIGN section 4 (copied into ``EXPECTED``, since DESIGN lives in ``.division``);
+the exact expected text (copied into ``EXPECTED``);
 the ja strings are translated (kana or kanji, no stray English word); one line at the default
-pane (length bounds); FN-64 (no compliance, conformity or certification wording) and no absolute
+pane (length bounds); no compliance, conformity or certification wording and no absolute
 claim; no digit other than the placeholders, the 1 of "probability 1" and the 2 of "λτ/2"; the
 keys are defined nowhere else; the shell and the tab register the catalog; the existing
 catalog-parity tests keep passing (they read every file of ``i18n/`` and need no edit).
 
-The files are read as text (the way ``test_catalog_parity.py`` reads them); until the catalog
-exists each test fails on "does not exist".
+The files are read as text (the way ``test_catalog_parity.py`` reads them).
 """
 import re
 from pathlib import Path
@@ -82,10 +81,10 @@ PLACEHOLDERS = {
 }
 #: The digits a string may hold besides its placeholders: the 1 of "probability 1" and the 2 of "λτ/2".
 DIGITS = {"whatif.caution.ccfOne": "1", "whatif.caution.standby": "2"}
-#: One line at the default pane (about 738 px): characters per string (DESIGN section 4).
+#: One line at the default pane (about 738 px): characters per string.
 MAX_EN = 100
 #: 56 for the first wording; the text lens made the subject of the cut-set sentence explicit (61 characters).
-#: ``ccfNotApplied`` (36 characters) is inside the design's bound of 56 (DESIGN 10.4).
+#: ``ccfNotApplied`` (36 characters) is inside the design's bound of 56.
 MAX_JA = 64
 MAX_JA_NOT_APPLIED = 56
 MAX_MORE = 16
@@ -221,7 +220,7 @@ def test_the_only_digits_are_the_ones_of_the_design(key, language):
     assert "".join(re.findall(r"[0-9]", text)) == DIGITS.get(key, ""), (key, text)
 
 
-# ------------------------------------------------------------------- FN-64
+# ------------------------------------------------------------------- no compliance wording
 
 
 def fn64_hits(strings_en, strings_ja):

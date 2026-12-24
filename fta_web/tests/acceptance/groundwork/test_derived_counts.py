@@ -1,13 +1,13 @@
-"""F0 BRIEF criterion 7: the derived cut-set counts of the CCF fixtures.
+"""The derived cut-set counts of the CCF fixtures.
 
 The tests build, with no help from the generator, the SPEC 7.6 base tree and a
 hand-expanded copy of it for the beta fixture and for the alpha fixture (each
 CCF member replaced by OR(independent part, shared CCF basic events), the
 probabilities from SPEC 7.3), run both through the current
-``fta_web.cutsets.compute`` and then check
+probabilities of the alpha model), run both through the current
 
-* that the expansion technique reproduces the reference cases R1/R1h/R2/R2h of
-  SPEC 7.4 on a tiny tree (these pass without any F0 work),
+* that the expansion technique reproduces the CCF reference cases R1/R1h/R2/R2h (R1: root OR [G1 AND [A, B], C],
+  R2: root OR [A, B]; "h" is the MCUB value) on a tiny tree (these pass without any fixture work),
 * that every CCF event (10 beta, 55 alpha) appears in a derived cut set,
 * that the committed fixture trees are the base tree of SPEC 7.6,
 * that the totals and ``truncatedBy`` recorded as constants in
@@ -198,8 +198,8 @@ def test_r2_or_of_two_with_beta_matches_the_spec_oracle():
 
 
 def test_alpha_expansion_reproduces_the_beta_factor_for_two_members():
-    """SPEC 7.3: staggered alpha with m = 2 and alpha_2 = beta equals the beta
-    factor (R5 equals R1)."""
+    """Staggered alpha with m = 2 and alpha_2 = beta equals the beta
+    factor (the alpha reference case R5 equals the beta case R1)."""
     group = [{"id": "g1", "members": ["A", "B"]}]
     result = cutsets.compute(
         expand_alpha_staggered(tiny("AND"), group, (0.9, 0.1)), SETTINGS, LIMITS)

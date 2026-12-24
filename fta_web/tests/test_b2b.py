@@ -115,7 +115,7 @@ def test_corpus_size_and_coverage():
 @pytest.mark.parametrize("name", sorted(n for n in EXPECTED if n in NAMES))
 def test_hand_computed_values(refs, name):
     rows = B.check_expected(name, refs[name], EXPECTED[name])
-    if "mc_means" in EXPECTED[name]:  # analytical lognormal means (F12)
+    if "mc_means" in EXPECTED[name]:  # analytical lognormal means
         rows += [r for r in B.check_mc(name, refs[name], EXPECTED[name])
                  if r.metric.startswith("mean~analytical")]
     assert rows
@@ -430,7 +430,7 @@ def test_exe_cli_matches_engine(refs, or_trees):
         exact = B.cli_rows(name, refs[name], mine, "exe:cli")
         loose = B.cli_rows(name, refs[name], mine, "exe:cli", rel=B.LIBM_REL)
         rows += B.classify_release(
-            B.relabel_timing(B.cross_build(exact, loose), refs[name], mine), or_trees)
+            B.relabel_timing(B.cross_build(exact, loose), refs[name], mine), or_trees, refs[name])
     assert_rows(rows)
 
 
@@ -446,10 +446,45 @@ def test_exe_server_matches_engine(refs, root, or_trees):
             exact = B.api_rows(name, refs[name], got, "exe:server")
             loose = B.api_rows(name, refs[name], got, "exe:server", rel=B.LIBM_REL)
             rows += B.classify_release(
-                B.relabel_timing(B.cross_build(exact, loose), refs[name], got), or_trees)
+                B.relabel_timing(B.cross_build(exact, loose), refs[name], got), or_trees, refs[name])
     finally:
         server.close()
     assert_rows(rows)
+
+
+def _classified(ref, metric, diffs):
+    row = B.Row("X.json", "exe:server", metric, "mismatch")
+    row.diffs = diffs
+    return B.classify_release([row], set(), ref)[0]
+
+
+def _headline_ref(method="mcub"):
+    return {"order": {"ids": ["top"]}, "calc": {"top": 0.069},
+            "summary": {"headlineMethod": method}}
+
+
+def test_the_release_xml_may_differ_only_in_a_top_event_that_holds_the_tree_walk():
+    top = ("0000/calc", 0.133239, 0.069)
+    row = _classified(_headline_ref(), "xml", [top])
+    assert (row.status, row.note) == ("divergence", B.FIX_XML_TOP)
+    wrong_value = ("0000/calc", 0.133239, 0.07)
+    other_node = ("0001/calc", 0.5, 0.4)
+    assert _classified(_headline_ref(), "xml", [wrong_value]).status == "mismatch"
+    assert _classified(_headline_ref(), "xml", [top, other_node]).status == "mismatch"
+    assert _classified(_headline_ref("treeWalk"), "xml", [top]).status == "mismatch"
+    assert _classified(_headline_ref(), "dot", [top]).status == "mismatch"
+    assert _classified(None, "xml", [top]).status == "mismatch"
+
+
+def test_the_release_report_may_print_zero_totals_only_for_an_emptied_cut_set_list():
+    zeros = [("cs/mcub", "<missing>", "0"), ("cs/rare", "<missing>", "0")]
+    row = _classified({"cutsets": {"truncated": True, "total": 0}}, "docx@6sf", zeros)
+    assert (row.status, row.note) == ("divergence", B.FIX_NO_CUTS)
+    for cut in ({"truncated": True, "total": 3}, {"truncated": False, "total": 0}):
+        assert _classified({"cutsets": cut}, "docx@6sf", zeros).status == "mismatch"
+    ref = {"cutsets": {"truncated": True, "total": 0}}
+    assert _classified(ref, "docx@6sf", zeros[:1]).status == "mismatch"
+    assert _classified(ref, "docx@6sf", [("cs/mcub", "<missing>", "0.1"), zeros[1]]).status == "mismatch"
 
 
 # ---- a release commit that is not in this checkout ---------------------------------------------

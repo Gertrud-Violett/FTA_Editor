@@ -1,5 +1,5 @@
 /**
- * tabs/importance.js -- the Importance tab (1.7, workstream A).
+ * tabs/importance.js -- the Importance tab.
  *
  * POST /api/analysis/importance (document cut-set limits) and a table of
  * FV / Birnbaum / RAW / RRW per event, sortable by any measure. "Colour
@@ -8,7 +8,7 @@
  * the event (ctx.jumpTo).
  */
 import cat from '../i18n/imp.js';
-import { eventLabel, membersOfEvent } from '../ccf_util.js';
+import { eventLabel, fvValuesByNode, membersOfEvent } from '../ccf_util.js';
 import {
   clear,
   copyText,
@@ -94,10 +94,7 @@ export function mount(panel, ctx) {
       ctx.setOverlay(null);
       return;
     }
-    const values = {};
-    for (const row of result.events || []) {
-      if (row.fv !== null && row.fv !== undefined) values[row.id] = row.fv;
-    }
+    const values = fvValuesByNode(result.events);
     ctx.setOverlay({ kind: 'fv', values });
   }
 
@@ -231,7 +228,18 @@ export function mount(panel, ctx) {
     tableWrap.appendChild(table);
   }
 
+  /** True while the headline on screen is the one the limits left without a value. */
+  function headlineIsNone() {
+    const shell = window.ftaShell;
+    return Boolean(shell) && typeof shell.headlineLimitsKind === 'function' && shell.headlineLimitsKind() === 'none';
+  }
+
+  // What the none-left text was chosen from (null when that text is not shown): the headline
+  // can arrive after the run's answer, and the text is then painted again.
+  let paintedHeadlineNone = null;
+
   function paint() {
+    paintedHeadlineNone = null;
     clear(root);
     if (isEta(ctx)) {
       root.appendChild(etaNotice(ctx));
@@ -242,11 +250,29 @@ export function mount(panel, ctx) {
     const rows = (result && result.events) || [];
     basis.hidden = !result;
     if (result) {
-      basis.textContent = t('imp.basis', { q: fmt(result.topValue), n: result.cutSetTotal })
-        + (result.truncated ? ' ' + t('imp.truncated') : '')
+      const shell = window.ftaShell;
+      const kinds = (Array.isArray(result.truncatedBy) ? result.truncatedBy : [])
+        .filter((kind) => kind === 'order' || kind === 'count' || kind === 'cutoff');
+      // The limits as the run applied them: the document's own, which the request leaves unchanged.
+      const analysis = ctx.store.state && ctx.store.state.analysis;
+      const which = shell && typeof shell.limitsPhrase === 'function'
+        ? shell.limitsPhrase(kinds, analysis && analysis.cutsets) : '';
+      // No cut set left: no measure can be computed. The top-event value is missing too only
+      // when the headline is the MCUB; for a tree whose headline is the exact tree walk it stands.
+      const noneLeft = result.truncated && Number(result.cutSetTotal) === 0;
+      const headlineNone = headlineIsNone();
+      paintedHeadlineNone = noneLeft ? headlineNone : null;
+      basis.textContent = (noneLeft
+        ? t(headlineNone ? 'limits.impNone' : 'limits.impNoSets', { which })
+        : t('imp.basis', { q: fmt(result.topValue), n: result.cutSetTotal })
+          + (result.truncated ? ' (' + t('limits.mark') + ')' : ''))
+        + (result.truncated && !noneLeft ? ' ' + t('imp.truncated') : '')
         + (stale ? ' ' + t('anl.staleNote') : '');
     }
-    renderWarnings(ctx, warnings, result ? result.warnings : []);
+    const noCutSet = Boolean(result && result.truncated && Number(result.cutSetTotal) === 0);
+    // With no cut set left the basis line says so; "values cover only the sets kept" would be false.
+    renderWarnings(ctx, warnings, result
+      ? (result.warnings || []).filter((w) => !(noCutSet && w && w.code === 'CUTSETS_TRUNCATED')) : []);
     message.hidden = rows.length > 0;
     message.textContent = result ? t('imp.none') : t('imp.notRun');
     hint.hidden = rows.length === 0;
@@ -274,7 +300,7 @@ export function mount(panel, ctx) {
     if (!tr) return;
     const found = ((result && result.events) || []).find((e) => String(e.id) === tr.dataset.id);
     if (found && found.ccf && found.ccf.role === 'event') {
-      // The CCF event is not a tree node: light up the members of its group (F2).
+      // The CCF event is not a tree node: light up the members of its group.
       ctx.highlight(membersOfEvent(found), 'importance');
     } else {
       ctx.clearHighlight('importance');
@@ -313,6 +339,10 @@ export function mount(panel, ctx) {
 
   const repaint = () => paint();
   window.addEventListener('fta:language', repaint);
+  const onHeadline = () => {
+    if (paintedHeadlineNone !== null && headlineIsNone() !== paintedHeadlineNone) paint();
+  };
+  window.addEventListener('fta:headline', onHeadline);
   // New / Open: never colour the new tree with the old document's values.
   const onDocument = () => {
     runSoon.cancel();
@@ -366,6 +396,7 @@ export function mount(panel, ctx) {
     dispose() {
       runSoon.cancel();
       window.removeEventListener('fta:language', repaint);
+      window.removeEventListener('fta:headline', onHeadline);
       window.removeEventListener('fta:document', onDocument);
       if (typeof unSig === 'function') unSig();
       ctx.setOverlay(null);

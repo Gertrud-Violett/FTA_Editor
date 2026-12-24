@@ -1,5 +1,5 @@
 /**
- * tabs/uncertainty.js -- the Uncertainty (Monte Carlo) tab (1.7, workstream A).
+ * tabs/uncertainty.js -- the Uncertainty (Monte Carlo) tab.
  *
  * POST /api/analysis/uncertainty {n, seed?, timeLimit}. A run can take tens of
  * seconds, so it never starts by itself: the Run button is disabled while one
@@ -48,6 +48,13 @@ export function seedIsValid(seed) {
   return seed === null || (Number.isSafeInteger(seed) && seed >= 0);
 }
 
+/** A random seed the server accepts and the browser sends exactly. */
+function drawSeed() {
+  const words = new Uint32Array(1);
+  window.crypto.getRandomValues(words);
+  return words[0];
+}
+
 function svg(tag, attrs, text) {
   const node = document.createElementNS(SVG_NS, tag);
   for (const [key, value] of Object.entries(attrs || {})) {
@@ -78,7 +85,7 @@ export function mount(panel, ctx) {
   const lblSeed = el('label', null, [el('span'), inSeed]);
   const lblTime = el('label', null, [el('span'), inTime]);
   const saveBtn = el('button', { type: 'button', class: 'btn', dataset: { role: 'save-defaults' } });
-  // Uncertainty was set one event at a time, in another tab. This gives every
+  // Uncertainty is set one event at a time, in another tab. This gives every
   // basic event that has none a lognormal with error factor 3, in one step.
   const applyAllBtn = el('button', { type: 'button', class: 'btn', dataset: { role: 'apply-all' } });
   const edited = new Set(); // inputs typed in since they were filled from the document
@@ -90,7 +97,7 @@ export function mount(panel, ctx) {
   const stats = el('div', { class: 'anl-statgrid' });
   const meta = el('p', { class: 'anl-note' });
   const warnings = el('ul', { class: 'anl-warnings' });
-  // CCF groups (F2): beta is not sampled. The server's note is English only,
+  // CCF groups: beta is not sampled. The server's note is English only,
   // so the catalog text is shown (ccf.assume.sampling).
   const ccfNote = el('p', { class: 'anl-note', hidden: true, dataset: { role: 'ccf-sampling' } });
   const chartBox = el('div');
@@ -127,8 +134,10 @@ export function mount(panel, ctx) {
     if (overRunMax) ctx.toast(t('unc.runMax', { max: RUN_MAX_N }), 'warn');
     if (badN || badSeed || badTime) return null;
     const body = { n: effN };
+    // A blank field asks for an independent run: the browser draws the seed when
+    // the document has one, because the server would fall back to the document's.
     if (seed !== null) body.seed = seed;
-    else if (defaults().seed !== null && defaults().seed !== undefined) body.seed = defaults().seed;
+    else if (defaults().seed !== null && defaults().seed !== undefined) body.seed = drawSeed();
     body.timeLimit = time === null ? 30 : time;
     return body;
   }
@@ -173,7 +182,8 @@ export function mount(panel, ctx) {
       if (String(node.gateType || '').toUpperCase() === 'TRANSFER') return;
       if (String(node.eventKind || 'basic').toLowerCase() !== 'basic') return;
       const unc = node.quant && typeof node.quant === 'object' ? node.quant.unc : null;
-      if (!(unc && typeof unc === 'object' && unc.dist)) n += 1;
+      const dist = unc && typeof unc === 'object' ? String(unc.dist || '').trim().toLowerCase() : '';
+      if (dist === '' || dist === 'none') n += 1;
     };
     walk(root);
     return n;
@@ -214,6 +224,7 @@ export function mount(panel, ctx) {
     startedAt = performance.now();
     ticker = setInterval(tick, 200);
     paintToolbar();
+    message.hidden = true;
     tick();
     const gen = docGen;
     // The server samples the tree as it is now. An edit made while the run is
@@ -257,7 +268,8 @@ export function mount(panel, ctx) {
     const d = defaults();
     inN.placeholder = String(d.n);
     const docSeed = d.seed === null || d.seed === undefined ? '' : String(d.seed);
-    inSeed.placeholder = docSeed || t('unc.seedPlaceholder');
+    // Blank always means a drawn seed, so the placeholder never shows the document's.
+    inSeed.placeholder = t('unc.seedPlaceholder');
     // Prefilled from the document until the user types (and again after an
     // undo or a save changes the document value).
     if (!edited.has(inN) && document.activeElement !== inN) inN.value = String(d.n);
@@ -269,17 +281,52 @@ export function mount(panel, ctx) {
     return el('div', { class: 'anl-stat', dataset: { stat: key } }, [label + ' ', el('b', { text: value })]);
   }
 
+  /**
+   * What the document's limits did to the cut sets this run sampled, read from the run's own
+   * result (its CUTSETS_TRUNCATED warning carries the limits it applied), never from the
+   * headline now on screen: `{noneLeft, text}`, or null when nothing was cut. `noneLeft`: no
+   * cut set was left, so every statistic is 0 only because nothing was sampled.
+   */
+  function runLimits() {
+    const shell = window.ftaShell;
+    if (!result || result.method !== 'cutsets' || !result.cutsetsTruncated) return null;
+    if (!shell || typeof shell.limitsNote !== 'function') return null;
+    const warning = (result.warnings || []).find((w) => w && w.code === 'CUTSETS_TRUNCATED' && w.params);
+    if (!warning) return null;
+    const params = warning.params;
+    const by = (Array.isArray(params.by) ? params.by : []).filter((k) => k === 'order' || k === 'count' || k === 'cutoff');
+    if (!by.length) return null;
+    // From the number of cut sets the run sampled; a kept cut set of probability 0 is still a cut set.
+    const noneLeft = result.cutsetsKept === 0;
+    const limits = { maxOrder: params.maxOrder, maxCount: params.maxCount, cutoff: params.cutoff };
+    return { noneLeft, text: shell.limitsNote({ truncatedBy: by, limits, noneLeft }) };
+  }
+
   function paintStats() {
     clear(stats);
     if (!result) return;
+    const cut = runLimits();
+    if (cut && cut.noneLeft) {
+      // No cut set is left: every sample is 0 only because nothing was sampled.
+      stats.append(el('div', { class: 'anl-stat', dataset: { stat: 'none' } }, [
+        el('b', { text: t('limits.noneMark') }), ' ' + cut.text,
+      ]));
+      return;
+    }
+    const mark = cut ? ' (' + t('limits.mark') + ')' : '';
     stats.append(
       stat(t('unc.stat.mean'), fmt(result.mean), 'mean'),
       stat(t('unc.stat.median'), fmt(result.median), 'median'),
       stat(t('unc.stat.p05'), fmt(result.p05), 'p05'),
       stat(t('unc.stat.p95'), fmt(result.p95), 'p95'),
       stat(t('unc.stat.std'), fmt(result.std), 'std'),
-      stat(t('unc.stat.point'), fmt(result.pointEstimate), 'point')
+      stat(t('unc.stat.point'), fmt(result.pointEstimate) + mark, 'point')
     );
+    if (cut) {
+      const note = el('div', { class: 'anl-note', dataset: { role: 'limits-note' }, text: t('limits.mark') + ': ' + cut.text });
+      note.style.gridColumn = '1 / -1';
+      stats.append(note);
+    }
   }
 
   function chart() {
@@ -347,12 +394,13 @@ export function mount(panel, ctx) {
       root.appendChild(svg('line', { class: 'pct', x1: x, y1: T, x2: x, y2: T + h }));
     }
     const point = result.pointEstimate;
+    const cut = runLimits();
     if (point !== null && point !== undefined) {
       const x = xOf(point);
       root.appendChild(svg('line', { class: 'marker', x1: x, y1: T - 4, x2: x, y2: T + h }));
       const anchor = x > L + w * 0.75 ? 'end' : x < L + w * 0.25 ? 'start' : 'middle';
       root.appendChild(svg('text', { class: 'marker-label', x, y: T - 8, 'text-anchor': anchor },
-        t('unc.point') + ' ' + fmt(point)));
+        t('unc.point') + ' ' + fmt(point) + (cut ? ' (' + t('limits.mark') + ')' : '')));
     }
     return root;
   }
@@ -367,7 +415,7 @@ export function mount(panel, ctx) {
     ccfNote.hidden = !(result && result.ccfSampling);
     ccfNote.textContent = result && result.ccfSampling ? t('ccf.assume.sampling') : '';
     paintToolbar();
-    message.hidden = Boolean(result);
+    message.hidden = Boolean(result) || running;
     message.textContent = t('unc.notRun');
     paintStats();
     meta.hidden = !result;
@@ -383,7 +431,9 @@ export function mount(panel, ctx) {
       if (stale) extra.push(t('unc.staleNote'));
       meta.textContent = extra.join(' · ');
     }
-    const list = result ? (result.warnings || []).slice() : [];
+    const limitsNow = runLimits();
+    // With no cut set left the line above already says so; "values cover only the sets kept" would be false.
+    const list = result ? (result.warnings || []).filter((w) => !(limitsNow && limitsNow.noneLeft && w && w.code === 'CUTSETS_TRUNCATED')) : [];
     renderWarnings(ctx, warnings, list);
     if (result) {
       const certain = (result.certainEvents || []).length;
@@ -398,10 +448,22 @@ export function mount(panel, ctx) {
     // depends on): a histogram of one bar under "Std. deviation 0" looked
     // like a result. Say what is missing instead, and how to add it.
     const flat = Boolean(result) && (!(result.uncertainEvents || []).length || !(Number(result.std) > 0));
-    noSpread.hidden = !flat;
-    noSpread.textContent = flat ? t('unc.noSpread', { ef: DEFAULT_EF }) : '';
+    // With no cut set left the statistics line already says there is no value: neither the
+    // hint about a missing spread nor a chart of zeros is shown.
+    const cutNow = runLimits();
+    const noValue = Boolean(cutNow && cutNow.noneLeft);
+    noSpread.hidden = !flat || noValue;
+    // With uncertain events present, the missing spread is not for want of an uncertainty:
+    // they are outside the cut sets sampled, have no spread, or another event fixes the
+    // result. The pointer to the warnings is given only when a warning names such events.
+    const uncertain = Boolean(result && (result.uncertainEvents || []).length);
+    const notSampled = Boolean(result && (result.warnings || []).some((w) => w && w.code === 'MC_EVENT_NOT_SAMPLED'));
+    const setKey = notSampled ? 'unc.noSpreadSetWarn' : 'unc.noSpreadSet';
+    noSpread.textContent = flat && !noValue
+      ? (uncertain ? t(setKey) : t('unc.noSpread', { ef: DEFAULT_EF }))
+      : '';
     const figure = result && !flat ? chart() : null;
-    if (figure) chartBox.appendChild(figure);
+    if (figure && !noValue) chartBox.appendChild(figure);
   }
 
   runBtn.addEventListener('click', () => run());
@@ -431,10 +493,7 @@ export function mount(panel, ctx) {
     });
   }
 
-  const repaint = () => {
-    if (!running) paint();
-    else paintToolbar();
-  };
+  const repaint = () => paint();
   window.addEventListener('fta:language', repaint);
   // New / Open: the old document's run and typed inputs do not apply.
   const onDocument = () => {
@@ -451,12 +510,12 @@ export function mount(panel, ctx) {
 
   return {
     activate() {
-      if (!running) paint();
+      paint();
     },
     deactivate() {},
     onStale() {
       if (result) stale = true;
-      if (!running) paint();
+      paint();
     },
     dispose() {
       if (ticker) clearInterval(ticker);

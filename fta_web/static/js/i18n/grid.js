@@ -1,5 +1,5 @@
 /**
- * i18n/grid.js -- strings for the Grid tab (F3): the table of basic events, its
+ * i18n/grid.js -- strings for the Grid tab: the table of basic events, its
  * column headers, the Columns chooser, the paste summary and the reasons a pasted
  * row is refused. Unit symbols (h, /h, /y, FIT) are written in the tab itself; they
  * read the same in both languages. The source header is the short "Source" / "出典".

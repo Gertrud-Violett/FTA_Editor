@@ -3,13 +3,17 @@
 FTA Editor installer.
 
 Dependencies are declared once, in pyproject.toml. This script's only job is
-to get them into a venv with the best tool available:
+to install them with the best tool available:
 
-  1. uv, if it is on PATH      -- `uv sync --extra ...` (fast, lockfile-pinned)
-  2. plain pip, as a fallback  -- `pip install -r requirements.txt [-r fta_web/requirements.txt]`
+  1. uv, if it is on PATH      -- `uv sync --extra ...` (fast, lockfile-pinned);
+                                  uv creates and fills the project's `.venv`
+  2. plain pip, as a fallback  -- `pip install -r requirements.txt [-r fta_web/requirements.txt]`;
+                                  pip installs into the Python that runs this
+                                  script, so activate a virtual environment
+                                  first if you want one
 
-Either path leaves you with a normal venv; this script does not do anything
-you could not do by hand from the commands it prints.
+This script does not do anything you could not do by hand from the commands it
+prints.
 """
 
 import shutil

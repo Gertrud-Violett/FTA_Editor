@@ -1,4 +1,4 @@
-"""R191, BRIEF criterion 1: the editor version in the page and in the API (CR-20261115-version-in-ui).
+"""The editor version in the page and in the API.
 
 The page's ``<title>`` is exactly ``FTA Editor <version>``; the top bar holds exactly one
 ``<span id="app-version">`` whose text is ``v<version>``; ``GET /api/state`` has a top-level string
@@ -11,7 +11,7 @@ Two copies of ``report_docx`` can be loaded (``fta_web.report_docx`` and the bar
 ``create_app()`` and the blueprints import by bare name).  The monkeypatch below patches every loaded
 copy, so the tests do not depend on which of the two the page or the API reads.
 
-Runs in the default collection; ``verify`` of R191 ignores this folder until the feature is built (T1).
+Runs in the default collection; ``verify`` of R191 ignores this folder until the feature is built.
 """
 import html.parser
 import importlib

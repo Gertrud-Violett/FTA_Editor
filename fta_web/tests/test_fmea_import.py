@@ -1,5 +1,5 @@
 """
-FMEA import (1.7 workstream C): ``fta_web.fmea_import`` and ``/api/fmea/*``.
+FMEA import: ``fta_web.fmea_import`` and ``/api/fmea/*``.
 """
 import copy
 import json
@@ -108,7 +108,7 @@ def test_suggest_mapping_english():
         "cause": "Potential Cause(s) of Failure", "severity": "Sev", "occurrence": "Occ",
         "detection": "Det", "rpn": "RPN", "lambda": "λ (FIT)",
     }
-    assert fmea_import.suggest_lambda_unit("λ (FIT)") == "FIT"
+    assert fmea_import.header_lambda_unit("λ (FIT)") == "FIT"
 
 
 def test_suggest_mapping_japanese_and_fullwidth():
@@ -119,10 +119,10 @@ def test_suggest_mapping_japanese_and_fullwidth():
         "severity": "厳しさ", "occurrence": "発生頻度", "detection": "検出度",
         "lambda": "故障率 [/年]",
     }
-    assert fmea_import.suggest_lambda_unit(mapping["lambda"]) == "y"
+    assert fmea_import.header_lambda_unit(mapping["lambda"]) == "y"
 
 
-#: A sheet whose λ column is FIT without saying so (the values give it away).
+#: A sheet whose λ column is FIT without saying so: the program does not guess it from the values.
 FIT_CSV = (
     "ID,Item,Failure Mode,Severity,Occurrence,Detection,Lambda\n"
     "P-1,Pump,Seal leak,7,4,3,120\n"
@@ -130,26 +130,20 @@ FIT_CSV = (
 )
 
 
-@pytest.mark.parametrize("header, values, unit", [
-    ("Lambda", [120, 45], "FIT"),                 # the sample sheet: FIT
-    ("Lambda", ["120", "45", ""], "FIT"),         # text cells, blanks ignored
-    ("Failure rate", [1.0, 3.0], "FIT"),          # median exactly 1
-    ("Lambda", [0.5, 0.01, 0.02], "y"),           # 1e-3 <= median < 1
-    ("Lambda", [1e-3], "y"),
-    ("Lambda", [1e-6, 2e-6, 5.0], "h"),           # the median decides, not the max
-    ("Lambda", [], "h"),
-    ("Lambda", ["n/a", None], "h"),
-    ("λ [/h]", [120, 45], "h"),                   # an explicit header unit wins
-    ("λ per hour", [120], "h"),
-    ("rate (1/hr)", [120], "h"),
-    ("λ (FIT)", [1e-6], "FIT"),
-    ("故障率(FIT)", [0.5], "FIT"),
-    ("故障率 [/年]", [120], "y"),
-    ("rate per year", [5.0], "y"),
-    ("故障率 [/時間]", [120], "h"),
+@pytest.mark.parametrize("header, unit", [
+    ("Lambda", None),                             # the sample sheet: the size of its values says nothing
+    ("Failure rate", None),
+    ("λ [/h]", "h"),
+    ("λ per hour", "h"),
+    ("rate (1/hr)", "h"),
+    ("λ (FIT)", "FIT"),
+    ("故障率(FIT)", "FIT"),
+    ("故障率 [/年]", "y"),
+    ("rate per year", "y"),
+    ("故障率 [/時間]", "h"),
 ])
-def test_suggest_lambda_unit_from_header_then_magnitude(header, values, unit):
-    assert fmea_import.suggest_lambda_unit(header, values) == unit
+def test_the_lambda_unit_comes_from_the_header_only(header, unit):
+    assert fmea_import.header_lambda_unit(header) == unit
 
 
 def test_suggest_mapping_never_reuses_a_column():
@@ -273,6 +267,26 @@ def test_bad_rows_are_skipped_with_reasons(tmp_path):
     json.dumps(result)  # JSON-safe
 
 
+def test_marked_digits_in_a_number_cell_refuse_the_row(tmp_path):
+    """A footnote mark or a circled number must not be folded into the digits of a rate, a rank or an RPN."""
+    text = ("ID,Item,Mode,Severity,RPN,Rate\n"
+            "A,Pump,Leak,5,,5e-7\u00b9\n"
+            "B,Pump,Leak2,1\u2070,,\n"
+            "C,Pump,Leak3,5,9\u2461,\n"
+            "D,Pump,Leak4,5,,0.02\u3251\n"
+            "E,Pump,Ok,5,,5e-7\n")
+    table, mapping = rows_of(tmp_path, text)
+    tree = fresh_tree()
+    result = run(tree, table, mapping)
+    reasons = [(s["row"], s["reason"]) for s in result["skipped"]]
+    assert reasons == [(2, "invalidLambda"), (3, "invalidRank"), (4, "invalidRpn"), (5, "invalidLambda")]
+    assert result["created"] == ["root_0"]
+
+
+def test_full_width_digits_in_a_number_cell_are_still_read():
+    assert fmea_import._number("\uff15\uff0e\uff10") == 5.0
+
+
 def test_key_from_item_and_mode_and_rpn_computed(tmp_path):
     table, mapping = rows_of(tmp_path, "Item,Mode,S,O,D\nPump,Leak,2,3,4\n")
     tree = fresh_tree()
@@ -334,16 +348,16 @@ def test_preview_route(client, tmp_path):
     payload = body(response)
     assert payload["rowCount"] == 3 and len(payload["rows"]) == 3
     assert payload["suggestedMapping"]["id"] == "FMEA ID"
-    assert payload["suggestedLambdaUnit"] == "h"
+    assert payload["columnUnit"] == {}
     assert payload["occurrenceTable"] == AIAG_OCCURRENCE_TABLE
     assert payload["name"] == "fmea.csv"
 
 
-def test_preview_suggests_fit_from_the_values(client, tmp_path):
+def test_preview_names_no_unit_from_the_values(client, tmp_path):
     path = write(tmp_path, "fit.csv", FIT_CSV)
     payload = body(client.post("/api/fmea/preview", json={"path": str(path)}))
     assert payload["suggestedMapping"]["lambda"] == "Lambda"
-    assert payload["suggestedLambdaUnit"] == "FIT"
+    assert payload["columnUnit"] == {}
 
 
 def test_fit_values_imported_per_hour_are_flagged_by_validation(tmp_path):

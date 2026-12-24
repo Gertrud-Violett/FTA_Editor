@@ -1,6 +1,6 @@
-"""F4 BRIEF criterion 4 (FN-55): a factor f scales the event's main parameter.
+"""A factor f scales the event's main parameter.
 
-``POST /api/whatif`` (DESIGN 3 and 4): f multiplies lambda for ``rate``, ``standby``
+``POST /api/whatif``: f multiplies lambda for ``rate``, ``standby``
 and ``repairable`` and q for ``fixed``, as Monte Carlo does
 (``uncertainty._q_function``); q then follows from the model; a raw q above 1 is set
 to 1 and ``clamped`` is true; T, tau and mu are never scaled. A factor on a member of
@@ -8,7 +8,7 @@ an applied CCF group applies to every member of the group (one group factor), an
 rows say so (``groupId``, ``viaGroup``).
 
 Every expected number is a hand calculation (the derivation is in the comment of the
-case); none comes from running F4 code. Until the route exists each test fails on
+case); none comes from running the product code. Until the route exists each test fails on
 the 404 of ``POST /api/whatif`` and on nothing else.
 """
 import pytest
@@ -21,7 +21,7 @@ REL = 1e-9
 #:
 #: rate, lambda 1e-5 /h, T 1000 h.  nominal q = 1 - exp(-1e-5 * 1000) = 1 - exp(-0.01)
 #:   = 0.009950166250831947.  f = 10: lambda 1e-4, q = 1 - exp(-0.1) = 0.0951625819640404
-#:   (SPEC FN-55: 0.0951626).  f = 0.01: lambda 1e-7, q = 1 - exp(-1e-4) = 9.9995000166663e-5.
+#:   (0.0951626 rounded).  f = 0.01: lambda 1e-7, q = 1 - exp(-1e-4) = 9.9995000166663e-5.
 #:   f = 100: lambda 1e-3, q = 1 - exp(-1) = 0.6321205588285577.
 #: standby, lambda 1e-4 /h, tau 100 h.  q = min(1, lambda tau / 2); nominal 1e-4 * 100 / 2 = 5e-3.
 #:   f = 10: lambda 1e-3, q = 1e-3 * 100 / 2 = 0.05.  f = 100: 1e-2 * 100 / 2 = 0.5.
@@ -69,7 +69,7 @@ def test_the_main_parameter_is_scaled_and_q_follows_from_the_model(
 
 
 def test_rate_lambda_1e_5_t_1000_f_10_gives_q_0_0951626_to_the_spec_tolerance(models):
-    """SPEC FN-55 / BRIEF 4: q = 1 - exp(-0.1) = 0.0951626, relative 1e-6."""
+    """q = 1 - exp(-0.1) = 0.0951626, relative 1e-6."""
     row = W.row_of(models.whatif_ok({"RATE": 10}), "RATE")
     assert row["q"] == W.rel(0.0951626, 1e-6)
     assert row["nominalQ"] == W.rel(0.00995017, 1e-6)
@@ -192,7 +192,7 @@ GROUP_ROW_KEYS = {"id", "name", "model", "members"}
 
 
 def test_f_10_on_member_a_of_r1_scales_both_members(r1):
-    """R1: Q_t 1e-3, f = 10 -> Q_t 1e-2 for A and for B (the rows show the total Q_t, not
+    """R1 (the reference tree of ``whatif_support``): Q_t 1e-3, f = 10 -> Q_t 1e-2 for A and for B (the rows show the total Q_t, not
     the independent part 9e-3); both carry the group id; B is there because of the group."""
     body = r1.whatif_ok({"A": 10})
     assert [r["id"] for r in body["events"]] == ["A", "B"]
@@ -303,7 +303,7 @@ def test_the_clamp_comes_before_the_beta_split_for_a_group(api):
 
 
 def test_members_of_a_group_that_is_not_applied_are_ordinary_events(api):
-    """B has q 2e-3, A 1e-3: FN-33 does not apply the group, so there is no group factor.
+    """B has q 2e-3, A 1e-3: the lint does not apply the group, so there is no group factor.
 
     {A: 10, B: 5} is accepted: A 1e-2, B 2e-3 * 5 = 1e-2, AND = 1e-4 (tree walk, OR with C = 0).
     Baseline 1e-3 * 2e-3 = 2e-6."""
@@ -322,7 +322,7 @@ def test_groups_is_always_present_and_empty_when_no_group_applies(models):
     assert body["groups"] == []
 
 
-# ------------------------------------------- standby: the clamp at the edges (T1 round 1)
+# ------------------------------------------- standby: the clamp at the edges
 
 
 def test_standby_with_a_raw_q_above_one_at_factor_1_is_clamped(api):

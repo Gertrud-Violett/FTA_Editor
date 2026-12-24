@@ -1,16 +1,16 @@
-"""F3 acceptance tests (T0): the vector file ``fixtures/number_inputs.json`` (FN-46).
+"""Acceptance tests of the vector file ``fixtures/number_inputs.json``.
 
-* the file itself: at least 30 inputs, every column, every row of FN-46's second
-  table with the result the specification states (written out here, from SPEC 4.4,
+* the file itself: at least 30 inputs, every column, every row of the second
+    table of the number-reading rule with the result stated there (written out here,
   so the file is checked against the text and not against itself);
 * the file against the parsers that exist today, run under Node (the way the
   b2b ``numfmt:js`` row runs ``numfmt.js``): ``parseNumberText`` for beta, alpha_k
   and q, ``parseNumber`` (from its source text, the Quantification tab's reader) with
-  the field ranges for lambda, T, tau, mu. These checks pass before and after F3: they keep
+  the field ranges for lambda, T, tau, mu. These checks pass with or without the grid: they keep
   the vectors true to what the fields do;
 * the file against the server validators of ``/api/grid/paste``: a number the vectors accept
   is accepted, a plain number they refuse for its range is refused (answers 400, nothing applied).
-  These fail until T1.
+  These need the grid paste endpoint.
 
 The GUI part (typing each input into the field, into the cell, pasting it) is ``s_grid.js``.
 """
@@ -35,7 +35,7 @@ COLUMNS = ["q", "lambda", "T", "tau", "mu", "beta", "alpha_k"]
 SERVER_COLUMNS = ["q", "lambda", "T", "tau", "mu"]
 ROLE = {"q": "fixed", "lambda": "rate", "T": "rate", "tau": "standby", "mu": "repairable"}
 
-# SPEC 4.4 FN-46, "Inputs on which the two parsers disagree": None = refused, a number = accepted with that value.
+# The inputs on which the two parsers disagree: None = refused, a number = accepted with that value.
 SPEC_TABLE = {
     "1e-400": {"q": None, "beta": None, "alpha_k": None, "lambda": 0.0, "mu": 0.0, "T": None, "tau": None},
     "5%": {"q": 0.05, "beta": 0.05, "alpha_k": 0.05, "lambda": None, "mu": None, "T": None, "tau": None},
@@ -184,8 +184,8 @@ def parsed():
 
 @pytest.mark.parametrize("column", ["beta", "alpha_k"])
 def test_beta_and_alpha_k_columns_equal_parse_number_text_with_range_0_to_1(parsed, column):
-    """The CCF fields read with parseNumberText (SPEC FN-46 table); the GUI check in the CCF tab
-    is added when F2 / F2A are merged, until then this is the check (BRIEF Interfaces)."""
+    """The CCF fields read with parseNumberText; the GUI check in the CCF tab
+    is left to the GUI tests, so this is the check here."""
     data, now = parsed
     bad = []
     for item, got in zip(data["inputs"], now[column]):
@@ -207,7 +207,7 @@ def test_the_other_columns_equal_what_the_existing_readers_do_today(parsed, colu
 
 
 # ---------------------------------------------------------------------------
-# the vectors against the server validators (/api/grid/paste): fail until T1
+# the vectors against the server validators (/api/grid/paste): they need the grid paste endpoint
 # ---------------------------------------------------------------------------
 
 

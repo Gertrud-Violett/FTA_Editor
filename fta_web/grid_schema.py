@@ -1,10 +1,10 @@
 """
-Validators and constants of ``POST /api/grid/paste`` (F3, FN-70 grid fields).
+Validators and constants of ``POST /api/grid/paste``.
 
 The grid endpoint reads numbers in one way only: a finite JSON number inside the
 range of its field, through :func:`strict_input.number_field`. A string, a bool,
 ``null``, ``NaN`` or an infinity is never converted: the browser has already read
-the clipboard text with the field's own parser (FN-46), so anything but a number
+the clipboard text with the field's own parser, so anything but a number
 here means a broken client and answers ``INVALID_FIELD`` (400) naming the field.
 
 ``validate_grid_q``         q, a probability in [0, 1]
@@ -26,10 +26,10 @@ try:  # normal package import: ``import fta_web.grid_schema``
 except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
     from strict_input import number_field  # type: ignore[no-redef]
 
-#: The most rows one paste may hold (FN-50). More is refused whole.
+#: The most rows one paste may hold. More is refused whole.
 MAX_PASTE_ROWS = 2000
 
-#: The keys of a row's ``cells``, in table order (UI-9).
+#: The keys of a row's ``cells``, in table order.
 GRID_COLUMNS: Tuple[str, ...] = (
     "id", "name", "model", "lambda", "T", "tau", "mu", "q", "source", "tags",
 )
@@ -41,7 +41,7 @@ NUMBER_COLUMNS: Tuple[str, ...] = ("lambda", "T", "tau", "mu", "q")
 #: The quantification models a ``model`` cell may name.
 MODELS: Tuple[str, ...] = ("fixed", "rate", "standby", "repairable")
 
-#: Which models use a number column (DESIGN section 3). q is not listed: it is
+#: Which models use a number column. q is not listed: it is
 #: written only on ``fixed`` and computed on every other model.
 USED_BY_MODEL: Dict[str, Tuple[str, ...]] = {
     "lambda": ("rate", "standby", "repairable"),

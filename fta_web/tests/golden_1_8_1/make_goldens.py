@@ -1,4 +1,4 @@
-"""Regenerate the FN-28 golden outputs from the 1.8.1 release commit.
+"""Regenerate the golden outputs of the files without CCF groups from the 1.8.1 release commit.
 
     uv run --frozen python fta_web/tests/golden_1_8_1/make_goldens.py <release-worktree>
 

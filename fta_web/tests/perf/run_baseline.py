@@ -1,20 +1,20 @@
-"""Measure the 1.8.1 baselines of SPEC section 4 and write baseline-1.8.1.json.
+"""Measure the 1.8.1 baselines and write baseline-1.8.1.json.
 
-Runs ``baseline_inprocess.py`` (PERF-2, PERF-5, PERF-8 in-process) and
-``baseline_browser.js`` (PERF-6, PERF-7, PERF-8 browser) against a detached
+Runs ``baseline_inprocess.py`` (result keys PERF-2, PERF-5, PERF-8 in-process) and
+``baseline_browser.js`` (result keys PERF-6, PERF-7, PERF-8 browser) against a detached
 worktree at the final release commit, with the fixtures of this branch passed by
 path, then merges both results (all runs, medians, conditions, machine, commit)::
 
     git worktree add --detach .worktrees/rel-181 <release commit>      # main folder
     (cd .worktrees/rel-181 && uv sync --frozen --extra all --extra test)
-    cd <f-0 worktree>
+    cd <feature worktree>
     uv run --frozen python fta_web/tests/perf/run_baseline.py \
         --release .worktrees/rel-181 --commit <release commit> \
-        --out <main folder>/.division/artifacts/perf/baseline-1.8.1.json
+        --out fta_web/tests/_perf_out/baseline-1.8.1.json
 
 Nothing else CPU-heavy should run on the PC during the measurement. The browser
 part needs ``npm ci`` in ``fta_web/tests/gui`` (Playwright) and port 8780 free.
-Nothing is asserted: the Director sets the bounds from these numbers (SPEC 4).
+Nothing is asserted: the numbers are for choosing the performance bounds.
 """
 import argparse
 import datetime
@@ -100,7 +100,7 @@ def main():
                     "note": "measurement PC (Windows 11); the release worktree and the fixtures sit under a Dropbox folder"})
     result = {
         "schema": 1,
-        "purpose": "1.8.1 baselines for the Director's one-time PERF adjustment (SPEC section 4, OQ-17); no bound asserted",
+        "purpose": "1.8.1 baselines for setting the performance bounds; no bound asserted",
         "release": {"commit": args.commit, "describe": git(release, "describe", "--tags", "--always")},
         "measuredAt": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "conditions": {

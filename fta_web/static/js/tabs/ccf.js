@@ -1,5 +1,5 @@
 /**
- * tabs/ccf.js -- the CCF groups tab (F2, F2A): common-cause failure groups with
+ * tabs/ccf.js -- the CCF groups tab: common-cause failure groups with
  * the beta factor or, for 2 to 4 members, the alpha factors.
  *
  * Layout: a toolbar ("New group from selection", "Add selected events"), the
@@ -21,7 +21,7 @@
  * no default, so nobody ends up with an engineering assumption they did not
  * make.
  *
- * Alpha model (F2A): alpha1..alphaM (M = members) are read the same way and sent
+ * Alpha model: alpha1..alphaM (M = members) are read the same way and sent
  * together by "Save α values" (one request, one undo step); the testing scheme
  * has no preselected value. Choosing the other model in the selector of a saved
  * group only changes what the editor shows: the one PATCH that switches the
@@ -43,7 +43,7 @@ const SOURCE = 'ccf';
 const STALE_DELAY_MS = 400;
 const ASSUMPTIONS = ['model', 'qt', 'beta', 'split', 'headline', 'sampling'];
 const COLUMNS = ['name', 'model', 'params', 'members', 'source', 'status'];
-const ALPHA_FIELDS = 4; // an alpha group has 2 to 4 members (FN-43)
+const ALPHA_FIELDS = 4; // an alpha group has 2 to 4 members
 // The sum rule of fta_web/ccf.py (ALPHA_SUM_EXACT, ALPHA_SUM_TOLERANCE, ALPHA_SUM_SLACK).
 const SUM_EXACT = 1e-9 + 1e-15;
 const SUM_TOLERANCE = 1e-3 + 1e-15;
@@ -105,7 +105,7 @@ export function readBeta(raw) {
   return { ok: true, value: read.value, text: read.text };
 }
 
-/** Read a typed alpha_k: the same rule as beta (FN-46, a number from 0 to 1). */
+/** Read a typed alpha_k: the same rule as beta (a number from 0 to 1). */
 export const readAlpha = readBeta;
 
 /**
@@ -157,6 +157,8 @@ export function mount(panel, ctx) {
   let active = false;
   let disposed = false;
   let pendingSelect = null;
+  // true from the click on Create until its answer: a second click must not make a second group
+  let creating = false;
   let editorKey = '';
 
   const root = el('div', { class: 'anl anl-ccf', dataset: { tab: 'ccf' }, role: 'region' });
@@ -176,6 +178,10 @@ export function mount(panel, ctx) {
 
   // ---- helpers ---------------------------------------------------------------------
   const current = () => groups.find((g) => g.id === selectedId) || null;
+
+  function membersOf(group) {
+    return (Array.isArray(group.members) ? group.members : []).map(String);
+  }
 
   function selectedLeaves() {
     const ids = typeof ctx.selection === 'function' ? ctx.selection() : [];
@@ -297,9 +303,15 @@ export function mount(panel, ctx) {
   }
 
   /** PATCH one group; the response repaints. `field` names the editor field an error belongs to. */
-  function patchGroup(groupId, body, field) {
+  function patchGroup(groupId, bodyOrBuild, field) {
     return send(async () => {
+      let body = bodyOrBuild;
       try {
+        // A function builds the body from the group as it is when the write starts, after the writes before it.
+        if (typeof bodyOrBuild === 'function') {
+          body = bodyOrBuild(groups.find((g) => String(g.id) === String(groupId)) || null);
+          if (!body) return null;
+        }
         const res = await ctx.api.patch('/ccf/groups/' + encodeURIComponent(groupId), body);
         applyResponse(res);
         if (body && body.members && groupId === selectedId) highlightGroup(); // the marks follow the new member list
@@ -469,7 +481,8 @@ export function mount(panel, ctx) {
     const { afterEnter, keepBaseline } = extra || {};
     const input = el('input', Object.assign({ type: 'text', autocomplete: 'off', dataset: { field: key } }, attrs || {}));
     input.value = baseline;
-    const state = { baseline, last: baseline }; // `last`: the text read most recently
+    // A single-line input drops line breaks, so the baseline is what the control holds, not the stored text.
+    const state = { baseline: input.value, last: input.value }; // `last`: the text read most recently
     input.addEventListener('input', () => setInvalid(input, ''));
     const finish = () => {
       const raw = input.value;
@@ -719,7 +732,7 @@ export function mount(panel, ctx) {
       sourceInput = textInput('source', group.source ? String(group.source) : '', (raw) => ({ ok: true, value: raw.trim() }),
         (value) => patchGroup(gid, { source: value }, 'source'), {});
       membersEl = membersList(ids, Array.isArray(group.memberNames) ? group.memberNames : null, (memberId) => {
-        patchGroup(gid, { members: ids.filter((m) => m !== memberId) }, 'members');
+        patchGroup(gid, (now) => (now ? { members: membersOf(now).filter((m) => m !== memberId) } : null), 'members');
       });
     }
 
@@ -863,7 +876,7 @@ export function mount(panel, ctx) {
   }
 
   function createDraft() {
-    if (!draft) return;
+    if (!draft || creating) return;
     const name = draft.name.trim();
     const body = { name, model: draft.model, members: draft.members.slice(), source: draft.source.trim() };
     if (draft.model === 'alpha') {
@@ -877,6 +890,7 @@ export function mount(panel, ctx) {
       body.beta = beta.value;
     }
     if (!name) return;
+    creating = true;
     send(async () => {
       try {
         const res = await ctx.api.post('/ccf/groups', body);
@@ -889,6 +903,8 @@ export function mount(panel, ctx) {
         ctx.toast(t('ccf.created', { name: res.group ? res.group.name : name }), 'info');
       } catch (err) {
         showFieldError(err, 'name');
+      } finally {
+        creating = false;
       }
     });
   }
@@ -921,10 +937,13 @@ export function mount(panel, ctx) {
     }
     const group = current();
     if (!group) return;
-    const existing = (Array.isArray(group.members) ? group.members : []).map(String);
-    const added = leaves.filter((leaf) => !existing.includes(leaf));
-    if (!added.length) return;
-    patchGroup(group.id, { members: existing.concat(added) }, 'members');
+    if (!leaves.some((leaf) => !membersOf(group).includes(leaf))) return;
+    patchGroup(group.id, (now) => {
+      if (!now) return null;
+      const existing = membersOf(now);
+      const added = leaves.filter((leaf) => !existing.includes(leaf));
+      return added.length ? { members: existing.concat(added) } : null;
+    }, 'members');
   }
 
   // ---- events ----------------------------------------------------------------------------
@@ -953,6 +972,9 @@ export function mount(panel, ctx) {
     if (gid === null) return;
     event.preventDefault();
     selectGroup(gid);
+    // the table was drawn again: the row that was in focus is gone
+    const again = tableWrap.querySelector('tr[data-id="' + CSS.escape(gid) + '"]');
+    if (again) again.focus();
   });
 
   // A rebuild that waited for a text field to lose the focus is tried again here.
@@ -990,6 +1012,12 @@ export function mount(panel, ctx) {
   window.addEventListener('fta:language', onLanguage);
   window.addEventListener('fta:document', onDocument);
   window.addEventListener('fta:tab-request', onTabRequest);
+  // Save and the exports wait for the writes of this tab (the shell has already blurred the field being typed in).
+  const onFlush = (event) => {
+    const detail = event && event.detail;
+    if (detail && Array.isArray(detail.promises)) detail.promises.push(pending);
+  };
+  window.addEventListener('fta:flush', onFlush);
   const unSig = typeof ctx.onAdvanced === 'function' ? ctx.onAdvanced(() => paint()) : null;
 
   paint();
@@ -1016,6 +1044,7 @@ export function mount(panel, ctx) {
       window.removeEventListener('fta:language', onLanguage);
       window.removeEventListener('fta:document', onDocument);
       window.removeEventListener('fta:tab-request', onTabRequest);
+      window.removeEventListener('fta:flush', onFlush);
       if (typeof unSig === 'function') unSig();
       ctx.clearHighlight(SOURCE);
       root.remove();

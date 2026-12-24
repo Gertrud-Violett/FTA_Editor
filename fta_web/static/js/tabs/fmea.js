@@ -1,5 +1,5 @@
 /**
- * tabs/fmea.js -- the FMEA import tab (1.7, workstream C).
+ * tabs/fmea.js -- the FMEA import tab.
  *
  * 1. File: "Choose file…" opens the server-side file dialog
  *    (ctx.pickPath({mode: 'open', extensions: ['.csv', '.xlsx']})); a path can
@@ -27,7 +27,7 @@ const FIELDS = Object.freeze([
   'id', 'item', 'mode', 'cause', 'severity', 'occurrence', 'detection', 'rpn', 'lambda',
 ]);
 const KEY_FIELDS = Object.freeze(['id', 'item', 'mode']);
-const UNITS = Object.freeze(['h', 'y', 'FIT']);
+const UNITS = Object.freeze(['h', 'y', 'FIT', 'FPMH']);
 const RANKS = Object.freeze(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
 const MAX_SKIPPED_SHOWN = 200;
 const MAX_NOT_IN_SHEET_NAMES = 10;
@@ -103,7 +103,7 @@ const CSS = `
 `;
 
 /** Divide a λ typed in this unit by the divisor to get a rate per hour. */
-const UNIT_DIVISOR = Object.freeze({ h: 1, y: 8760, FIT: 1e9 });
+const UNIT_DIVISOR = Object.freeze({ h: 1, y: 8760, FIT: 1e9, FPMH: 1e6 });
 /** A failure rate above this (per hour) is almost certainly in the wrong unit. */
 export const LAMBDA_HIGH_PER_HOUR = 1e-2;
 
@@ -118,26 +118,24 @@ export function cellNumber(value) {
 
 /**
  * Plausibility of the chosen λ unit for the mapped λ values (the preview rows).
- * Returns {high, differs}: high = {max, perHour, suggest} when the largest
- * value converted with the chosen unit exceeds LAMBDA_HIGH_PER_HOUR (suggest: FIT for
- * values >= 1, else /y; null when that is already the unit), differs = the
- * server's suggested unit when it is not the chosen one. Advisory only: the
- * import is never blocked (120 FIT stored as 120/h gives q = 1 silently).
+ * Returns {high}: high = {max, perHour, suggest} when the largest value converted with
+ * the chosen unit exceeds LAMBDA_HIGH_PER_HOUR (suggest: the unit the λ header names when it
+ * is not the chosen one, else null: the size of the values never names a unit); null without
+ * a chosen unit. `values` are numbers or preview cells; `headerUnit` is the unit the header
+ * names or null. Advisory only: it never blocks the import.
  */
-export function lambdaUnitCheck(values, unit, suggested) {
+export function lambdaUnitCheck(values, unit, headerUnit) {
   const nums = (values || []).map(cellNumber).filter((v) => Number.isFinite(v) && v > 0);
-  const divisor = UNIT_DIVISOR[unit] || 1;
   let high = null;
-  if (nums.length) {
+  if (nums.length && UNIT_DIVISOR[unit]) {
     const max = Math.max(...nums);
-    const perHour = max / divisor;
+    const perHour = max / UNIT_DIVISOR[unit];
     if (perHour > LAMBDA_HIGH_PER_HOUR) {
-      const guess = max >= 1 ? 'FIT' : 'y';
-      high = { max, perHour, suggest: guess === unit ? null : guess };
+      const named = UNIT_DIVISOR[headerUnit] && headerUnit !== unit ? headerUnit : null;
+      high = { max, perHour, suggest: named };
     }
   }
-  const differs = suggested && UNIT_DIVISOR[suggested] && suggested !== unit ? suggested : null;
-  return { high, differs };
+  return { high };
 }
 
 function registerStrings() {
@@ -160,7 +158,8 @@ export function mount(panel, ctx) {
     preview: null, // /fmea/preview payload
     sheet: null,
     mapping: {},
-    lambdaUnit: 'h',
+    lambdaUnit: '', // '' until the header names one or the user chooses
+    handUnits: {}, // {column: unit the user chose for it}
     parentId: null,
     parentExplicit: false,
     update: true,
@@ -249,7 +248,8 @@ export function mount(panel, ctx) {
       state.preview = res;
       state.sheet = res.sheet || null;
       state.mapping = { ...(res.suggestedMapping || {}) };
-      state.lambdaUnit = UNITS.includes(res.suggestedLambdaUnit) ? res.suggestedLambdaUnit : 'h';
+      state.handUnits = {};
+      state.lambdaUnit = columnUnit(state.mapping.lambda, res);
       if (fresh || !state.occTouched) {
         state.occ = { ...(res.occurrenceTable || AIAG_DEFAULT) };
         state.occInvalid = new Set();
@@ -284,12 +284,13 @@ export function mount(panel, ctx) {
   function refreshImportButton() {
     if (!importButton) return;
     importButton.disabled =
-      state.busy || !state.preview || !keyMapped() || state.occInvalid.size > 0 || !defaultParent();
+      state.busy || !state.preview || !keyMapped() || state.occInvalid.size > 0 || !defaultParent() ||
+      unitMissing();
     importButton.textContent = state.busy ? t('fmea.importing') : t('fmea.import');
   }
 
   async function runImport() {
-    if (!state.preview || !keyMapped() || state.occInvalid.size) return;
+    if (!state.preview || !keyMapped() || state.occInvalid.size || unitMissing()) return;
     const parentId = defaultParent();
     if (!parentId) return;
     state.parentId = parentId;
@@ -303,11 +304,11 @@ export function mount(panel, ctx) {
       const body = {
         path: state.path,
         mapping,
-        lambdaUnit: state.lambdaUnit,
         parentId,
         update: Boolean(state.update),
         occurrenceTable,
       };
+      if (state.lambdaUnit && mapping.lambda) body.lambdaUnit = state.lambdaUnit;
       if (state.sheet) body.sheet = state.sheet;
       const res = await ctx.api.post('/fmea/import', body);
       if (res && res.tree) store.applyMutation(res);
@@ -432,8 +433,14 @@ export function mount(panel, ctx) {
             th.classList.toggle('is-mapped', Object.values(state.mapping).includes(th.textContent));
           }
           keyHint.hidden = keyMapped();
+          if (field === 'lambda') {
+            // The unit follows the picked column: the one the user chose for it by hand,
+            // else the one its header spells, else none.
+            state.lambdaUnit = columnUnit(select.value, state.preview);
+            if (unitSelect) unitSelect.value = state.lambdaUnit;
+            paintUnitWarning();
+          }
           refreshImportButton();
-          if (field === 'lambda') paintUnitWarning();
         });
         return el('label', {}, [t('fmea.field.' + field), select]);
       })
@@ -493,35 +500,64 @@ export function mount(panel, ctx) {
     ]);
   }
 
-  /** The mapped λ column's preview values. */
+  /**
+   * The mapped λ column's values to judge the unit by: the server's largest number of the
+   * column, read as the import reads it ('2,500' is 2500), else the preview cells.
+   */
   function lambdaValues() {
     const preview = state.preview;
     const column = state.mapping.lambda;
     if (!preview || !column) return [];
+    const maxima = preview.columnMax;
+    if (maxima && typeof maxima === 'object') {
+      return Number.isFinite(maxima[column]) ? [maxima[column]] : [];
+    }
     const index = (preview.columns || []).indexOf(column);
     if (index < 0) return [];
     return (preview.rows || []).map((cells) => (Array.isArray(cells) ? cells[index] : undefined));
   }
 
+  /** The unit to preselect for `column`: the user's own choice for it, else the one its header spells. */
+  function columnUnit(column, preview) {
+    if (!column) return '';
+    if (state.handUnits[column]) return state.handUnits[column];
+    const named = headerUnit(column, preview);
+    return named || '';
+  }
+
+  /** The unit the header of `column` spells (the server's columnUnit), else ''. */
+  function headerUnit(column, preview) {
+    const units = preview && preview.columnUnit;
+    const unit = units && typeof units === 'object' ? units[column] : '';
+    return UNITS.includes(unit) ? unit : '';
+  }
+
+  /** True while a λ column is mapped and no unit is chosen: Import stays off. */
+  function unitMissing() {
+    return Boolean(state.mapping.lambda) && !state.lambdaUnit;
+  }
+
   let unitWarning = null;
+  let unitSelect = null;
+  let unitNote = null;
+  let unitMissingLine = null;
   function paintUnitWarning() {
     if (!unitWarning) return;
     const unit = state.lambdaUnit;
-    const suggested = state.preview ? state.preview.suggestedLambdaUnit : null;
-    const check = lambdaUnitCheck(lambdaValues(), unit, suggested);
+    const column = state.mapping.lambda;
+    const named = headerUnit(column, state.preview);
+    unitMissingLine.hidden = !unitMissing();
+    unitNote.hidden = !(unit && named === unit && !state.handUnits[column]);
+    const check = lambdaUnitCheck(lambdaValues(), unit, named);
     const unitLabel = (u) => t('fmea.unit.' + u);
-    const lines = [];
+    let text = '';
     if (check.high) {
       const vars = { max: ctx.fmt.prob(check.high.max), perHour: ctx.fmt.prob(check.high.perHour), unit: unitLabel(unit) };
-      let text = t(unit === 'h' ? 'fmea.lambdaHighH' : 'fmea.lambdaHigh', vars);
+      text = t(unit === 'h' ? 'fmea.lambdaHighH' : 'fmea.lambdaHigh', vars);
       if (check.high.suggest) text += ' ' + t('fmea.lambdaHighSuggest', { suggest: unitLabel(check.high.suggest) });
-      lines.push(text);
     }
-    if (check.differs && !(check.high && check.high.suggest === check.differs)) {
-      lines.push(t('fmea.unitDiffers', { suggested: unitLabel(check.differs), chosen: unitLabel(unit) }));
-    }
-    unitWarning.textContent = lines.join(' ');
-    unitWarning.hidden = !lines.length;
+    unitWarning.textContent = text;
+    unitWarning.hidden = !text;
   }
 
   let parentSelect = null;
@@ -549,16 +585,26 @@ export function mount(panel, ctx) {
       state.parentId = parentSelect.value;
       state.parentExplicit = true;
     });
-    const unitSelect = el(
+    unitSelect = el(
       'select',
       { 'aria-label': t('fmea.lambdaUnit') },
-      UNITS.map((u) => el('option', { value: u, text: t('fmea.unit.' + u) }))
+      [
+        el('option', { value: '', text: t('fmea.unitChoose') }),
+        ...UNITS.map((u) => el('option', { value: u, text: t('fmea.unit.' + u) })),
+      ]
     );
     unitSelect.value = state.lambdaUnit;
     unitSelect.addEventListener('change', () => {
       state.lambdaUnit = unitSelect.value;
+      if (state.mapping.lambda) {
+        if (unitSelect.value) state.handUnits[state.mapping.lambda] = unitSelect.value;
+        else delete state.handUnits[state.mapping.lambda];
+      }
       paintUnitWarning();
+      refreshImportButton();
     });
+    unitNote = el('p', { class: 'fmea-hint fmea-unit-note', text: t('fmea.unitFromHeader') });
+    unitMissingLine = el('p', { class: 'fmea-msg is-error fmea-unit-missing', role: 'status', text: t('fmea.unitMissing') });
     unitWarning = el('p', { class: 'fmea-msg is-warn fmea-unit-warning', role: 'status', 'aria-live': 'polite' });
     paintUnitWarning();
     const update = el('input', { type: 'checkbox' });
@@ -573,6 +619,8 @@ export function mount(panel, ctx) {
       el('label', {}, [t('fmea.parent'), parentSelect]),
       el('p', { class: 'fmea-hint', text: t('fmea.parentHint') }),
       el('label', {}, [t('fmea.lambdaUnit'), unitSelect]),
+      unitNote,
+      unitMissingLine,
       unitWarning,
       el('label', { title: t('fmea.updateHint') }, [update, t('fmea.update')]),
       el('p', { class: 'fmea-hint', text: t('fmea.updateHint') }),
@@ -610,6 +658,22 @@ export function mount(panel, ctx) {
             }),
       }),
     ];
+    // Events whose stored uncertainty centre was removed because the row replaced its value.
+    const reset = res.uncertaintyReset || [];
+    if (reset.length) {
+      const names = reset.slice(0, MAX_NOT_IN_SHEET_NAMES).map((id) => {
+        const node = store && typeof store.findNode === 'function' ? store.findNode(id) : null;
+        return node && node.name ? node.name : id;
+      });
+      if (reset.length > MAX_NOT_IN_SHEET_NAMES) names.push('…');
+      children.push(
+        el('p', {
+          class: 'fmea-msg is-warn',
+          role: 'status',
+          text: t('fmea.uncertaintyReset', { n: reset.length, names: names.join(', ') }),
+        })
+      );
+    }
     // Nodes of an earlier import whose rows are gone from the sheet: kept.
     const gone = res.notInSheet || [];
     if (gone.length) {
@@ -663,6 +727,9 @@ export function mount(panel, ctx) {
     importButton = null;
     parentSelect = null;
     unitWarning = null;
+    unitSelect = null;
+    unitNote = null;
+    unitMissingLine = null;
     root.appendChild(el('p', { class: 'fmea-intro', text: t('fmea.intro') }));
     root.appendChild(fileSection());
     paintMessage();

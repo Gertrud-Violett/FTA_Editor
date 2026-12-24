@@ -1,6 +1,6 @@
 """
-CCF group endpoints -- ``/api/ccf/groups`` (F2, SPEC 7.5, DESIGN section 8; F2A
-adds the alpha model: ``alpha``, ``testing`` and the model switch).
+CCF group endpoints -- ``/api/ccf/groups`` (the alpha
+model adds ``alpha``, ``testing`` and the model switch).
 
 ========  ====================  ==========================================
 GET       /groups               the stored groups, each with its status
@@ -12,7 +12,7 @@ DELETE    /groups/<id>          delete a group
 Every body goes through ``strict_input.read_strict_json`` (a body that is not
 a JSON object, or that holds NaN or Infinity, is ``INVALID_JSON``) and every
 field through ``ccf_schema`` (``INVALID_FIELD`` with ``detail.field``). The
-groups live in the document's ``analysis["ccfGroups"]`` (DESIGN D1), so the
+groups live in the document's ``analysis["ccfGroups"]``, so the
 standard undo and redo restore them.
 
 Each change that alters something is one undo step and raises ``revision``:
@@ -22,7 +22,7 @@ false`` and makes no undo step. Groups can be edited in ETA mode too (they are
 data; the status then reads ``CCF_ETA_MODE``).
 
 The status of a group (``applied``, the reason and message in English and
-Japanese, the warnings) is worked out by ``ccf.assess`` (FN-33). A member
+Japanese, the warnings) is worked out by ``ccf.assess``. A member
 that is in another group or is not a basic event is accepted here and shows
 up in the status, never as a refusal.
 """
@@ -38,16 +38,17 @@ try:  # normal package import: ``import fta_web.routes.ccf``
     from ..errors import INVALID_JSON, ApiError, api_error_response, ok_response
     from ..state import get_state
     from ..strict_input import read_strict_json
-    from ..tree_ops import all_ids
+    from ..tree_ops import all_ids, register_id_converter
 except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
     import ccf  # type: ignore[no-redef]
     import ccf_schema  # type: ignore[no-redef]
     from errors import INVALID_JSON, ApiError, api_error_response, ok_response  # type: ignore[no-redef]
     from state import get_state  # type: ignore[no-redef]
     from strict_input import read_strict_json  # type: ignore[no-redef]
-    from tree_ops import all_ids  # type: ignore[no-redef]
+    from tree_ops import all_ids, register_id_converter  # type: ignore[no-redef]
 
 ccf_bp = Blueprint("ccf", __name__, url_prefix="/api/ccf")
+register_id_converter(ccf_bp)
 
 #: Error code of a group id that no stored group has (404).
 GROUP_NOT_FOUND = "GROUP_NOT_FOUND"
@@ -111,8 +112,10 @@ def _not_found(group_id: str) -> ApiError:
 
 
 def _new_id(core) -> str:
-    """``g<N>``, N the smallest positive integer whose id no stored group has."""
-    taken = {g.get("id") for g in ccf.groups_of(core.analysis) if isinstance(g, dict)}
+    """``g<N>``, N the smallest positive integer whose id no stored group has.
+    Only a string can be taken: a stored id may be a list or an object."""
+    taken = {g["id"] for g in ccf.groups_of(core.analysis)
+             if isinstance(g, dict) and isinstance(g.get("id"), str)}
     number = 1
     while "g%d" % number in taken:
         number += 1
@@ -177,12 +180,12 @@ def create_group():
                            **_mutation_payload(state))
 
 
-@ccf_bp.patch("/groups/<path:group_id>")
+@ccf_bp.patch("/groups/<anyid:group_id>")
 def update_group(group_id: str):
     """Change ``name``, ``model``, ``beta``, ``alpha``, ``testing``, ``source`` or
     ``members`` of a group (only the fields sent). A new ``model`` is one change:
     the old model's values become null (``ccf_schema.parse_group_payload``).
-    ``members`` replaces the list, never touches ``alpha`` (F2A DESIGN A2) and
+    ``members`` replaces the list, never touches ``alpha`` and
     clears the group's "renamed by the loader" flag. Nothing to change:
     ``changed: false``, no undo step."""
     payload = _body()
@@ -192,7 +195,12 @@ def update_group(group_id: str):
         group = _find(core, group_id)
         if group is None:
             raise _not_found(group_id)
-        fields = ccf_schema.parse_group_payload(payload, all_ids(core), creating=False,
+        # A member the group already lists may stay in the list although the
+        # tree no longer has it: that is how a user takes the missing ones out
+        # one at a time. A node added to the group must exist.
+        kept = {m for m in group.get("members") or [] if isinstance(m, str)} \
+            if isinstance(group.get("members"), list) else set()
+        fields = ccf_schema.parse_group_payload(payload, all_ids(core) | kept, creating=False,
                                                 stored_model=group.get("model"))
         flagged = group_id in (core.analysis.get(ccf.RENAMED_KEY) or {})
         changed = any(not _same(group.get(key), value) for key, value in fields.items()) or (
@@ -209,7 +217,7 @@ def update_group(group_id: str):
                            changed=changed, **_mutation_payload(state))
 
 
-@ccf_bp.delete("/groups/<path:group_id>")
+@ccf_bp.delete("/groups/<anyid:group_id>")
 def delete_group(group_id: str):
     """Delete a group. The last one removed takes the ``ccfGroups`` key with
     it (an empty list is never stored)."""

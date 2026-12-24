@@ -152,7 +152,7 @@ def build_legacy() -> None:
         {"treeWalk": or_(g1, g2, g3), "nodes": {"g1": g1, "g2": g2, "g3": g3},
          "why": "gate first, then AND-links (x), then OR-links (union); repeated a, c"})
 
-    # L05 -- link cycle (D17): G(OR, child .01) <-> B(.02) both ways, plus a
+    # L05 -- link cycle: G(OR, child .01) <-> B(.02) both ways, plus a
     # leaf that links to itself.
     t = legacy_gate("root", "OR", [
         legacy_gate("G", "OR", [legacy_leaf("x", 0.01)],
@@ -203,7 +203,7 @@ def build_legacy() -> None:
         {"nodes": {"and0": 0.0, "or1": 1.0, "and1": 0.25}, "top": 1.0, "exact": True,
          "why": "AND with 0 is 0, OR with 1 is 1; '0.25' string and int 1 accepted"})
 
-    # L10 -- duplicate ids (D15).
+    # L10 -- duplicate ids.
     t = legacy_gate("root", "OR", [legacy_leaf("e1", 0.1), legacy_leaf("e1", 0.9),
                                    legacy_gate("g", "AND", [legacy_leaf("e2", 0.5),
                                                             legacy_leaf("e2", 0.5)])],
@@ -222,7 +222,7 @@ def build_legacy() -> None:
     add("L11_unicode_names.json", doc(t, "L11 Unicode ユニコード <&>"),
         {"top": or_(0.01, 0.02, 0.25), "exact": True, "why": "names never change numbers"})
 
-    # L12 -- top id is not "root" (D16), with a link to the old top id.
+    # L12 -- top id is not "root", with a link to the old top id.
     t = legacy_gate("TOP", "AND", [
         legacy_leaf("a", 0.5),
         legacy_gate("g", "OR", [legacy_leaf("b", 0.2)], links=[{"target_id": "a", "relation": "OR"}]),
@@ -281,7 +281,7 @@ def build_legacy() -> None:
 
 
     # L16 -- tiny OR inputs: the 1.6 product form 1 - Π(1 - p) cancelled
-    # them (OR(1e-17, 1e-17) = 0). Found by this B2B run; fixed in 1.7.1.
+    # them (OR(1e-17, 1e-17) = 0). The corpus keeps this case so that a product form cannot return.
     t = legacy_gate("root", "OR", [
         legacy_gate("t1", "OR", [legacy_leaf("x1", 1e-17), legacy_leaf("x2", 1e-17)]),
         legacy_gate("t2", "AND", [legacy_leaf("y%d" % i, 1e-6) for i in range(3)]),

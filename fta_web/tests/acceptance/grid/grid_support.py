@@ -1,6 +1,6 @@
-"""Shared helpers of the F3 acceptance tests (``POST /api/grid/paste``).
+"""Shared helpers of the grid acceptance tests (``POST /api/grid/paste``).
 
-Nothing here imports an F3 module at import time. The Flask app is a bare one
+Nothing here imports a grid module at import time. The Flask app is a bare one
 (the way ``test_analysis_routes.py`` builds it, so the blueprints share this
 module's ``AppState``) with the tree and file blueprints and, when it exists,
 ``fta_web.routes.grid``. Until the grid blueprint exists the endpoint answers

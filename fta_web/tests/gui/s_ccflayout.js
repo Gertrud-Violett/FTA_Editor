@@ -1,4 +1,4 @@
-// F2 tree layout (T6 round 1, ui lens): the CCF badge in a tree row gives up
+// CCF tree layout: the CCF badge in a tree row gives up
 // space before the node name does. For the member rows of a small document
 // (applied group and a not-applied group, en and ja) and of the 301-node
 // fixture with ten groups, the name (.fta-tree-label) must not be truncated at
@@ -161,7 +161,7 @@ async function run(url, label, root) {
     await app.setLanguage('en');
   });
 
-  // ---- a long group name: the name is ellipsized, "CCF: " and "(off)" stay visible (R4) -----
+  // ---- a long group name: the name is ellipsized, "CCF: " and "(off)" stay visible -----
   await part('long group name', async () => {
     await openDoc(file);
     const longA = 'Feed pumps of the primary cooling loop, train one';
@@ -204,7 +204,7 @@ async function run(url, label, root) {
     await app.setLanguage('en');
   });
 
-  // ---- the diagram badge keeps clear of the q row above it, in both styles (R4) ------------
+  // ---- the diagram badge keeps clear of the q row above it, in both styles ------------
   await part('diagram badge spacing', async () => {
     await openDoc(file);
     const made = await app.api('post', '/ccf/groups', { name: 'Feed pumps', model: 'beta', beta: 0.1, members: ['A', 'B'], source: '' });
@@ -271,7 +271,7 @@ async function run(url, label, root) {
     L.check('without a group: the names are not cut off', rows.every((r) => r.cut === false), rows);
   });
 
-  // ---- ancestorsOfMembers (the waiting dash): transfer targets and linked members (R4) ----
+  // ---- ancestorsOfMembers (the waiting dash): transfer targets and linked members ----
   await part('ancestorsOfMembers', async () => {
     const util = await import(require('url').pathToFileURL(path.join(L.REPO, 'fta_web', 'static', 'js', 'ccf_util.js')).href);
     const leafN = (id, extra) => Object.assign({ id, children: [], links: [] }, extra || {});

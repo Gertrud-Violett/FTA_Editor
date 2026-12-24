@@ -1,24 +1,22 @@
-// Grid tab (F3): UI-9, UI-10, UI-12, FN-46, FN-47, FN-50, FN-51 (header unit), PERF-6, PERF-7.
+// Grid tab: layout, number reading, paste, header unit, performance.
 // node s_grid.js <url> <label> <root>
 //
-// Written from .division/features/F3/DESIGN.md (the data-testid hooks and the en/ja texts are
-// the ones of its section 7 and 8) before the Grid tab exists. It builds its own documents through
+// The data-testid hooks and the en/ja texts are the ones the Grid tab's design fixed. It builds its own documents through
 // the API and opens the performance fixtures from the sandbox root; it does not need the file
 // that section `core` saves.
 //
-// Criterion -> check map (BRIEF criteria of F3):
+// Criterion -> check map:
 //   1  Grid tab, headers en/ja with units, q read-only on a rate row ..... criterion1_*
 //   2  sort by any column, filter by text, one row in many ............... criterion2_*
 //   3  summary after a paste: 3 good and 2 bad rows ...................... criterion3_*
 //   4  every input of fixtures/number_inputs.json, columns q lambda T tau mu:
 //        typed in the existing field (Details for q, Quantification tab for the others),
 //        typed in the grid cell, pasted into the grid ..................... criterion4_*
-//        (the beta / alpha_k checks in the CCF tab are added when F2 / F2A are merged)
 //   5  sort + filter + 3 x 3 block on the intended ids, stale paste,
 //        edit then paste (no 409), one Ctrl+Z after a 50-row paste ......... criterion5_*
-//   6  FN-50 rows decided in the browser (and, through the browser, the id / q / invalid-cell
+//   6  paste rows decided in the browser (and, through the browser, the id / q / invalid-cell
 //        rows decided by the server) ...................................... criterion6_*
-//   7  FN-51: the header unit picker /h /y FIT ............................ criterion7_*
+//   7  the header unit picker /h /y FIT ............................ criterion7_*
 //   9  PERF-6 -> PERF-6.json, 10 PERF-7 -> PERF-7.json ..................... criterion9_*, criterion10_*
 //   also: grid shortcuts, grid headers fit, focus selects a cell, empty state, screenshots.
 //
@@ -34,13 +32,13 @@ const L = require('./lib');
 
 const FIX = path.join(L.REPO, 'fta_web', 'tests', 'fixtures');
 const VECTORS = JSON.parse(fs.readFileSync(path.join(FIX, 'number_inputs.json'), 'utf8'));
-const PERF_BOUNDS = { PERF6: 2000, PERF7: 1000 }; // ms, provisional (SPEC 4)
+const PERF_BOUNDS = { PERF6: 2000, PERF7: 1000 }; // ms, provisional
 const RUNS = 5;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const median = (xs) => { const s = xs.slice().sort((a, b) => a - b); const n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };
 
-// ---- hooks (DESIGN section 8) ---------------------------------------------------------------
+// ---- hooks ---------------------------------------------------------------
 const TID = (id) => `[data-testid="${id}"]`;
 const CELL = (nodeId, col) => `[data-testid="grid-cell"][data-node-id="${nodeId}"][data-column="${col}"]`;
 const ROWS = TID('grid-row');
@@ -195,7 +193,7 @@ async function setLambdaUnit(app, unit) {
 }
 
 /**
- * Click the anchor cell, then dispatch a synthetic paste event on it (DESIGN 5.1) and wait for the
+ * Click the anchor cell, then dispatch a synthetic paste event on it and wait for the
  * summary to be redrawn and the paste to finish. Returns {ticked}. `click: false` focuses the anchor
  * without scrolling anything (a pane too small to show the cell: a click would scroll the page).
  */
@@ -279,7 +277,7 @@ async function pasteFinish(app) {
 
 /**
  * Hold the answer of every PATCH /api/nodes/<id> until release(): the request goes to the server, which
- * applies it, and the page gets the answer only after release() (DESIGN 5.1, the in-flight cases).
+ * applies it, and the page gets the answer only after release() (the in-flight cases).
  */
 async function holdPatches(page) {
   let release;
@@ -513,7 +511,7 @@ function gitHead() {
   try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: L.REPO, encoding: 'utf8' }).trim(); } catch (_e) { return 'unknown'; }
 }
 function perfOutDir() {
-  return path.resolve(process.env.FTA_PERF_OUT_DIR || path.join(L.REPO, '.division', 'artifacts', 'perf'));
+  return path.resolve(process.env.FTA_PERF_OUT_DIR || path.join(L.REPO, 'fta_web', 'tests', '_perf_out'));
 }
 function writePerf(name, data) {
   const dir = perfOutDir();
@@ -772,7 +770,7 @@ async function main(url, label, root) {
       unused.xLambda && unused.xLambda.unused === 'true' && unused.xLambda.text === '' && unused.aTau && unused.aTau.unused === 'true' && unused.aTau.ro === 'true' && unused.aT && unused.aT.unused !== 'true', unused);
     L.check('criterion1_tags: tags are shown separated by "; "', (await cellText(page, ids.A, 'tags')) === 'hydraulic; main', await cellText(page, ids.A, 'tags'));
     L.check('criterion1_tags: data-raw of the tags cell is the "; "-joined list', (await cellRaw(page, ids.A, 'tags')) === 'hydraulic; main');
-    // tags are entered separated by "; " (and the full-width separators of DESIGN 4.2)
+    // tags are entered separated by "; " (and the full-width separators)
     await page.locator(CELL(ids.B, 'tags')).click();
     await page.keyboard.press('Enter');
     const input = page.locator(TID('grid-input'));
@@ -791,7 +789,7 @@ async function main(url, label, root) {
     await app.shot('grid_en_light_' + label);
   });
 
-  // ---- criterion 7 (FN-51) -------------------------------------------------------------------------
+  // ---- criterion 7 -------------------------------------------------------------------------
   await phase('criterion7', async () => {
     const expect = (unit) => plain(2e-5 * LAMBDA_FACTOR[unit]);
     const bad = [];
@@ -922,7 +920,7 @@ async function main(url, label, root) {
     await app.setLanguage('en');
   });
 
-  // ---- criterion 6: the paste cases of FN-50 ----------------------------------------------------------
+  // ---- criterion 6: the paste cases ----------------------------------------------------------
   await phase('criterion6', async () => {
     await resetPumps(app, ids);
     await setFilter(app, '');
@@ -979,7 +977,7 @@ async function main(url, label, root) {
       s.applied === 1 && s.items.length === 2 && s.items[0].clipRow === 2 && s.items[1].clipRow === 3 && s.items.every((i) => i.code === 'EXTRA_ROW') && nh.quant.source === 'last-row', { s, nh });
     L.check('criterion6_extra_rows: no node is created', (await nodeCount(app)) === total && (await gridCount(page)).total === totalEvents, { total, now: await nodeCount(app) });
 
-    // filtered-out row receives nothing (also the FN-47 sort + filter case): sources keep = A, C, E
+    // filtered-out row receives nothing (also the sort + filter case): sources keep = A, C, E
     await resetPumps(app, ids);
     await setFilter(app, 'keep');
     const vis = await rowOrder(page);
@@ -1152,7 +1150,7 @@ async function main(url, label, root) {
     } finally { await pingStub.stop(); }
   });
 
-  // ---- the summary stays in view (DESIGN 2: pane geometry) -------------------------------------------------
+  // ---- the summary stays in view (pane geometry) -------------------------------------------------
   await phase('summary_in_view', async () => {
     await resetPumps(app, ids);
     await setFilter(app, '');
@@ -1212,7 +1210,7 @@ async function main(url, label, root) {
     const insideSummary = (b, m) => insideBox(b, m.summary);
     const summaryNotScrolled = (m) => Boolean(m) && m.scroll.summary === 0;
     const r1 = (n) => Math.round(n * 10) / 10;
-    // T (DESIGN 2, check "grid summary in view"): every visible child of grid-toolbar has a size and lies inside the
+    // Check "grid summary in view": every visible child of grid-toolbar has a size and lies inside the
     // grid-toolbar rect (+-1 px), the named parts (filter, count, Columns button, the "n hidden" sign while columns
     // are hidden, and grid-hint when `hint`) are shown with a size, and grid-toolbar does not overflow sideways.
     // Returns the list of problems (empty = T holds).
@@ -1266,7 +1264,7 @@ async function main(url, label, root) {
     const wide = await measure();
     L.check('grid summary in view [1600x1000]: the default pane is wide (no data-narrow) and the applied line is in view', Boolean(wide) && !wide.narrow && inside(wide), wide);
 
-    // reviewer shot: the Columns chooser open (DESIGN 2 lists grid-columns-open)
+    // screenshot: the Columns chooser open (grid-columns-open)
     const colBtn = page.locator(TID('grid-columns-button'));
     await colBtn.click();
     const popOpen = await until(async () => (await colBtn.getAttribute('aria-expanded')) === 'true' && (await page.locator(TID('grid-columns-popover')).isVisible()), 3000);
@@ -1522,7 +1520,7 @@ async function main(url, label, root) {
     }
     await setSort(app, 'name', 'ascending');
     await app.setLanguage('en');
-    // an error next to a cell (screenshot for the reviewer)
+    // an error next to a cell (screenshot)
     await setHidden(app, []);
     await page.locator(CELL(ids.B, 'lambda')).click();
     await page.keyboard.press('Enter');

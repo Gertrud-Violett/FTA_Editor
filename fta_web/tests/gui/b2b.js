@@ -23,8 +23,8 @@ function flatten(tree) {
 }
 
 /**
- * Whether the root shows the headline instead of its own tree-walk value
- * (1.7.3): the headline is the MCUB and the summary's own caps did not cut it
+ * Whether the root shows the headline instead of its own tree-walk value:
+ * when the headline is the MCUB and the summary's own caps did not cut it
  * short. The same rule as engine.root_headline and main.js rootHeadline().
  */
 function rootShowsHeadline(summary, mode) {
@@ -41,7 +41,9 @@ function rootShowsHeadline(summary, mode) {
 function labelNumbers(texts) {
   const joined = texts.join(' | ');
   const out = {};
-  out.mcub = /\(MCUB\)/.test(joined);
+  const mark = /\(MCUB(?:, (truncated|capped))?\)/.exec(joined);
+  out.mcub = !!mark;
+  if (mark && mark[1]) out.markKind = mark[1];
   const w = /tree walk\s+([^\s|]+)/.exec(joined);
   if (w) out.walk = w[1];
   let m = /P_calc:\s*([^\s|]+)/.exec(joined);
@@ -133,6 +135,8 @@ async function compareCore(app, label, opts = {}) {
       if (rootMcub && String(id) === rootId) {
         // The top box: the headline, marked MCUB, and the root's tree walk.
         if (!nums.mcub) bad.push({ id, why: 'root not marked MCUB', texts: g.texts });
+        // The document's limits dropped cut sets: the mark says so (the headline can read low).
+        if (!!summary.truncated !== (nums.markKind === 'truncated')) bad.push({ id, why: 'truncated mark wrong', truncated: summary.truncated, texts: g.texts });
         if (nums.calc !== L.fmt(summary.headline, sf)) bad.push({ id, calc: nums.calc, headline: L.fmt(summary.headline, sf) });
         if (nums.walk !== L.fmt(n.calculatedProbability, sf)) bad.push({ id, walk: nums.walk, api: L.fmt(n.calculatedProbability, sf) });
       } else {

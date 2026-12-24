@@ -16,10 +16,10 @@
  * Graphviz is present the server can rasterise at 300 dpi for PNG export; when
  * it is not, everything happens here. The panel always states which engine
  * produced what is on screen, because a user comparing output against the
- * desktop app needs to know whether it is even the same engine (spec 6.8).
+ * desktop app needs to know whether it is even the same engine.
  *
- * 1.7 (workstream B)
- * ------------------
+ * STYLE, LAYOUT AND SYMBOLS
+ * -------------------------
  *   * Style (Compact boxes | Standard symbols) and Layout (LR | TB) live in the
  *     Aa popover and persist in `fta.diagram.settings`; both are display-only.
  *     They travel to /api/dot and /api/render with the sig-fig preference.
@@ -64,7 +64,7 @@ const RENDER_DEBOUNCE_MS = 150; // config.RENDER_DEBOUNCE_MS
 const SETTLE_LIMIT_MS = 15000;
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 8;
-// Fitting only ever shrinks: a one-node document on a wide screen used to be
+// Fitting only ever shrinks: a one-node document on a wide screen would be
 // blown up to ~700%, painting the title in giant letters across the panel.
 // Zooming in past 100% stays available through +, Ctrl+wheel and Ctrl+=.
 const FIT_MAX = 1;
@@ -135,13 +135,15 @@ async function layoutSvg(dot) {
   }
 }
 
+/** The text of `key`; `values` fill its {name} places. A string `fallback` is used when no catalog has the key. */
 function t(key, fallback) {
   const fn = window.ftaShell && window.ftaShell.t;
-  const out = typeof fn === 'function' ? fn(key) : key;
+  const values = fallback && typeof fallback === 'object' ? fallback : undefined;
+  const out = typeof fn === 'function' ? fn(key, values) : key;
   if (out !== key) return out;
   const lang = window.ftaShell && window.ftaShell.language === 'ja' ? 'ja' : 'en';
   const own = (diagramCatalog[lang] && diagramCatalog[lang][key]) || (diagramCatalog.en && diagramCatalog.en[key]);
-  return own || fallback;
+  return own || (typeof fallback === 'string' ? fallback : undefined);
 }
 
 /** The user's significant-figure preference, through the shell when present. */
@@ -166,13 +168,13 @@ function currentSigFigs() {
 // border that was sized for the *other* font's metrics.
 //
 // Detecting which candidate fonts this browser/OS actually has narrows that
-// gap (both sides now agree on a font that really exists here), and the
+// gap (both sides agree on a font that really exists here), and the
 // manual scale is the escape hatch for whatever gap is left: it inflates
 // font size and padding together, which is what grows the box, since a box
 // has no size of its own beyond what its label needs.
 // ---------------------------------------------------------------------------
 
-/** Preference order: Meiryo first per spec, then other common CJK-capable
+/** Preference order: Meiryo first, then other common CJK-capable
  * fonts, ending in a generic family that is always considered "available". */
 const FONT_CANDIDATES = [
   'Meiryo',
@@ -188,15 +190,18 @@ const FONT_CANDIDATES = [
 
 const DIAGRAM_SETTINGS_KEY = 'fta.diagram.settings';
 // "Scale" is a count of trailing blank characters appended to every node's
-// text (json_viewer.node_label on the server): a computed pixel/point width
-// was tried twice and still left text spilling past the border in some
-// cases, because it depended on guessing the same unknowable thing -- how
-// wide this exact text renders in whichever font actually gets used. Padding
-// spaces are measured by that same (mis-)guess, so the box grows by exactly
-// as much room as they need, no separate width arithmetic required.
+// text (json_viewer.node_label on the server). A computed pixel/point width
+// would leave text spilling past the border in some cases, because it depends
+// on guessing the same unknowable thing -- how wide this exact text renders in
+// whichever font actually gets used. Padding spaces are measured by that same
+// (mis-)guess, so the box grows by exactly as much room as they need, no
+// separate width arithmetic required.
 const SCALE_MIN = 0;
 const SCALE_MAX = 30;
 const SCALE_DEFAULT = 4;
+
+// The settings popover is kept this far from every edge of the window, also when dragged.
+const POPOVER_MARGIN = 8;
 
 function readDiagramSettings() {
   let raw = null;
@@ -218,10 +223,16 @@ function readDiagramSettings() {
     if (parsed && typeof parsed.fontChoice === 'string') out.fontChoice = parsed.fontChoice;
     const scale = Math.round(Number(parsed && parsed.scale));
     if (Number.isFinite(scale)) out.scale = Math.min(SCALE_MAX, Math.max(SCALE_MIN, scale));
-    const left = Number(parsed && parsed.popoverLeft);
-    const top = Number(parsed && parsed.popoverTop);
-    if (Number.isFinite(left)) out.popoverLeft = left;
-    if (Number.isFinite(top)) out.popoverTop = top;
+    // Only a saved number is a position; null means "not moved yet" (Number(null)
+    // would read as the corner). A position nearer an edge than the margin cannot
+    // come from a drag, so a stored corner (0, 0) also means "not moved yet".
+    const left = parsed ? parsed.popoverLeft : null;
+    const top = parsed ? parsed.popoverTop : null;
+    if (typeof left === 'number' && Number.isFinite(left) && left >= POPOVER_MARGIN
+      && typeof top === 'number' && Number.isFinite(top) && top >= POPOVER_MARGIN) {
+      out.popoverLeft = left;
+      out.popoverTop = top;
+    }
     if (parsed && DIAGRAM_STYLES.indexOf(parsed.style) !== -1) out.style = parsed.style;
     if (parsed && DIAGRAM_RANKDIRS.indexOf(parsed.rankdir) !== -1) out.rankdir = parsed.rankdir;
   } catch (_err) {
@@ -255,9 +266,24 @@ function isDarkMode() {
   }
 }
 
-/** First candidate this browser reports as available, cached for the page's
- * lifetime -- `document.fonts.check` is cheap but there is no reason to
- * repeat it on every render. */
+/**
+ * True when the browser has a font of this name. document.fonts.check() says
+ * true for a name that does not exist, so the width of a sample text is
+ * compared instead: an installed font draws it differently from the generic
+ * family the browser falls back to, in at least one of two generic families.
+ */
+function fontInstalled(name) {
+  const context = document.createElement('canvas').getContext('2d');
+  if (!context) return false;
+  const sample = 'mmmmmmmmmmlliWWあいう漢字';
+  const width = (family) => {
+    context.font = `72px ${family}`;
+    return context.measureText(sample).width;
+  };
+  return ['monospace', 'serif'].some((generic) => width(`"${name}", ${generic}`) !== width(generic));
+}
+
+/** First candidate font this browser has, cached for the page's lifetime. */
 let detectedFontCache = null;
 function detectFont() {
   if (detectedFontCache) return detectedFontCache;
@@ -265,13 +291,13 @@ function detectFont() {
   try {
     for (const name of FONT_CANDIDATES) {
       if (name === 'sans-serif') break;
-      if (document.fonts && document.fonts.check(`14px "${name}"`)) {
+      if (fontInstalled(name)) {
         found = name;
         break;
       }
     }
   } catch (_err) {
-    /* document.fonts unsupported (very old browser): fall back to generic */
+    /* no canvas: fall back to the generic family */
   }
   detectedFontCache = found;
   return found;
@@ -334,7 +360,7 @@ function sha1Hex(text) {
 /**
  * Mirror of `json_viewer.sanitize_id`: an id made only of [0-9A-Za-z_] is
  * kept; any other id is replaced character-for-character and suffixed with
- * the first 8 hex digits of its SHA-1, so "a.b" and "a b" no longer collide.
+ * the first 8 hex digits of its SHA-1, so "a.b" and "a b" do not collide.
  * Graphviz writes the sanitized id into each node's <title>, which is what
  * click-to-select matches against.
  */
@@ -516,8 +542,9 @@ export function initDiagram(container) {
   // tree-walk value (/api/dot `rootHeadline`): what the two numbers are.
   const caption = el('div', { class: 'diagram__caption', hidden: true });
   let captionOn = false;
-  let captionKind = ''; // 'mcub' | 'capped' | 'incomplete' (what the top box shows)
-  let captionCcf = false; // CCF gate values on show (F2): the caption says what they are
+  let captionKind = ''; // 'mcub' | 'capped' | 'truncated' | 'noneLeft' | 'incomplete' (what the top box shows)
+  let captionRoot = null; // the root headline of /api/dot: its limits name what a truncated caption says
+  let captionCcf = false; // CCF gate values on show: the caption says what they are
   const stage = el('div', { class: 'diagram__stage', tabindex: '0' });
   const canvas = el('div', { class: 'diagram__canvas' });
   stage.appendChild(canvas);
@@ -625,9 +652,8 @@ export function initDiagram(container) {
     ]
   );
 
-  // The button that opens it says what it is. It was "Aa", titled "Font &
-  // box size", and the two settings people look for (Style and Layout) were
-  // behind it with nothing to say so.
+  // The button that opens it says what it is: the two settings people look
+  // for (Style and Layout) are behind it, so "Aa" would not tell them so.
   const settingsText = el('span', { text: t('diagram3.settingsButton', 'Settings') });
   const aaBtn = btn('', 'diagram.fontSettings', 'Diagram settings', () => {
     if (popover.hidden) openPopover();
@@ -636,8 +662,6 @@ export function initDiagram(container) {
   aaBtn.dataset.role = 'diagram-settings';
   aaBtn.setAttribute('aria-haspopup', 'dialog');
   aaBtn.append(el('span', { 'aria-hidden': 'true', text: '⚙ ' }), settingsText);
-
-  const POPOVER_MARGIN = 8;
 
   function clampPopoverPosition(left, top, width, height) {
     const maxLeft = Math.max(POPOVER_MARGIN, window.innerWidth - width - POPOVER_MARGIN);
@@ -811,9 +835,20 @@ export function initDiagram(container) {
   container.appendChild(status);
 
   function renderCaption() {
+    const shell = window.ftaShell;
+    // What the document's limits left out, in words: from the headline of this very diagram (its
+    // limits are the ones applied), for a CCF diagram from the headline on screen.
+    const limitsText = (noneLeft) => (captionRoot && shell && typeof shell.limitsNote === 'function'
+      ? shell.limitsNote({ ...captionRoot, noneLeft, capped: Boolean(captionRoot.capped) }) : '');
+    const ccfNote = captionCcf && shell && typeof shell.headlineLimitsNote === 'function' ? shell.headlineLimitsNote() : '';
     caption.hidden = !(captionOn || captionCcf);
     caption.textContent = captionCcf
       ? t('diagram.ccfGates', 'Boxes above or linking to a CCF member show the min-cut upper bound (MCUB) of the expanded tree, or n/a (CCF) when the cut sets are incomplete. Other boxes show tree-walk values. indep. = independent part.')
+        + (ccfNote ? ' ' + ccfNote : '')
+      : captionOn && captionKind === 'noneLeft'
+      ? t('limits.captionNone', { note: limitsText(true) })
+      : captionOn && captionKind === 'truncated'
+      ? t('limits.captionTruncated', { note: limitsText(false) })
       : captionOn && captionKind === 'incomplete'
       ? t('diagram17.rootIncomplete', 'Top box: no number, the cut sets could not be completed and the tree-walk value is not confirmed for this tree (it is wrong with repeated events or XOR). Other boxes: tree-walk values.')
       : captionOn && captionKind === 'capped'
@@ -840,7 +875,7 @@ export function initDiagram(container) {
   /**
    * The same settings for a file: always the light colours. A picture goes
    * into a report or a slide with a white page behind it, whatever theme the
-   * editor is in; the dark preview exported as it was gave a dark PNG with a
+   * editor is in; the dark preview exported as it is would give a dark PNG with a
    * white strip where the canvas was larger than the drawing.
    */
   function exportBoxSettings() {
@@ -1015,10 +1050,10 @@ export function initDiagram(container) {
 
   // ---- pan ---------------------------------------------------------------
   // Pointer capture is taken only once the pointer has actually MOVED past
-  // PAN_SLOP_PX. Capturing on pointerdown -- which is what this did until
-  // 1.6.4 -- retargets the compatibility mouse events, so the `click` that
-  // follows is dispatched at the stage <div> instead of the <g class="node">
-  // that was pressed, and click-to-select below could never find a node.
+  // PAN_SLOP_PX. Capturing on pointerdown retargets the compatibility mouse
+  // events, so the `click` that follows would be dispatched at the stage <div>
+  // instead of the <g class="node"> that was pressed, and click-to-select
+  // below could never find a node.
   let pressing = false;   // left button is down inside the stage
   let dragging = false;   // ...and it has moved far enough to be a pan
   let dragX = 0;
@@ -1041,6 +1076,13 @@ export function initDiagram(container) {
   });
   stage.addEventListener('pointermove', (ev) => {
     if (!pressing) return;
+    // The button was released where this stage did not see it (just outside,
+    // before the pointer was captured): the press is over.
+    if (!(ev.buttons & 1)) {
+      pressNode = null;
+      endPan(ev);
+      return;
+    }
     if (!dragging) {
       if (Math.abs(ev.clientX - pressX) < PAN_SLOP_PX
         && Math.abs(ev.clientY - pressY) < PAN_SLOP_PX) return;
@@ -1069,8 +1111,7 @@ export function initDiagram(container) {
   });
 
   // The wheel zooms about the cursor, with or without Ctrl. The stage never
-  // scrolls (overflow: hidden), so a plain wheel used to do nothing at all,
-  // and Ctrl+wheel was the only way in that nobody was told about. One notch
+  // scrolls (overflow: hidden), so a plain wheel has nothing else to do. One notch
   // of a mouse wheel (a delta of 100 or more, or any line/page delta) is one
   // ZOOM_STEP; a trackpad's stream of small deltas zooms in proportion, so
   // two fingers do not send it from 10% to 800% in one stroke.
@@ -1204,9 +1245,9 @@ export function initDiagram(container) {
   /**
    * Bring node `id` into view without changing the zoom: centred in the
    * stage when it is (partly) outside it, left alone when it is already
-   * fully on it. Jumping to a visible node used to centre it all the same,
-   * which pushed half of a fitted diagram off the stage and, because a pan
-   * ends auto-fit, left it there through every later edit.
+   * fully on it. Centring a visible node all the same would push half of a fitted
+   * diagram off the stage and, because a pan ends auto-fit, leave it there
+   * through every later edit.
    */
   function jumpTo(id) {
     if (!svgEl) {
@@ -1302,7 +1343,11 @@ export function initDiagram(container) {
       fallbackIdMap = null;
       const rootHead = payload.rootHeadline;
       captionOn = Boolean(rootHead && (rootHead.method === 'mcub' || rootHead.method === 'incomplete'));
-      captionKind = !rootHead ? '' : rootHead.method === 'incomplete' ? 'incomplete' : rootHead.capped ? 'capped' : 'mcub';
+      captionRoot = rootHead || null;
+      captionKind = !rootHead ? ''
+        : rootHead.method === 'incomplete' ? (rootHead.reason === 'limits' ? 'noneLeft' : 'incomplete')
+        : rootHead.truncated ? 'truncated'
+        : rootHead.capped ? 'capped' : 'mcub';
       captionCcf = payload.ccfGates === true;
       renderCaption();
       svgEl = fresh;
@@ -1331,7 +1376,7 @@ export function initDiagram(container) {
       setStatusMessage('');
       // What is on screen always comes from the in-browser renderer; a
       // system Graphviz (renderer 'native') only serves the PNG export of the
-      // compact style. 1.7.0 said "Rendered by system Graphviz" instead.
+      // compact style.
       const onScreen = t('diagram.rendererWasm', 'Rendered in-browser (Graphviz WASM)');
       setMeta(renderer === 'native' && renderedStyle !== 'symbols'
         ? onScreen + ' · ' + t('diagram17.pngNative', 'PNG export: system Graphviz')
@@ -1403,8 +1448,7 @@ export function initDiagram(container) {
   /**
    * The file name and the toast of a download, from the shell: the same name
    * as the Render button gives (the open file's, or the title's) and the
-   * same sentence saying where a download goes. These buttons used to save
-   * "fta_diagram.png" without a word.
+   * same sentence saying where a download goes.
    */
   function exportName(extension) {
     const shell = window.ftaShell;
@@ -1521,7 +1565,24 @@ export function initDiagram(container) {
     };
   }
 
+  /**
+   * The file must show the edit that was just made: what is typed in a field
+   * is committed first (the click on this button does that too, but its answer
+   * is still on its way) and the redraw for it is waited for. False, with a
+   * message, when the diagram cannot be brought up to date in time.
+   */
+  async function currentForExport() {
+    const shell = window.ftaShell;
+    if (shell && typeof shell.flushEdits === 'function') await shell.flushEdits();
+    if (await whenSettled()) return true;
+    const message = t('diagram.pngNotCurrent', 'The diagram is still being redrawn for your latest edit, so no image was made. Try again in a moment.');
+    if (shell && typeof shell.toast === 'function') shell.toast(message, 'error');
+    else setStatusMessage(message, 'error');
+    return false;
+  }
+
   async function exportSvg() {
+    if (!(await currentForExport())) return;
     const built = exportSvgText ? await buildExportSvg().catch(() => null) : null;
     if (!built) {
       setStatusMessage(t('diagram.nothingToExport', 'Nothing to export yet.'), 'error');
@@ -1533,6 +1594,7 @@ export function initDiagram(container) {
   }
 
   async function exportPng() {
+    if (!(await currentForExport())) return;
     if (!lastSvgText) {
       setStatusMessage(t('diagram.nothingToExport', 'Nothing to export yet.'), 'error');
       return;
@@ -1578,7 +1640,17 @@ export function initDiagram(container) {
     if (blob) {
       download(blob, file);
       downloaded(file);
-    } else setStatusMessage(t('diagram.pngFailed', 'Could not rasterise the diagram to PNG.'), 'error');
+    } else setStatusMessage(t(pngFailureKey(), 'Could not rasterise the diagram to PNG.'), 'error');
+  }
+
+  // Why the last toPngBlob() gave nothing: 'size' when even the smallest
+  // picture was refused (then SVG is the way out), else 'other'.
+  let pngFailure = 'other';
+  const PNG_MAX_SIDE = 32767;
+  const PNG_MAX_AREA = 120 * 1000 * 1000;
+  const PNG_MIN_SCALE = 0.1;
+  function pngFailureKey() {
+    return pngFailure === 'size' ? 'diagram.pngTooLarge' : 'diagram.pngFailed';
   }
 
   /**
@@ -1590,6 +1662,7 @@ export function initDiagram(container) {
    */
   async function toPngBlob(options) {
     if (!(await whenSettled())) return null;
+    pngFailure = 'other';
     let built = null;
     try {
       built = exportSvgText ? await buildExportSvg(options) : null;
@@ -1598,23 +1671,43 @@ export function initDiagram(container) {
     }
     if (!built) return null;
     return new Promise((resolve) => {
-      const scaleUp = 2;
       const w = built.width;
       const h = built.height;
+      // Twice the size, but never past what a canvas can hold (the side limit
+      // of the smaller browsers is 32,767 px, and the area is limited too).
+      let scaleUp = Math.min(2, PNG_MAX_SIDE / w, PNG_MAX_SIDE / h, Math.sqrt(PNG_MAX_AREA / (w * h)));
       const img = new Image();
       const svgBlob = new Blob([built.text], { type: 'image/svg+xml;charset=utf-8' });
       const url = URL.createObjectURL(svgBlob);
-      img.onload = () => {
+      const rasterise = () => {
         const c = document.createElement('canvas');
-        c.width = Math.round(w * scaleUp);
-        c.height = Math.round(h * scaleUp);
+        c.width = Math.max(1, Math.round(w * scaleUp));
+        c.height = Math.max(1, Math.round(h * scaleUp));
         const ctx = c.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(url);
+          resolve(null);
+          return;
+        }
         ctx.fillStyle = '#ffffff'; // PNG has no page behind it; transparent reads as black in many viewers
         ctx.fillRect(0, 0, c.width, c.height);
         ctx.drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url);
-        c.toBlob((blob) => resolve(blob || null), 'image/png');
+        c.toBlob((blob) => {
+          if (blob) {
+            URL.revokeObjectURL(url);
+            resolve(blob);
+          } else if (scaleUp > PNG_MIN_SCALE) {
+            // The browser refused a canvas this large: try a smaller picture.
+            scaleUp /= 2;
+            rasterise();
+          } else {
+            URL.revokeObjectURL(url);
+            pngFailure = 'size';
+            resolve(null);
+          }
+        }, 'image/png');
       };
+      img.onload = rasterise;
       img.onerror = () => {
         URL.revokeObjectURL(url);
         resolve(null);
@@ -1627,7 +1720,7 @@ export function initDiagram(container) {
   // A selection change (store.select) or a display-only touch() notifies with
   // the same state object: that is a new outline, not a new graph. Only a new
   // document state (every mutation, open, undo) re-fetches the DOT and
-  // re-runs the layout -- 1.7.0 re-laid-out the whole diagram on every click.
+  // re-runs the layout, so a click does not lay out the whole diagram again.
   let renderedState;
   let seenSelection = store.selectedId === null || store.selectedId === undefined ? null : String(store.selectedId);
   const unsubscribe = store.subscribe(() => {
@@ -1677,6 +1770,10 @@ export function initDiagram(container) {
   // free; the toolbar needs this.
   const onLanguage = () => { retitleToolbar(); refreshFontNote(); relabelLayoutControls(); relabelPopover(); renderCaption(); schedule(); };
   window.addEventListener('fta:language', onLanguage);
+  // The CCF caption names what the document's limits left out, which is known only once the
+  // headline for the tree on screen arrives.
+  const onHeadline = () => { if (captionCcf) renderCaption(); };
+  window.addEventListener('fta:headline', onHeadline);
 
   // Explicit light/dark from the theme toggle...
   const onThemeChange = () => schedule();
@@ -1712,6 +1809,7 @@ export function initDiagram(container) {
     refresh: schedule,
     exportSvg,
     exportPng,
+    pngFailureKey,
     toPngBlob,
     /** Resolves true when the diagram on screen is up to date, false after the time limit. */
     whenSettled,
@@ -1736,6 +1834,7 @@ export function initDiagram(container) {
       if (typeof unsubscribeHighlight === 'function') unsubscribeHighlight();
       if (typeof unsubscribeOverlay === 'function') unsubscribeOverlay();
       window.removeEventListener('fta:language', onLanguage);
+      window.removeEventListener('fta:headline', onHeadline);
       window.removeEventListener('fta:theme', onThemeChange);
       if (darkMediaQuery) darkMediaQuery.removeEventListener('change', onThemeChange);
       window.removeEventListener('resize', onWindowResizeClosePopover);

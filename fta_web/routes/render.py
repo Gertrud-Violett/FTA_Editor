@@ -242,7 +242,7 @@ def get_dot():
     extra: Dict[str, Any] = {}
     if ccf_gates is not None:
         # Only for a document with CCF groups: True when gates above a member
-        # show the cut-set MCUB or "n/a (CCF)" instead of the tree walk (FN-66).
+        # show the cut-set MCUB or "n/a (CCF)" instead of the tree walk.
         extra["ccfGates"] = ccf_gates
     return ok_response(
         dot=dot_text, renderer=renderer, hideZero=hide_zero, font=font_name, scale=scale, dark=dark,

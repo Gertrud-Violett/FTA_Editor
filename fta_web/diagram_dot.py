@@ -1,9 +1,9 @@
 """
-DOT generation with the 1.7 diagram options: gate symbols, layout direction
+DOT generation with the diagram options: gate symbols, layout direction
 and significant figures.
 
 :func:`build_dot_text2` is what ``GET /api/dot`` and ``POST /api/render`` call.
-``rendering.build_dot_text`` (the 1.6 pipeline) is left as it was, for the
+``rendering.build_dot_text`` (the vendored pipeline) is left as it is, for the
 CLI-parity tests and anything else that still wants the vendored output.
 
 What it reuses, and what it does not
@@ -21,13 +21,13 @@ font/scale sanitisers come from ``rendering``.
 Styles
 ------
 ``compact``
-    The 1.6 boxes (an HTML-like two-row table, the D12 trailing-space padding,
-    D13 escaping, the probability colour code). The meta row now reads
+    The core's boxes (an HTML-like two-row table, the D12 trailing-space padding,
+    D13 escaping, the probability colour code). The meta row reads
     ``Gate: <gate> | P:<q> | P_calc:<Q>`` with probabilities through
     ``numfmt.format_prob(sig_figs)`` and the 1.7 gate shown as ``2/3`` (KOFN),
     ``XOR``, ``INHIBIT``, ``PAND`` or ``TRANSFER→<target name>``. A leaf has
-    no gate, so (since 1.7.1) a basic event reads ``P:<q> | P_calc:<Q>``
-    (1.6 showed its default ``Gate: OR``) and a leaf with a non-basic
+    no gate, so a basic event reads ``P:<q> | P_calc:<Q>``
+    (not a default ``Gate: OR``) and a leaf with a non-basic
     ``eventKind`` shows ``House: ON|OFF``, ``Undeveloped`` or
     ``Conditioning`` in front instead.
 
@@ -57,14 +57,14 @@ Styles
 
 Layout
 ------
-``rankdir`` ``LR`` (1.6 default) or ``TB``. Tree edges use compass ports that
-follow it: ``:e -> :w`` for LR (as 1.6), ``:s -> :n`` for TB.
+``rankdir`` ``LR`` (default) or ``TB``. Tree edges use compass ports that
+follow it: ``:e -> :w`` for LR, ``:s -> :n`` for TB.
 
 The top event's box
 -------------------
 Every box shows its node's ``calculatedProbability``, the tree walk's value.
 For a tree with repeated events or an XOR gate the headline is the min-cut
-upper bound instead, and the top box used to disagree with the top bar. When
+upper bound instead, and the top box has to agree with the top bar. When
 ``build_dot_text2`` is given such a headline (``root_headline``, from
 ``engine.root_headline``), the **root's** label shows it, marked, with the
 tree-walk value beside it::
@@ -82,8 +82,8 @@ output is what it always was, byte for byte.
 ``id_map``
 ----------
 DOT node name -> tree node id for **every** node emitted, plain and
-synthetic. A plain id keeps exactly the name ``sanitize_id`` gives it (1.6
-click-to-select and the 1.6 JS mirror keep working without the map); the
+synthetic. A plain id keeps exactly the name ``sanitize_id`` gives it (so
+click-to-select and the JS mirror keep working without the map); the
 synthetic names are ``<sid>__gate`` / ``<sid>__event``, suffixed ``_2``,
 ``_3`` ... in the (pathological) case that such a name is already taken by a
 real node id.
@@ -167,24 +167,25 @@ DARK_MUTED = "#8b949e"
 MCUB_MARK = "MCUB"
 TREE_WALK_MARK = "tree walk"
 #: Shown instead of a number for a gate above a CCF member when the cut sets
-#: are incomplete (FN-66); the same ASCII text in both languages.
+#: are incomplete; the same ASCII text in both languages.
 CCF_NA = "n/a (CCF)"
 #: Shown for the root instead of a number when the headline is incomplete (the
 #: cut sets failed or timed out on a tree whose tree walk is wrong), and the
 #: mark of an MCUB estimate from the sets a summary cap kept.
 INCOMPLETE_NA = "n/a (incomplete)"
 CAPPED_MARK = "MCUB, capped"
+TRUNCATED_MARK = "MCUB, truncated"
 
 #: Type sizes, in points. A fitted diagram of a real tree is drawn at 30-50 %,
-#: where the 9 pt probability row of 1.7 came out about 4 px high. In the
-#: symbols style the row with the numbers is now the largest in the box, and
+#: where a 9 pt probability row comes out about 4 px high. In the
+#: symbols style the row with the numbers is the largest in the box, and
 #: bold: a box is as wide as its name, so the larger number costs height
-#: only. The compact style keeps its 1.6 text and only grows its meta row.
+#: only. The compact style keeps its text size and only grows its meta row.
 SYMBOLS_NAME_PT = 12
 SYMBOLS_PROB_PT = 14
 SYMBOLS_EXTRA_PT = 9
 COMPACT_META_PT = 11
-#: Blank line between the q row and the CCF badge of a symbols box (F2, R4).
+#: Blank line between the q row and the CCF badge of a symbols box.
 BADGE_GAP_PT = 8
 
 #: Weight of the box -> gate/event-symbol edge in the symbols style (tree
@@ -236,12 +237,12 @@ class _Ctx:
     def __init__(self, data, sig_figs, pad, dark, rankdir, font_name, root_headline=None,
                  eta=False, ccf=None):
         self.sig_figs = sig_figs
-        # CCF (FN-22, FN-66): ``{"gates": {node id: {"method", "value"}},
+        # CCF: ``{"gates": {node id: {"method", "value"}},
         # "members": {node id: (Q_t, independent part)}}`` or None.
         ccf = ccf if isinstance(ccf, dict) else {}
         self.ccf_gates: Dict[str, Dict[str, Any]] = ccf.get("gates") or {}
         self.ccf_members: Dict[str, Tuple[float, float]] = ccf.get("members") or {}
-        # ``"badges": {node id: ["CCF: <group>", ...]}``: the group badge row (UI-5).
+        # ``"badges": {node id: ["CCF: <group>", ...]}``: the group badge row.
         self.ccf_badges: Dict[str, List[str]] = ccf.get("badges") or {}
         # An event tree: a branch point is not a gate, so no gate text
         # (compact) and no gate or event symbol (symbols) is drawn for it.
@@ -259,11 +260,11 @@ class _Ctx:
         self.fg = "white" if dark else "black"
         self.bg = DARK_BG if dark else "white"
         # Non-text graphics (the transfer fill, a transfer's dotted ignored
-        # children) need >= 3:1 against the background (WCAG 1.4.11): the
-        # 1.7.0 greys were 2.7:1 (dark) and 1.5:1 (light) and all but vanished.
+        # children) need >= 3:1 against the background (WCAG 1.4.11), so the
+        # greys are chosen to meet it: pale greys all but vanish.
         self.muted = DARK_MUTED if dark else LIGHT_MUTED
         # Cross-link edges and their arrowheads. Pure blue is 2.2:1 on the dark
-        # background; the light blue is ~8:1 there. Light mode keeps 1.6's blue.
+        # background; the light blue is ~8:1 there. Light mode keeps the core's blue.
         self.link = DARK_LINK_COLOR if dark else LIGHT_LINK_COLOR
         # Tree edge ports: they must follow the layout direction or every
         # edge doubles back around its own node.
@@ -292,16 +293,18 @@ class _Ctx:
         headline is the MCUB, else None. By identity: a second node carrying
         the root's id (a hand-edited file) is not the top event.
 
-        A capped estimate reads ``(MCUB, capped)``. An incomplete headline is
+        An estimate from cut sets the document's limits left out reads
+        ``(MCUB, truncated)``, a capped one ``(MCUB, capped)``. An incomplete headline is
         ``("n/a (incomplete)", None)``: no number, and not the tree walk
         either, which is wrong for such a tree."""
         if self.root_headline is None or node is not self.root:
             return None
         if self.ccf_calc(node) is not None:
-            return None  # the CCF gate value covers the root (FN-66)
+            return None  # the CCF gate value covers the root
         if self.root_headline.get("method") == "incomplete":
             return (INCOMPLETE_NA, None)
-        mark = CAPPED_MARK if self.root_headline.get("capped") else MCUB_MARK
+        mark = (TRUNCATED_MARK if self.root_headline.get("truncated")
+                else CAPPED_MARK if self.root_headline.get("capped") else MCUB_MARK)
         return ("%s (%s)" % (self.prob(self.root_headline.get("value")), mark),
                 "%s %s" % (TREE_WALK_MARK, self.prob(node.get("calculatedProbability"))))
 
@@ -314,7 +317,7 @@ class _Ctx:
     def ccf_calc(self, node: Dict[str, Any]) -> Optional[Tuple[str, Any]]:
         """``(text, value)`` shown instead of the tree-walk value of a gate above
         a CCF member: ``"<v> (MCUB)"`` or ``"n/a (CCF)"``; None for any other
-        node. A leaf with links is a gate here too (FN-66); a bare leaf is never
+        node. A leaf with links is a gate here too; a bare leaf is never
         replaced: a member keeps its Q_t."""
         if not self.ccf_gates:
             return None
@@ -323,12 +326,13 @@ class _Ctx:
                                 or _gate_type(node) == "TRANSFER"):
             return None
         if gate.get("method") == "mcub":
-            return ("%s (%s)" % (self.prob(gate.get("value")), MCUB_MARK), gate.get("value"))
+            mark = TRUNCATED_MARK if gate.get("truncated") else MCUB_MARK
+            return ("%s (%s)" % (self.prob(gate.get("value")), mark), gate.get("value"))
         return (CCF_NA, None)
 
     def indep_text(self, node: Dict[str, Any]) -> Optional[str]:
         """``"(indep. <q>)"``: the independent part beside the Q_t of a member
-        of an applied CCF group (FN-22), else None."""
+        of an applied CCF group, else None."""
         parts = self.ccf_members.get(str(node.get("id")))
         if parts is None or node.get("children"):
             return None
@@ -388,8 +392,8 @@ def _compact_label(node: Dict[str, Any], ctx: _Ctx) -> str:
                                                     or node.get("gateType")):
         head = "Gate: " + ctx.gate_text(node) + " | "
     else:
-        # A leaf event has no gate: 1.6 showed its default "Gate: OR" (1.7.1
-        # drops it; the symbols style never drew a gate for a leaf either).
+        # A leaf event has no gate, so it shows no default "Gate: OR" (the
+        # symbols style never draws a gate for a leaf either).
         head = ""
     # xml_safe: a character XML forbids would make the label unparseable.
     name_plain = xml_safe(name)
@@ -407,17 +411,17 @@ def _compact_label(node: Dict[str, Any], ctx: _Ctx) -> str:
     if indep is not None:
         p_str = "%s %s" % (p_str, indep)  # Q_t, then the independent part
     meta_plain = f"{head}P:{p_str} | P_calc:{cp_str}"
-    name = html.escape(name_plain, quote=False)
-    head = html.escape(head, quote=False)
+    name = _label_text(name_plain)
+    head = _label_text(head)
     meta_text = f"{head}P:{p_str} | P_calc:{cp_str}"
     font_size, small_font_size, cellpadding = 14, COMPACT_META_PT, 6
     name_height = max(1, round(font_size * 1.7))
     meta_height = max(1, round(small_font_size * 2.0))
     badge = ctx.badge_text(node)
     badge_row = ""
-    if badge is not None:  # a member of a CCF group: a third row with the group (UI-5)
+    if badge is not None:  # a member of a CCF group: a third row with the group
         badge_row = (f'\n        <TR><TD HEIGHT="{meta_height}"><FONT POINT-SIZE="{small_font_size}">'
-                     f'{_padded(badge, html.escape(badge, quote=False), ctx.pad)}</FONT></TD></TR>')
+                     f'{_padded(badge, _label_text(badge), ctx.pad)}</FONT></TD></TR>')
     return f'''<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="{cellpadding}" BGCOLOR="{_bgcolor(cp)}">
         <TR><TD HEIGHT="{name_height}"><FONT POINT-SIZE="{font_size}">{_padded(name_plain, name, ctx.pad)}</FONT></TD></TR>
         <TR><TD HEIGHT="{meta_height}"><FONT POINT-SIZE="{small_font_size}">{_padded(meta_plain, meta_text, ctx.pad)}</FONT></TD></TR>{badge_row}
@@ -430,13 +434,14 @@ def _box_label(node: Dict[str, Any], ctx: _Ctx) -> str:
     if name is None:
         name = node.get("id", "")
     name_plain = xml_safe(name)
-    name = html.escape(name_plain, quote=False)
-    extra = []
+    name = _label_text(name_plain)
+    extra = []  # (plain, escaped) rows under the name
     if _gate_type(node) == "TRANSFER":
-        extra.append(html.escape(xml_safe(ctx.gate_text(node)), quote=False))
+        gate_plain = xml_safe(ctx.gate_text(node))
+        extra.append((gate_plain, _label_text(gate_plain)))
     kind = ctx.kind_text(node)
     if kind and _gate_type(node) != "TRANSFER":
-        extra.append(html.escape(kind, quote=False))
+        extra.append((kind, _label_text(kind)))
     marked = ctx.headline_for(node)
     calc = marked[0] if marked is not None else ctx.prob(node.get("calculatedProbability"))
     ccf_calc = ctx.ccf_calc(node)
@@ -461,41 +466,49 @@ def _box_label(node: Dict[str, Any], ctx: _Ctx) -> str:
         # A member of an applied CCF group: Q_t, then its independent part.
         probs = "q=%s %s%s" % (base, indep, probs[len("q=%s" % base):])
     lines = [f'<FONT POINT-SIZE="{SYMBOLS_NAME_PT}">{_padded(name_plain, name, ctx.pad)}</FONT>']
-    for text in extra:
+    for text_plain, text in extra:
         lines.append(f'<FONT POINT-SIZE="{SYMBOLS_EXTRA_PT}">'
-                     f'{_padded(html.unescape(text), text, ctx.pad)}</FONT>')
+                     f'{_padded(text_plain, text, ctx.pad)}</FONT>')
     # The number is what the diagram is read for: the largest row, and bold. <B> goes outside <FONT>, so the row is still one FONT element
     # with nothing but its text inside, which is what every label reader
     # (tests, the back-to-back suite) matches.
     lines.append(f'<B><FONT POINT-SIZE="{SYMBOLS_PROB_PT}">'
-                 f'{_padded(probs, html.escape(probs, quote=False), ctx.pad)}</FONT></B>')
+                 f'{_padded(probs, _label_text(probs), ctx.pad)}</FONT></B>')
     if marked is not None and marked[1] is not None:  # (None: incomplete, no tree-walk row)
         lines.append(f'<FONT POINT-SIZE="{SYMBOLS_EXTRA_PT}">'
                      f'{_padded(marked[1], marked[1], ctx.pad)}</FONT>')
     badge = ctx.badge_text(node)
-    if badge is not None:  # a member of a CCF group: the group on its own line (UI-5)
+    if badge is not None:  # a member of a CCF group: the group on its own line
         # A thin blank line keeps the small badge off the q line above it.
         lines.append(f'<FONT POINT-SIZE="{BADGE_GAP_PT}"> </FONT>')
         lines.append(f'<FONT POINT-SIZE="{SYMBOLS_EXTRA_PT}">'
-                     f'{_padded(badge, html.escape(badge, quote=False), ctx.pad)}</FONT>')
+                     f'{_padded(badge, _label_text(badge), ctx.pad)}</FONT>')
     return "<" + "<BR/>".join(lines) + ">"
+
+
+def _label_text(plain: str) -> str:
+    """User text as it goes into an HTML-like label: XML-escaped, and every
+    backslash doubled, because Graphviz expands ``\\N``, ``\\G`` and the like
+    in label text (a name ``\\N`` would be drawn as the node's own name). The
+    padding width is measured on the plain text, not on this."""
+    return html.escape(plain, quote=False).replace("\\", "\\\\")
 
 
 def _padded(plain: str, escaped: str, pad: str) -> str:
     """One label row with padding split evenly before and after the text.
 
     Graphviz sizes a cell from its own font metrics, but the browser draws
-    the text with the real (usually wider) UI font. Measured in 1.7:
+    the text with the real (usually wider) UI font:
     Graphviz (WASM, and native SVG when it cannot resolve the font) sizes
     text with Times-like metrics, ~20-25% narrower than Meiryo or Segoe UI,
     while a padding space is only ~0.25 em. The shortfall grows with the
     row's length, so every row gets one space per two characters, plus the
-    user's box-scale spaces on top (scale 0 therefore no longer spills).
+    user's box-scale spaces on top (scale 0 therefore does not spill).
 
     Graphviz writes the spaces as non-breaking spaces with
     ``xml:space="preserve"`` and a start anchor, so leading spaces render.
-    Splitting the padding evenly keeps the text centred in its box; 1.6's
-    trailing-only padding pushed it left by half the padding.
+    Splitting the padding evenly keeps the text centred in its box; trailing-only
+    padding would push it left by half the padding.
     """
     total = len(pad) + (len(plain) + 1) // 2
     lead = total // 2
@@ -503,6 +516,9 @@ def _padded(plain: str, escaped: str, pad: str) -> str:
 
 
 # ---- graph skeleton ------------------------------------------------------------
+
+
+_DOT_KEYWORDS = frozenset(("node", "edge", "graph", "digraph", "subgraph", "strict"))
 
 
 def _token(name: str) -> str:
@@ -516,6 +532,8 @@ def _token(name: str) -> str:
     name a DOT ID, so those stay as they were (the ``<title>`` Graphviz
     writes is the name either way).
     """
+    if name and name.lower() in _DOT_KEYWORDS:
+        return '"%s"' % name  # a bare keyword ends the node statement
     if name and (name.isdigit() or not name[0].isdigit()):
         return name
     return '"%s"' % name
@@ -853,7 +871,7 @@ def document_dot(core, lock=None, **options
 
     The document is read once. A tree whose headline can only be the tree
     walk (no link, transfer or XOR: ``engine.may_need_cut_sets``) is drawn
-    straight from ``core`` under ``lock``, as before 1.7.3. Any other is
+    straight from ``core`` under ``lock``. Any other is
     deep-copied under ``lock`` and the lock released; the headline
     (``engine.diagram_headline``: at most the summary's 2 s, remembered per
     document) and the DOT are then both computed from that one copy, so the
@@ -873,7 +891,7 @@ def document_dot_ccf(core, lock=None, **options
     no CCF group, else whether the diagram shows CCF gate values
     (``/api/dot`` ``ccfGates``).
 
-    With an applied CCF group (FN-66, FN-22) the summary behind the labels
+    With an applied CCF group the summary behind the labels
     carries ``ccfGates``: a gate above a member shows its cut-set MCUB or
     ``n/a (CCF)``, never its tree-walk value, and a member box shows
     ``(indep. <q>)`` beside its Q_t. The root's MCUB/tree-walk label is then

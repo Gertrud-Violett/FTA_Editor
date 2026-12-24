@@ -74,7 +74,11 @@ export function formatProb(v, sf) {
   const num = Number(v);
   if (!Number.isFinite(num)) return '—';
   if (num === 0) return '0';
-  const digits = clampSigFigs(sf === undefined || sf === null ? getSigFigs() : sf);
+  return formatDigits(num, clampSigFigs(sf === undefined || sf === null ? getSigFigs() : sf));
+}
+
+/** A finite, non-zero number at `digits` significant figures (not clamped). */
+function formatDigits(num, digits) {
   // Decide plain vs exponent form from the ROUNDED magnitude, exactly like the
   // server (numfmt.py): 0.00099996 at 3 s.f. rounds to 0.00100 (plain), and
   // 9999.7 rounds to 1.00e4 (exponent). Deciding on the raw value made the
@@ -87,6 +91,28 @@ export function formatProb(v, sf) {
   return text.indexOf('e') === -1 ? text : String(Number(text));
 }
 
+/** The four numbers of one range comparison, already rounded to the figures that tell the point from the edges. */
+export const RANGE_KEYS = Object.freeze(['point', 'median', 'low', 'high']);
+
+/**
+ * `params` with its RANGE_KEYS written as text, all with the same number of significant
+ * figures: the setting `sf`, or more when the rounded numbers need more to be written
+ * exactly. Printing them at the setting alone would round them again and show a point value
+ * equal to the edge of the range it lies outside of. Params without the four finite
+ * non-zero numbers are returned as they are. Mirrors numfmt.py format_range.
+ */
+export function formatRange(params, sf) {
+  const values = RANGE_KEYS.map((key) => (params ? params[key] : undefined));
+  if (!values.every((v) => typeof v === 'number' && Number.isFinite(v) && v !== 0)) return params;
+  let digits = clampSigFigs(sf === undefined || sf === null ? getSigFigs() : sf);
+  while (digits < 17 && !values.every((v) => Number(v.toPrecision(digits)) === v)) digits += 1;
+  const out = Object.assign({}, params);
+  RANGE_KEYS.forEach((key, i) => {
+    out[key] = formatDigits(values[i], digits);
+  });
+  return out;
+}
+
 /**
  * A plain decimal: digits, an optional fraction and exponent. Number() alone
  * also reads 0x1, 0b1 and 0o1 as 1 (and 0x0 as 0), which the server's float()
@@ -96,6 +122,13 @@ export const DECIMAL_TEXT = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 
 /** Dashes an IME or a word processor puts where a minus sign was meant. */
 const MINUS_LIKE = /[‐-―−ー－]/g;
+
+/**
+ * Superscript, subscript, circled and other enclosed digits (footnote marks, exponents written small, circled
+ * numbers up to 50, digits with a full stop or comma). NFKC would turn them into ordinary digits and so into
+ * a different number. Full-width digits are not listed: they are meant to be read.
+ */
+const MARKED_DIGITS = /[\u00B2\u00B3\u00B9\u2070-\u209F\u2460-\u24FF\u2776-\u2793\u3251-\u325F\u32B1-\u32BF\u{1F100}-\u{1F10A}]/u;
 
 /**
  * "0,05" with the comma as the decimal sign: one comma and no point. The
@@ -137,6 +170,7 @@ function percentOf(text) {
 export function parseNumberText(raw) {
   const typed = String(raw === null || raw === undefined ? '' : raw).trim();
   let text = typed;
+  if (MARKED_DIGITS.test(typed)) return { ok: false };
   try {
     text = text.normalize('NFKC');
   } catch (_err) {
@@ -175,9 +209,9 @@ export function parseNumberText(raw) {
   if (!Number.isFinite(value)) return { ok: false };
   if (value === 0) {
     // "1e-400" is not zero, but it is too small for a double and reads as 0:
-    // the field kept the text while the document got 0. Refused, like a text
+    // the field would keep the text while the document got 0. Refused, like a text
     // that is not a number. A zero that was typed as one is "0", also when
-    // it came with a minus sign ("-0" was sent, and shown, as negative zero).
+    // it came with a minus sign ("-0" would otherwise be sent, and shown, as negative zero).
     // (Of a fraction only the part above the line decides: "0/5" is zero.)
     const mantissa = text.split('/')[0].replace(/e[+-]?\d+/gi, '');
     if (/[1-9]/.test(mantissa)) return { ok: false };

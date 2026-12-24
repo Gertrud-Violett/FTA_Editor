@@ -21,12 +21,14 @@ carries a comment giving the headline and pointing at the Analysis sheet,
 whose "Tree walk" row says in turn that it is the value the Events sheet
 shows for the top event.
 
-CCF groups (FN-66): a gate above a member of an applied group shows the
+CCF groups: a gate above a member of an applied group shows the
 min-cut upper bound of the cut sets, or ``n/a (CCF)`` when they are
 incomplete, never its tree-walk value: in the FTA sheet's ``Calc:`` text
 (``<v> (MCUB, CCF)``), in the Events sheet's "Calculated probability" (the
-number, or the text with a cell comment), and the Analysis sheet lists the
-groups applied and not applied. A member leaf keeps its Q_t.
+number, or the text with a cell comment; a number whose cut sets the document's
+limits cut short ends in ``(MCUB, truncated)`` through its number format and
+carries a comment naming the limit), and the Analysis sheet lists the groups
+applied and not applied. A member leaf keeps its Q_t.
 
 A pre-existing sheet of either name is replaced. No images, so no PIL.
 
@@ -316,6 +318,19 @@ def _summary(tree: Any, analysis: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _bounds_gone(core: Any, analysis: Any, summ: Any) -> bool:
+    """True when the document's limits left no cut set to an exact tree-walk headline: the
+    bounds of an empty list are no results."""
+    try:
+        try:
+            from .engine import bounds_left_out
+        except ImportError:
+            from engine import bounds_left_out  # type: ignore[no-redef]
+        return bool(bounds_left_out(copy.deepcopy(core.get_data()), analysis, summ))
+    except Exception:  # an export must not be lost over this
+        return False
+
+
 def _root_headline(summ: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """``engine.root_headline``: the MCUB headline the root shows, or None."""
     try:
@@ -328,12 +343,25 @@ def _root_headline(summ: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _limits_note(summ: Dict[str, Any], none_left: bool = False, capped: bool = False) -> str:
+    """``engine.truncated_note`` in English for the summary's own limits."""
+    try:
+        from .engine import truncated_note
+    except ImportError:
+        from engine import truncated_note  # type: ignore[no-redef]
+    return truncated_note("en", summ.get("truncatedBy"), summ.get("limits"),
+                          none_left=none_left, capped=capped)
+
+
 #: Not yet computed (None is a real answer: ETA mode, or the summary failed).
 _UNSET = object()
 
-#: A gate above a CCF member when the cut sets are incomplete (FN-66), and the
+#: A gate above a CCF member when the cut sets are incomplete, and the
 #: comment on that cell.
 NA_TEXT = "n/a (CCF)"
+
+#: Shown after the number of a gate whose cut sets the document's limits cut short.
+TRUNCATED_MARK_EN = "MCUB, truncated"
 NA_COMMENT = ("The cut sets are incomplete, so the probability of this gate with CCF is "
               "not available. The tree-walk value is not shown: it does not include CCF.")
 
@@ -410,15 +438,20 @@ def analysis_rows(core, summ: Any = _UNSET) -> List[Tuple[str, Any, str]]:
             method_note = "method: %s" % (summ.get("headlineMethod") or "treeWalk")
             if incomplete and not summ.get("ccfIncomplete"):
                 method_note += " (cut sets: %s)" % (summ.get("incompleteReason") or "error")
-            elif summ.get("capped"):
+            if incomplete and summ.get("incompleteReason") == "limits":
+                method_note += ": " + _limits_note(summ, none_left=True)
+            elif summ.get("truncated") and summ.get("headlineMethod") == "mcub":
+                method_note += " (MCUB, truncated): " + _limits_note(summ, capped=bool(summ.get("capped")))
+            elif summ.get("capped") and not incomplete:
                 method_note += " (estimate: the summary's cap cut the cut sets short)"
+            gone = _bounds_gone(core, analysis, summ)
             rows.extend([
                 ("Top event (headline)", _number(summ.get("headline")), method_note),
                 ("Tree walk", _number(summ.get("treeWalk")),
                  INCOMPLETE_WALK_NOTE if incomplete and not summ.get("ccfIncomplete")
                  else TREE_WALK_NOTE if _root_headline(summ) else ""),
-                ("MCUB", _number(summ.get("mcub")), "min-cut upper bound"),
-                ("Rare-event approximation", _number(summ.get("rareEvent")), ""),
+                ("MCUB", None if gone else _number(summ.get("mcub")), "min-cut upper bound"),
+                ("Rare-event approximation", None if gone else _number(summ.get("rareEvent")), ""),
                 ("Repeated events", len(summ.get("repeatedEvents") or []), ""),
                 ("Non-coherent (XOR)", "yes" if summ.get("nonCoherent") else "no", ""),
                 ("Approximations flagged", len(summ.get("approximations") or []), ""),
@@ -448,6 +481,9 @@ def _replace_sheet(wb, title: str):
 
 def root_comment(head: Dict[str, Any]) -> str:
     """The comment on the root's "Calculated probability" cell."""
+    if head.get("method") == "incomplete" and head.get("reason") == "limits":
+        return ("No number: " + _limits_note(head, none_left=True) + " The tree-walk value is not "
+                "confirmed for this tree. See the %s sheet." % ANALYSIS_SHEET)
     if head.get("method") == "incomplete":
         return ("No number: the cut sets could not be completed (%s), so the tree-walk value is "
                 "not confirmed and may be wrong (it is wrong for a tree with repeated events "
@@ -456,14 +492,17 @@ def root_comment(head: Dict[str, Any]) -> str:
     text = ("Tree-walk value. The top-event probability (headline) is %r by MCUB, "
             "which counts each repeated event once: see the %s sheet."
             % (head.get("value"), ANALYSIS_SHEET))
-    if head.get("capped"):
+    if head.get("truncated"):
+        text += " MCUB, truncated: " + _limits_note(head, capped=bool(head.get("capped")))
+    elif head.get("capped"):
         text += (" The headline is an estimate: the summary's cap cut the cut sets short "
                  "(open the Cut Sets tab for the full result).")
     return text
 
 
 def _write_events(wb, tree: Any, sig_figs: int, head: Optional[Dict[str, Any]] = None,
-                  gates: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
+                  gates: Optional[Dict[str, Dict[str, Any]]] = None,
+                  summ: Optional[Dict[str, Any]] = None) -> None:
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
 
@@ -476,20 +515,23 @@ def _write_events(wb, tree: Any, sig_figs: int, head: Optional[Dict[str, Any]] =
     widths = [len(h) for h in EVENT_HEADERS]
     calc_col = EVENT_HEADERS.index("Calculated probability") + 1
     na_cells = []
+    truncated_cells = []
     for row in event_rows(tree):
         for header, kind in EVENT_COLUMNS:
             if kind == "text" and row[header] is not None:
                 row[header] = xml_text(row[header]) or None
-        # ``gates`` holds gates only, a leaf with links among them (FN-66); a bare
+        # ``gates`` holds gates only, a leaf with links among them; a bare
         # member is not in it and keeps its Q_t.
         gate = gates.get(row["Id"]) if gates else None
-        if gate is not None:  # FN-66: the cut-set MCUB, never the tree-walk value
+        if gate is not None:  # the cut-set MCUB, never the tree-walk value
             row["Calculated probability"] = (
                 _number(gate.get("value")) if gate.get("method") == "mcub" else None)
         ws.append([row[h] for h in EVENT_HEADERS])
         row_idx = ws.max_row
         if gate is not None and gate.get("method") != "mcub":
             na_cells.append(row_idx)
+        elif gate is not None and gate.get("truncated"):
+            truncated_cells.append(row_idx)
         for col_idx, (header, kind) in enumerate(EVENT_COLUMNS, start=1):
             value = row[header]
             if value is None:
@@ -510,6 +552,21 @@ def _write_events(wb, tree: Any, sig_figs: int, head: Optional[Dict[str, Any]] =
             cell = ws.cell(row=row_idx, column=calc_col)
             cell.value = NA_TEXT
             cell.comment = Comment(NA_COMMENT, "FTA Editor")
+    if truncated_cells:
+        # The number stays a number (it can be sorted and summed); the mark is part of its
+        # display format, and the comment says which limit dropped the cut sets.
+        from openpyxl.comments import Comment
+
+        note = "MCUB, truncated: " + _limits_note(summ or {})
+        # The mark is part of the displayed text, so the column must hold it as well as the number.
+        letter = get_column_letter(calc_col)
+        ws.column_dimensions[letter].width = max(
+            ws.column_dimensions[letter].width or 0,
+            sig_figs + 6 + len(" (%s)" % TRUNCATED_MARK_EN) + 2)
+        for row_idx in truncated_cells:
+            cell = ws.cell(row=row_idx, column=calc_col)
+            cell.number_format = '%s" (%s)"' % (fmt, TRUNCATED_MARK_EN)
+            cell.comment = Comment(note, "FTA Editor")
     if head and ws.max_row >= 2:
         # Row 2 is the root (pre-order). Its number stays the tree walk's.
         from openpyxl.comments import Comment
@@ -533,8 +590,10 @@ def _write_analysis(wb, core, sig_figs: int, summ: Any = _UNSET) -> None:
     for setting, value, note in analysis_rows(core, summ):
         if not (value is None or isinstance(value, (int, float))):
             value = xml_text(value)  # title, date, mode: text from the file
+        note = xml_text(note)  # a CCF group name in the note is text from the file
         ws.append([setting, value, note])
         _as_text(ws.cell(row=ws.max_row, column=2))
+        _as_text(ws.cell(row=ws.max_row, column=3))
         # Probabilities get the scientific format; hours and counts stay
         # General (8760 h, not 8.76E+03).
         if isinstance(value, float) and setting in PROBABILITY_SETTINGS:
@@ -543,6 +602,52 @@ def _write_analysis(wb, core, sig_figs: int, summ: Any = _UNSET) -> None:
     ws.column_dimensions["B"].width = 18
     ws.column_dimensions["C"].width = 48
     ws.freeze_panes = "A2"
+
+
+def mark_exported_tree(tree: Any, summ: Optional[Dict[str, Any]], plain_mcub: bool = False) -> None:
+    """In place on an export copy of ``tree``: the root's and the gates' ``calculatedProbability``
+    text carries the headline's state, never the bare tree-walk number where that is not the
+    answer. An incomplete headline reads ``n/a (incomplete)``, an estimate ``<v> (MCUB, capped)``
+    or ``<v> (MCUB, truncated)``, and a gate above a CCF member its cut-set value or ``n/a (CCF)``.
+    A plain MCUB root keeps the tree walk (the Analysis sheet holds the headline) unless
+    ``plain_mcub``: a file with no second sheet writes ``<v> (MCUB)`` there."""
+    head = _root_headline(summ)
+    if head and isinstance(tree, dict):
+        if head.get("method") == "incomplete":
+            tree["calculatedProbability"] = INCOMPLETE_TEXT
+        elif head.get("truncated"):
+            tree["calculatedProbability"] = "%r (MCUB, truncated)" % (head["value"],)
+        elif head.get("capped"):
+            tree["calculatedProbability"] = "%r (MCUB, capped)" % (head["value"],)
+        elif plain_mcub:
+            tree["calculatedProbability"] = "%r (MCUB)" % (head["value"],)
+    gates = (summ or {}).get("ccfGates") or {}
+    if gates:
+        try:
+            from . import ccf
+        except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
+            import ccf  # type: ignore[no-redef]
+        ccf.substitute_gate_values(tree, gates)
+
+
+def export_xml(core, path: str) -> Tuple[bool, Optional[str]]:
+    """Write ``core``'s document to ``path`` as .xml. ``(ok, error)``. The root's and the
+    gates' ``calculatedProbability`` attribute carries the same marks as the Excel FTA sheet
+    (:func:`mark_exported_tree`); the summary is computed only for a tree that can need cut sets."""
+    view = export_view(core)
+    summ = None
+    if (getattr(core, "mode", "FTA") or "FTA") != "ETA":
+        try:
+            try:
+                from .engine import diagram_summary
+            except ImportError:
+                from engine import diagram_summary  # type: ignore[no-redef]
+            summ = diagram_summary(copy.deepcopy(core.get_data()),
+                                   copy.deepcopy(getattr(core, "analysis", None) or {}), "FTA")
+        except Exception:  # a summary failure must not lose the export
+            summ = None
+    mark_exported_tree(view.fta_data, summ, plain_mcub=True)
+    return view.export_to_xml(path)
 
 
 def export_xlsx(core, path: str, sig_figs: int = 3) -> Tuple[bool, Optional[str]]:
@@ -557,19 +662,7 @@ def export_xlsx(core, path: str, sig_figs: int = 3) -> Tuple[bool, Optional[str]
     summ = document_summary(core)
     gates = (summ or {}).get("ccfGates") or {}
     head = _root_headline(summ)
-    if head and isinstance(view.fta_data, dict):
-        # The FTA sheet's root "Calc:" text: never the bare tree-walk number when
-        # the headline is incomplete or only an estimate (a summary cap).
-        if head.get("method") == "incomplete":
-            view.fta_data["calculatedProbability"] = INCOMPLETE_TEXT
-        elif head.get("capped"):
-            view.fta_data["calculatedProbability"] = "%r (MCUB, capped)" % (head["value"],)
-    if gates:
-        try:
-            from . import ccf
-        except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
-            import ccf  # type: ignore[no-redef]
-        ccf.substitute_gate_values(view.fta_data, gates)  # the FTA sheet's Calc: text
+    mark_exported_tree(view.fta_data, summ)
     ok, error = view.export_to_excel(path)
     if not ok:
         return ok, error
@@ -585,7 +678,7 @@ def export_xlsx(core, path: str, sig_figs: int = 3) -> Tuple[bool, Optional[str]
             for row in sheet.iter_rows():
                 for cell in row:
                     _as_text(cell)
-        _write_events(wb, core.get_data(), sf, _root_headline(summ), gates)
+        _write_events(wb, core.get_data(), sf, _root_headline(summ), gates, summ)
         _write_analysis(wb, core, sf, summ)
         wb.save(path)
     except ImportError as exc:  # pragma: no cover - openpyxl broke after the core's write

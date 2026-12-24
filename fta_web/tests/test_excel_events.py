@@ -1,4 +1,4 @@
-"""The .xlsx export's Events and Analysis sheets (workstream D)."""
+"""The .xlsx export's Events and Analysis sheets."""
 import copy
 import io
 import json

@@ -9,7 +9,7 @@ string.** ``build_dot_text`` exists to reuse ``json_viewer.gather_nodes`` and
 ``json_viewer.build_dot`` and to add the header that ``json_viewer.main()``
 adds (json_viewer.py:302-307). A frozen expected-output blob would pass just
 as happily against a re-implementation that had drifted from the CLI, which is
-the one failure this phase has to rule out. So the body is compared to what
+the one failure that has to be ruled out. So the body is compared to what
 the vendored functions produce for the same tree, and only the four header
 lines are asserted literally.
 

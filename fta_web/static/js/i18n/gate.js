@@ -1,6 +1,6 @@
 /**
  * i18n/gate.js -- gate and event-kind strings for Node Details and the Add
- * Node dialog (workstream B). Flat, single-quoted, one entry per line; see
+ * Node dialog. Flat, single-quoted, one entry per line; see
  * i18n/shell17.js for the format rules.
  */
 export default {

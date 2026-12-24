@@ -1,5 +1,5 @@
 """
-The what-if engine (F4, FN-53, FN-55, FN-56, PERF-8).
+The what-if engine.
 
 A factor ``f`` multiplies one basic event's main parameter (lambda for
 ``rate``, ``standby`` and ``repairable``; q for ``fixed``), the way Monte Carlo
@@ -11,7 +11,7 @@ cache:
 * ``mcub``       the baseline cut sets with the changed products, through
                  :func:`cutsets.mcub_of` (the function the headline uses);
 * ``treeWalk``   the tree walk of a copy of the tree with the changed q;
-* ``incomplete`` no number (FN-21).
+* ``incomplete`` no number.
 
 A factor on a member of an applied CCF group applies to every member of the
 group; the CCF event probabilities come from :func:`ccf.event_probabilities`
@@ -21,7 +21,7 @@ Nothing here changes the document: the live tree is read, compared and, on a
 miss, deep-copied by the caller; every computation works on those copies. No
 Flask import (``errors`` is the project's error type).
 
-Cache (DESIGN 2.2): ``(id(state), documentSerial, revision)`` plus equality of
+Cache: ``(id(state), documentSerial, revision)`` plus equality of
 the cached tree and analysis with the live ones; a summary that ran out of time
 is never stored.
 """
@@ -250,7 +250,7 @@ def build(tree: Any, analysis: Any, key: Tuple[Any, ...]) -> Baseline:
         if built is not None:
             # groups that are not applied at baseline (any reason): CCF_NOT_APPLIED reads them
             entry.unapplied = [(a.id, tuple(a.members)) for a in built.assessments if not a.applied]
-            # the plan itself is kept only when a group is applied, as before
+            # the plan itself is kept only when a group is applied
             if ccf.any_applied(tree, analysis, "FTA"):
                 entry.plan = built
 
@@ -270,7 +270,7 @@ def build(tree: Any, analysis: Any, key: Tuple[Any, ...]) -> Baseline:
     return entry
 
 
-# ---- scaling (DESIGN 4.1) --------------------------------------------------------------
+# ---- scaling --------------------------------------------------------------
 
 
 def _not_evaluable(info: EventInfo) -> ApiError:
@@ -385,7 +385,7 @@ def _cautions(entry: Baseline, rows: Sequence[Dict[str, Any]],
               scaled: Dict[str, Tuple[float, float, float, float, bool]],
               group_qts: Dict[str, List[float]], method: Any,
               truncated_by: Sequence[str]) -> List[Dict[str, Any]]:
-    """The cautions of the WHAT-IF values (CR-20261102, FR DESIGN 1.3): a list of
+    """The cautions of the WHAT-IF values: a list of
     machine-coded entries, in :data:`CAUTION_ORDER`, ``[]`` when no row has a factor
     other than 1. A pure function of its arguments: nothing is stored in the baseline."""
     if not any(row["factor"] != 1 for row in rows):

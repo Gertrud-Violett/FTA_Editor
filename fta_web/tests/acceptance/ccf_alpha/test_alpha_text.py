@@ -1,13 +1,13 @@
-"""F2A BRIEF criterion 9 (UI-18, FN-64), Python side: ``fta_web/ccf_text.py``.
+"""Python side of the texts: ``fta_web/ccf_text.py``.
 
-* the exact English and Japanese reason, message and fix of the four alpha codes (DESIGN 4.2),
+* the exact English and Japanese reason, message and fix of the four alpha codes,
   as the API serves them (``GET /api/ccf/groups`` and ``GET /api/analysis/validate``), with every
   placeholder filled;
 * the status line of a group without a scheme: ``Not applied: testing scheme missing`` and
   ``未適用: 試験方式が未指定``;
 * the new report texts of DESIGN 5 (``report.alpha.*``, ``report.testing.*``, ``label.subset``,
   ``assume.alpha``): exact, in en/ja key and placeholder parity;
-* FN-64: none of comply, complies, compliant, compliance, conform, conforms, conformity,
+* none of comply, complies, compliant, compliance, conform, conforms, conformity,
   certified, certification (whole words, any case) in an English string and none of 準拠, 適合,
   認証 in a Japanese one, over all new strings;
 * the placeholder rule of DESIGN 6: ``{n}`` members, ``{count}`` stored alpha values, ``{k}``
@@ -21,7 +21,7 @@ import pytest
 import _alpha_models as M
 
 _PLACEHOLDER = re.compile(r"\{[A-Za-z0-9_]+\}")
-fn64_hits = M.fn64_hits     # one copy of the FN-64 search, in _alpha_models
+fn64_hits = M.fn64_hits     # one copy of the forbidden-word search, in _alpha_models
 ALLOWED = {"group", "member", "n", "count", "k", "sum", "testing", "q"}
 NEW_REPORT_KEYS = ["report.alpha.sum", "report.testing.staggered", "report.testing.nonStaggered",
                    "report.testing.none", "report.alpha.overlap", "label.subset", "assume.alpha"]
@@ -147,7 +147,7 @@ def test_high_q_has_an_alpha_kind_with_the_alpha_wording():
     assert beta["en"]["message"] != out["en"]["message"]
 
 
-# ---------------------------------------------------------------- the report texts (DESIGN 5)
+# ---------------------------------------------------------------- the report texts
 
 
 @pytest.mark.parametrize("key", NEW_REPORT_KEYS)
@@ -198,7 +198,7 @@ def test_the_new_japanese_strings_use_one_term_for_alpha_factor():
 
 
 def test_count_texts_are_number_neutral_in_english():
-    """T6: "{n} members" / "{count} α values" would read "1 members" / "1 α values"."""
+    """The texts "{n} members" / "{count} α values" would read "1 members" / "1 α values"."""
     for key, entry in alpha_lint_entries().items():
         for field in ("reason", "message", "fix"):
             en = entry[field][0]
@@ -236,7 +236,7 @@ def test_every_relative_approx_in_this_folder_sets_abs_to_zero():
     assert offenders == []
 
 
-# ---------------------------------------------------------------- FN-64
+# ---------------------------------------------------------------- no compliance wording
 
 
 def new_strings():
