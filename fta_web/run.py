@@ -44,6 +44,7 @@ import config  # noqa: E402
 import recovery  # noqa: E402
 import security  # noqa: E402
 from app import create_app  # noqa: E402
+from werkzeug.serving import ThreadedWSGIServer  # noqa: E402
 
 #: How long the browser-opener waits for the server to accept connections
 #: before giving up and opening the URL anyway.
@@ -108,11 +109,57 @@ def _port_is_free(port: int) -> bool:
     return True
 
 
+class _PortTaken(Exception):
+    """The port could not be bound: another process holds it."""
+
+
+class _ExclusiveServer(ThreadedWSGIServer):
+    """Werkzeug's threaded server, with a listening socket nobody else can share.
+
+    Windows lets a second socket bind a port that is already listening when
+    both ask for address reuse, and Werkzeug's server asks for it: two editors
+    started at the same moment then both ran on one port, and a page reached
+    either of them. SO_EXCLUSIVEADDRUSE makes the second bind fail instead.
+    Where the option does not exist, address reuse is kept: there it does not
+    allow two listeners, and it lets a start straight after an exit reuse the
+    port. A bind that fails is reported as :class:`_PortTaken`, so that the
+    start says so in its own words (Werkzeug would print its own text and
+    exit).
+    """
+
+    def server_bind(self):
+        exclusive = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+        if exclusive is not None:
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, exclusive, 1)
+        try:
+            super().server_bind()
+        except OSError as exc:
+            raise _PortTaken(str(exc)) from exc
+
+    def server_activate(self):
+        # Elsewhere than on Windows two sockets can both bind before either
+        # listens; the later one then fails here.
+        try:
+            super().server_activate()
+        except OSError as exc:
+            raise _PortTaken(str(exc)) from exc
+
+
+def _bind_server(app, port: int) -> _ExclusiveServer:
+    """The server for ``app``, already listening on ``port`` on loopback only.
+
+    Debug mode is off whatever ``FLASK_DEBUG`` says: with it on, a route that
+    fails would answer with an HTML page instead of the JSON the page reads."""
+    app.debug = False
+    return _ExclusiveServer(config.HOST, port, app)
+
+
 def choose_port(requested: Optional[int]) -> Tuple[int, bool]:
     """``(port, fell_back)`` for the ``--port`` that was given.
 
     * a number: that port, and a clear failure at startup if it is taken;
-    * ``0``: any free port (what the default was up to 1.8.0);
+        * ``0``: any free port;
     * nothing: ``config.DEFAULT_PORT``, or a free port when that one is taken
       (``fell_back`` is then true), so that a second copy still starts.
 
@@ -122,6 +169,8 @@ def choose_port(requested: Optional[int]) -> Tuple[int, bool]:
     page with nothing remembered at every start.
     """
     if requested is not None:
+        if requested and not _port_is_free(requested):
+            raise SystemExit("port %d is in use (another FTA Editor?)" % requested)
         return (requested if requested else _free_port()), False
     if _port_is_free(config.DEFAULT_PORT):
         return config.DEFAULT_PORT, False
@@ -240,6 +289,23 @@ def main(argv=None) -> int:
     token = security.generate_token()
     app = create_app(token=token, port=port, fs_root=fs_root)
 
+    # Listening starts here, before anything is printed, so that a start that
+    # lost the port to another one at the same moment says so instead of
+    # printing a URL for a server that is not there.
+    try:
+        server = _bind_server(app, port)
+    except _PortTaken:
+        if args.port is not None:
+            raise SystemExit("port %d is in use (another FTA Editor?)" % port)
+        # The default port was taken between the check and the bind: the
+        # automatic port falls back as it does when the check fails.
+        port, fell_back = _free_port(), True
+        app = create_app(token=token, port=port, fs_root=fs_root)
+        try:
+            server = _bind_server(app, port)
+        except _PortTaken as exc:
+            raise SystemExit("could not listen on port %d: %s" % (port, exc))
+
     url = "http://%s:%d/?t=%s" % (config.HOST, port, token)
 
     # Printed in full, including the token: this is the only copy the user can
@@ -268,22 +334,17 @@ def main(argv=None) -> int:
         _open_browser_when_ready(url, port)
 
     try:
-        app.run(
-            host=config.HOST,  # never 0.0.0.0: the file endpoints are unguarded
-                               # against the network, only against the browser.
-            port=port,
-            debug=False,       # the debugger is an RCE console on a port that
-                               # any local page can reach.
-            use_reloader=False,  # the reloader forks a child: two processes,
-                                 # two copies of the editor state, edits lost
-                                 # at random. Never enable it here.
-            threaded=True,      # Flask's default. Requests are served
-                                # concurrently, so shared editor state must be
-                                # mutated under a lock (see state.py).
-        )
+        # Loopback only (config.HOST, never 0.0.0.0: the file endpoints are
+        # unguarded against the network, only against the browser); no
+        # debugger (an RCE console on a port any local page can reach); no
+        # reloader (a forked second process holds a second copy of the editor
+        # state and edits are lost at random); threaded, so shared editor state
+        # must be changed under a lock (see state.py).
+        server.serve_forever()
     except KeyboardInterrupt:  # pragma: no cover - interactive
         print("\nStopped.")
     finally:
+        server.server_close()
         # A clean exit: this session leaves no recovery copy behind.
         recovery.end_session()
     return 0

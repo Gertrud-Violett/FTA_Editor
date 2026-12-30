@@ -110,7 +110,7 @@ async function main(url, label, root) {
   await app.shot('diagram_dark_' + label, { locator: '#diagram-root' });
   await app.setTheme('light');
 
-  // 1.7.3: the top event shows the headline. The core file links two
+  // The top event shows the headline. The core file links two
   // branches, so its headline is the MCUB: with the root selected, its box,
   // Node Details and the caption all give the MCUB and the root's tree walk.
   await page.evaluate(async (id) => { const { store } = await import('/static/js/store.js'); store.select(id); }, String(st.tree.id));

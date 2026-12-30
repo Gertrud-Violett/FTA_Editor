@@ -1,8 +1,8 @@
-"""F2 BRIEF criteria 11 and 12 (FN-23, FN-24): importance and Monte Carlo.
+"""Importance and Monte Carlo.
 
 Criterion 11: FV, Birnbaum, RAW and RRW are computed on the expanded structure;
 the CCF event has its own row; the member rows are the independent parts; no row
-is a combined component. R1h values for ``ccf:g1`` (SPEC 7.4): Birnbaum
+is a combined component. R1h values for ``ccf:g1``: Birnbaum
 0.99999919 and RAW 9919.6588 and RRW 124.45669 (rounded to the digits shown),
 FV 0.991965076374 compared at relative 1e-9 (DESIGN section 19: the SPEC prints
 a value that is 9e-13 off the exact one).
@@ -22,10 +22,10 @@ import _ccf_models as M
 
 R1_MCUB = 1.00809919e-4
 R11_MEAN = 1.2696e-4
-#: The ONE seed of the R11 test (fixed in T0 before any run; never changed to pass).
+#: The ONE seed of the R11 test (fixed before any run; never changed to pass).
 R11_SEED = 20261026
 HOOK_SEED = 7
-#: The ONE seed of the beta = 0 test (fixed in T0 before any run; never changed to pass).
+#: The ONE seed of the beta = 0 test (fixed before any run; never changed to pass).
 BETA0_SEED = 20261028
 SAMPLING_NOTE = "β and α are not sampled in Monte Carlo."
 
@@ -204,8 +204,8 @@ def test_with_beta_zero_the_members_share_one_draw_so_the_mean_is_e_q_squared():
     Q_A * Q_B) = Q_A * Q_B, and the group shares ONE draw Q per trial between its members:
     top = Q^2, mean E[Q^2] = m^2 exp(2 sigma^2) = 2.4401e-6. Independent member draws would
     give E[Q]^2 = (m exp(sigma^2 / 2))^2 = 1.5621e-6, 56 % lower. At n = 20,000 the standard
-    error is about 3.8e-8, so the two means are 23 standard errors apart. An analyst's
-    cross-check (not a SPEC oracle); one fixed seed, never changed to make it pass.
+    error is about 3.8e-8, so the two means are 23 standard errors apart. An independent
+    cross-check (not a published oracle); one fixed seed, never changed to make it pass.
     """
     shared = 2.4401e-6  # E[Q^2]
     independent = 1.5621e-6  # E[Q]^2

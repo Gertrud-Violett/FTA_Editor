@@ -1,4 +1,4 @@
-"""F4 BRIEF criterion 5 (FN-56): the what-if top event uses the headline's method.
+"""The what-if top event uses the headline's method.
 
 * MCUB headline (always with an applied CCF group, also with repeated events): the
   MCUB over the baseline's cut sets with the changed q values (``mcub_of``);
@@ -7,11 +7,11 @@
   ``note`` is ``"incomplete"``;
 * the cut sets were cut short by the document's cutoff: ``note`` is
   ``"cutsets_from_nominal"`` and the number is computed from the nominal cut sets; an order
-  cut or a tree-walk headline gives no note (DESIGN 3.2);
+  cut or a tree-walk headline gives no note;
 * ``ratio`` is null when the baseline is 0 and the what-if is above 0, and when the quotient
   is not a finite number (the response must stay strict JSON).
 
-R1 (SPEC 7.4): A, B fixed 1e-3, AND, beta group beta = 0.1, Q_t = 1e-3.
+R1: A, B fixed 1e-3, AND, beta group beta = 0.1, Q_t = 1e-3.
   baseline: CCF event 1e-4, set {A', B'} (9e-4)^2 = 8.1e-7, MCUB = 1 - (1 - 1e-4)(1 - 8.1e-7)
             = 1.00809919e-4.
   f = 10 on A: Q_t 1e-2 for both; CCF event 1e-3; independent 9e-3 each, set 8.1e-5;
@@ -88,7 +88,7 @@ def test_the_baseline_is_the_float_of_the_summary_endpoint(r1):
 
 
 def test_the_r1_what_if_is_mcub_of_the_two_cut_set_probabilities(r1):
-    """Tied to the function the headline uses (DESIGN D3): the cut sets of f = 10 are the CCF
+    """Tied to the function the headline uses: the cut sets of f = 10 are the CCF
     event 1e-3 and the independent set (9e-3)^2 = 8.1e-5, and the number is ``mcub_of`` of them."""
     from fta_web import cutsets
 
@@ -241,7 +241,7 @@ def test_a_cutoff_on_a_tree_walk_headline_gives_no_note(api):
 
 def test_an_incomplete_headline_has_no_number_and_a_note(api, monkeypatch):
     """The summary's own cut-set cap (SUMMARY_LIMITS maxCount 1) cuts the R1 cut sets short:
-    with an applied group the headline is then ``incomplete`` (FN-21) and so is the what-if."""
+    with an applied group the headline is then ``incomplete`` and so is the what-if."""
     from fta_web import engine
 
     monkeypatch.setitem(engine.SUMMARY_LIMITS, "maxCount", 1)
@@ -251,7 +251,7 @@ def test_an_incomplete_headline_has_no_number_and_a_note(api, monkeypatch):
     assert body["method"] == "incomplete"
     assert body["baseline"] is None and body["whatIf"] is None and body["ratio"] is None
     assert body["note"] == "incomplete"
-    # the rows are still there (DESIGN 4.3)
+    # the rows are still there
     assert [r["id"] for r in body["events"]] == ["A", "B"]
     assert W.row_of(body, "A")["q"] == W.rel(1e-2, REL)
 
@@ -342,7 +342,7 @@ def test_baseline_zero_and_what_if_zero_give_ratio_1(api):
 def test_baseline_zero_and_what_if_above_zero_give_ratio_null(api):
     """AND[A, B] with A, B fixed 1e-162: the product 1e-324 underflows to 0, so the baseline is
     0. Factor 100 on A: 1e-160 * 1e-162 = 1e-322 (a denormal), above 0. There is no quotient:
-    the ratio is null (DESIGN 3.2), not 1.0 and not infinity."""
+    the ratio is null, not 1.0 and not infinity."""
     api.open_doc(W.underflow_doc())
     body = api.whatif_ok({"A": 100})
     assert body["method"] == "treeWalk"
@@ -383,7 +383,7 @@ def test_ratio_is_what_if_over_baseline_otherwise(models):
 # The engine stores every non-fixed model's q rounded to 12 significant digits
 # (``engine._tidy``), and the cut sets and the tree walk of a document with the scaled
 # parameter typed in use that value. A what-if that used the raw q' differed from the typed
-# document from the 11th digit (T1 round 1: rel 2.6e-12 and 9.1e-12). These guards compare the
+# document from the 11th digit (rel 2.6e-12 and 9.1e-12 were seen). These guards compare the
 # endpoint with the headline of the typed document through the real engine at rel 1e-12.
 
 
@@ -405,7 +405,7 @@ def _typed_headline(doc, scaled):
 @pytest.mark.parametrize("factor", [2, 50])
 def test_a_rate_group_what_if_equals_the_headline_of_the_document_with_lambda_typed_in(api, factor):
     """``rate_group_doc`` (A, B rate, lambda 1e-5, T 1000, beta 0.1), f on A: both members get
-    lambda f * 1e-5. T1 round 1 measured 0.002297098745613824 against the typed
+    lambda f * 1e-5. With the raw q' the endpoint gave 0.002297098745613824 against the typed
     0.0022970987456079244 (f = 2): rel 2.57e-12, which this tolerance (1e-12, abs 0) refuses."""
     doc = W.rate_group_doc()
     api.open_doc(doc)
@@ -425,7 +425,7 @@ def test_a_rate_group_what_if_equals_the_headline_of_the_document_with_lambda_ty
 def _tree_walk_rounding_doc():
     """OR of two fixed events, two repairable events and one rate event with the mission time
     (no T): no repeated event and no group, so the headline is the tree walk. The values are
-    the T1 round 1 mismatch document."""
+    the document that once mismatched."""
     return W.M.document(W.M.top([
         W.M.leaf("E1", 7.191868160447103e-07, name="Fixed one"),
         W.M.leaf("E3", 8.477925316897226e-05, name="Fixed three"),
@@ -439,7 +439,7 @@ def _tree_walk_rounding_doc():
 
 
 def test_a_tree_walk_what_if_equals_the_headline_of_the_document_with_lambda_typed_in(api):
-    """The T1 round 1 document, {E0: 10, E2: 10}: whatIf 0.109709499213 against the typed
+    """The document {E0: 10, E2: 10}: whatIf 0.109709499213 against the typed
     0.109709499212 (rel 9.11e-12) with the raw q'. The existing hand-edit test has one rate
     event, whose rounding error (4.2e-13) is below its tolerance; this one is not."""
     doc = _tree_walk_rounding_doc()

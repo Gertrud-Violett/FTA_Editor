@@ -1,5 +1,5 @@
 """
-``POST /api/grid/paste``: a block pasted into the Grid tab (F3, SPEC 7.5).
+``POST /api/grid/paste``: a block pasted into the Grid tab.
 
 The browser reads the clipboard text with each field's own parser and sends
 numbers; this route never reads text a second way. Each row names a basic
@@ -17,9 +17,10 @@ Order of the checks, all before anything changes:
 
 Then per row (a refused row changes nothing, the other rows apply): the node
 must be a basic event, ``id`` must match, ``q`` is written on a ``fixed`` model
-and must equal the computed value on any other, a number the row's model does
-not use is refused, and text must be savable. The whole paste is one undo
-step; a paste that writes nothing new pushes none.
+and on any other must equal the q now shown or the q the row's own model and
+parameters give (a row may change the model and carry the q it computes), a
+number the row's model does not use is refused, and text must be savable. The
+whole paste is one undo step; a paste that writes nothing new pushes none.
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from flask import Blueprint, request
 
 try:  # normal package import: ``import fta_web.routes.grid``
-    from .. import grid_schema, node_schema
+    from .. import engine, grid_schema, node_schema
     from ..errors import (
         INVALID_FIELD,
         INVALID_JSON,
@@ -43,6 +44,7 @@ try:  # normal package import: ``import fta_web.routes.grid``
     from ..strict_input import read_strict_json, validate_revision
     from .tree import _mutation_payload, _validate_name
 except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
+    import engine  # type: ignore[no-redef]
     import grid_schema  # type: ignore[no-redef]
     import node_schema  # type: ignore[no-redef]
     from errors import (  # type: ignore[no-redef]
@@ -195,8 +197,23 @@ def _same_q(shown: Any, pasted: float) -> bool:
     return current == pasted or math.isclose(current, pasted, rel_tol=1e-9)
 
 
+def _computed_q(node: Dict[str, Any], plan: "_Plan", analysis: Dict[str, Any]) -> Any:
+    """The q the row's quant gives once its own cells are applied (None when the
+    model cannot be evaluated)."""
+    probe = {"id": node.get("id"), "probability": node.get("probability"),
+             "quant": node_schema.merge_quant(node.get("quant"), plan.quant)}
+    return engine.derive_quant(probe, analysis).get("q")
+
+
 def _refusal(clip_row: int, column: str, code: str, message: str) -> Dict[str, Any]:
     return {"clipRow": clip_row, "column": column, "code": code, "message": message}
+
+
+def _merge(key: str, existing: Any, patch: Dict[str, Any]) -> Dict[str, Any]:
+    """The node's ``quant`` or ``trace`` after ``patch`` (a quant merge drops the
+    uncertainty centre of the old main parameter, see ``node_schema.merge_quant``)."""
+    merge = node_schema.merge_quant if key == "quant" else node_schema.merge_partial
+    return merge(existing, patch)
 
 
 class _Plan:
@@ -222,7 +239,7 @@ class _Plan:
         if self.probability is not _ABSENT and node.get("probability") != self.probability:
             return True
         for key, patch in (("quant", self.quant), ("trace", self.trace)):
-            if patch and node_schema.merge_partial(node.get(key), patch) != (node.get(key) or {}):
+            if patch and _merge(key, node.get(key), patch) != (node.get(key) or {}):
                 return True
         return False
 
@@ -235,7 +252,7 @@ class _Plan:
         for key, patch in (("quant", self.quant), ("trace", self.trace)):
             if not patch:
                 continue
-            merged = node_schema.merge_partial(node.get(key), patch)
+            merged = _merge(key, node.get(key), patch)
             if merged:
                 node[key] = merged
             else:
@@ -243,7 +260,7 @@ class _Plan:
 
 
 def _plan_row(
-    clip_row: int, node: Dict[str, Any], cells: Dict[str, Any]
+    clip_row: int, node: Dict[str, Any], cells: Dict[str, Any], analysis: Dict[str, Any]
 ) -> Tuple[Optional[_Plan], List[Dict[str, Any]]]:
     """``(plan, refusals)`` for one row. A row with any refusal has no plan."""
     refused: List[Dict[str, Any]] = []
@@ -274,7 +291,8 @@ def _plan_row(
     if "q" in cells:
         if model == "fixed":
             plan.probability = cells["q"]
-        elif not _same_q(node.get("probability"), cells["q"]):
+        elif not (_same_q(node.get("probability"), cells["q"])
+                  or _same_q(_computed_q(node, plan, analysis), cells["q"])):
             refuse("q", Q_COMPUTED, "q is computed from the model")
 
     try:
@@ -308,7 +326,7 @@ def _plan_row(
 
 @grid_bp.post("/paste")
 def paste():
-    """Apply a pasted block (SPEC 7.5): one undo step, per-row refusals."""
+    """Apply a pasted block: one undo step, per-row refusals."""
     revision, serial, rows = _read_request()
     state = get_state()
 
@@ -334,7 +352,7 @@ def paste():
             if node is None:
                 refused.append(_refusal(clip_row, "", NOT_BASIC_EVENT, "This row is not a basic event"))
                 continue
-            plan, row_refused = _plan_row(clip_row, node, cells)
+            plan, row_refused = _plan_row(clip_row, node, cells, state.core.analysis)
             refused.extend(row_refused)
             if plan is not None and plan.writes:
                 plans.append(plan)

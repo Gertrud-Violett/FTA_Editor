@@ -1,5 +1,5 @@
 """
-Monte Carlo uncertainty propagation (workstream A).
+Monte Carlo uncertainty propagation.
 
 :func:`run` samples each event's *main parameter* from a lognormal given by
 ``quant.unc`` and pushes the samples through the model:
@@ -31,18 +31,18 @@ Two evaluation methods, chosen automatically:
               event in none of them (a point value of 0, say) is not sampled:
               warning ``MC_EVENT_NOT_SAMPLED`` ``{count, eventIds, names}``.
 
-CCF groups (FN-24, DESIGN section 7). The beta factor and the alpha factors are
+CCF groups. The beta factor and the alpha factors are
 not sampled: only the group's main parameter is, ONCE per group per trial, and
 every member and the CCF events follow from that one draw. For a draw ``Q_t`` the
 group's probabilities are ``ccf.event_probabilities(model, params, [Q_t] *
 members)``: for the beta model each member's independent part ``(1 - beta) Q_t``
 (equal for all members) and the CCF event ``beta Q_t``; for the alpha model the
 independent part ``Q_1`` and one event ``Q_k`` per member subset of size k >= 2,
-each ``Q_k = c_k Q_t`` with a constant ``c_k`` (the alphas are fixed; F2A DESIGN
-3.4). The ``ccf_trial_hook`` payload of an alpha group has ``model`` "alpha",
+each ``Q_k = c_k Q_t`` with a constant ``c_k`` (the alphas are fixed).
+The ``ccf_trial_hook`` payload of an alpha group has ``model`` "alpha",
 ``beta`` None and ``ccf`` a dict of event columns. Sampling the members independently would undo the common cause, and
 a constant CCF event would freeze the dominant term of the top event; both would
-be wrong (engineering review of the design). The per-event samplers skip the
+be wrong. The per-event samplers skip the
 events of an applied group (they carry a ``ccf`` marker); the cut-set compile
 step counts a group-sampled event as sampled, not as part of the constant.
 The result then carries ``ccf`` (the block) and ``ccfSampling`` (which groups
@@ -83,26 +83,74 @@ _MAX_LOG = 700.0
 # ---- parameters ----------------------------------------------------------------------
 
 
+def _finite_number(value: Any) -> Optional[float]:
+    """``value`` as a finite float, or None for a bool, a non-number, an
+    infinity, a NaN, and an integer too large for a float (a file can hold
+    one; ``float()`` raises on it)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def lognormal_params(unc: Any, nominal: Optional[float]) -> Optional[Dict[str, float]]:
     """``{median, sigma}`` for a ``quant.unc`` object, or None when there is
-    no usable lognormal."""
-    if not isinstance(unc, dict) or str(unc.get("dist") or "").lower() != "lognormal":
+    no usable lognormal. A number that is not finite (or too large for a
+    float) is unusable, like any other invalid one."""
+    if not isinstance(unc, dict) or str(unc.get("dist") or "").strip().lower() != "lognormal":
         return None
-    ef = unc.get("ef")
-    if isinstance(ef, bool) or not isinstance(ef, (int, float)) or not ef >= 1.0:
+    ef = _finite_number(unc.get("ef"))
+    if ef is None or not ef >= 1.0:
         return None
-    sigma = math.log(float(ef)) / Z95
-    median = unc.get("median")
-    mean = unc.get("mean")
-    if isinstance(median, (int, float)) and not isinstance(median, bool) and median > 0:
-        m = float(median)
-    elif isinstance(mean, (int, float)) and not isinstance(mean, bool) and mean > 0:
-        m = float(mean) * math.exp(-sigma * sigma / 2.0)
+    sigma = math.log(ef) / Z95
+    median = _finite_number(unc.get("median"))
+    mean = _finite_number(unc.get("mean"))
+    if median is not None and median > 0:
+        m = median
+    elif mean is not None and mean > 0:
+        m = mean * math.exp(-sigma * sigma / 2.0)
     elif nominal is not None and nominal > 0:
         m = float(nominal)
     else:
         return None
     return {"median": m, "sigma": sigma}
+
+
+def centre_outside_range(unc: Any, nominal: Optional[float]) -> Optional[Dict[str, float]]:
+    """``{point, median, low, high}`` when ``unc`` stores a median and the point
+    value ``nominal`` (the main value of the model) lies outside the 5 to 95 % range of that
+    distribution, [median / EF, median * EF]; else None. The numbers are given to three
+    significant figures, or to more where three would show the point equal to an edge.
+    With no stored centre the point value is the centre, so there is nothing to compare."""
+    if not isinstance(unc, dict):
+        return None
+    point = _finite_number(nominal)
+    if point is None:
+        return None
+    median = _finite_number(unc.get("median"))
+    params = lognormal_params(unc, None) if median is not None and median > 0 else None
+    if params is None:
+        return None
+    ef = math.exp(params["sigma"] * Z95)
+    low = params["median"] / ef
+    high = params["median"] * ef
+    # A point within a billionth of the edge it is compared with counts as on it.
+    if point < low:
+        inside = point >= low - 1e-9 * low
+    else:
+        inside = point <= high + 1e-9 * high
+    if inside:
+        return None
+    values = (("point", point), ("median", params["median"]), ("low", low), ("high", high))
+    # Three significant figures, or more until the point shows as different from the edges.
+    for digits in range(3, 18):
+        shown = {key: float("%.*g" % (digits, value)) for key, value in values}
+        if shown["point"] != shown["low"] and shown["point"] != shown["high"]:
+            break
+    return shown
 
 
 def _q_function(derived: Dict[str, Any]):
@@ -148,11 +196,11 @@ def _sample_column(rng, m: int, med: float, sig: float, fn) -> List[float]:
 
 
 class _GroupSampler:
-    """One applied CCF group in a Monte Carlo run (FN-24).
+    """One applied CCF group in a Monte Carlo run.
 
     ``sampler`` is ``(median, sigma, q function)`` of the group's shared main
-    parameter, taken from its first member (the members are identical,
-    FN-33), or None when the members have no lognormal uncertainty: the
+    parameter, taken from its first member (the members are identical),
+    or None when the members have no lognormal uncertainty: the
     group's columns are then constants. ``member_index`` / ``event_index`` are
     the event slots of the independent parts and of the CCF events.
     """
@@ -317,7 +365,7 @@ def run(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None,
     ``n`` defaults to ``analysis.mc.n``, ``seed`` to ``analysis.mc.seed``; a
     None seed is drawn and reported so the run can be repeated.
 
-    ``ccf_trial_hook`` is a test seam (FN-24): when given it is called once per
+    ``ccf_trial_hook`` is a test seam: when given it is called once per
     applied CCF group per chunk of up to :data:`CHUNK` trials with
     ``{"groupId", "model", "beta", "qt": [..], "ccf": [..], "independent":
     {memberId: [..]}, "events": {ccfEventId: [..]}}``, the columns the sampler
@@ -347,6 +395,7 @@ def run(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None,
     # Per-event samplers (only for events the top depends on).
     samplers = {}
     certain: List[str] = []
+    off_centre: List[Any] = []
     # CCF groups: one sampler per applied, reachable group (document order). The events
     # of an applied group carry a ``ccf`` marker and get no per-event sampler.
     group_samplers: List[_GroupSampler] = []
@@ -364,6 +413,7 @@ def run(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None,
             params = lognormal_params((first["quant"] or {}).get("unc"), nominal)
             if params is not None:
                 sampler = (params["median"], params["sigma"], fn)
+                off_centre.append((first["id"], (first["quant"] or {}).get("unc"), nominal))
         group_samplers.append(_GroupSampler(group, sampler, member_index, event_slots))
     group_sampled = {i for g in group_samplers if g.sampler is not None
                      for i in g.member_index + g.event_index if i is not None}
@@ -385,9 +435,16 @@ def run(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None,
             certain.append(ev["id"])
         else:
             samplers[i] = (params["median"], params["sigma"], fn)
+            off_centre.append((ev["id"], (ev["quant"] or {}).get("unc"), nominal))
     uncertain = [s.events[i]["id"] for i in reachable
                  if i in samplers or (i in group_sampled and s.events[i].get("ccf") is not None
                                       and s.events[i]["ccf"].get("role") == "independent")]
+
+    for event_id, unc, nominal in off_centre:
+        outside = centre_outside_range(unc, nominal)
+        if outside is not None:
+            warnings.append({"code": "MC_CENTRE_OUTSIDE_RANGE", "nodeId": event_id,
+                             "params": outside})
 
     # Compile the evaluator.
     base_q = [_clamp(e["q"]) for e in s.events]
@@ -439,7 +496,7 @@ def run(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None,
         unsampled = [i for i in reachable if i in samplers and i not in in_chosen]
         for g in group_samplers:
             # A sampled group counts as sampled when its CCF event or any independent part is
-            # in a chosen cut set (FN-24); otherwise its members are listed.
+            # in a chosen cut set; otherwise its members are listed.
             if g.sampler is not None and not any(
                     i in in_chosen for i in g.member_index + g.event_index if i is not None):
                 unsampled.extend(i for i in g.member_index if i is not None and i in reachable_set)
@@ -458,7 +515,7 @@ def run(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None,
         m = min(CHUNK, n - done)
         event_cols: Dict[int, List[float]] = {}
         # CCF groups first: ONE draw of the shared main parameter per group per trial; the
-        # members' independent parts and the CCF event follow from it (FN-24). No group, no
+        # members' independent parts and the CCF event follow from it. No group, no
         # draw here, so the stream of a document without groups is the 1.8.1 one.
         for g in group_samplers:
             qt_col, independent, events = g.columns(rng, m)
@@ -539,7 +596,9 @@ def run(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None,
         "warnings": warnings,
         "elapsedMs": round((time.perf_counter() - started) * 1000.0, 1),
     }
-    if s.ccf is not None:  # a document with CCF groups only (FN-28: no new key otherwise)
+    if method != "tree":
+        out["cutsetsKept"] = len(chosen)
+    if s.ccf is not None:  # a document with CCF groups only: no new key otherwise
         out["ccf"] = ccf.block(s.ccf.assessments)
         if s.ccf.groups:
             out["ccfSampling"] = {

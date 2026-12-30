@@ -201,7 +201,7 @@ python desktop/src/FTA_Editor_UI.py
   `python3 -c "import tkinter"` and your OS's `python3-tk` (or equivalent)
   package if that fails. Desktop app only, not installable via pip/uv.
 - Everything else is declared in `pyproject.toml` as optional extras
-  (`web`, `desktop`, `excel`, `report`, `ai`; `all` = all of them) — `uv sync --extra <name>`, or see
+  (`web`, `desktop`, `excel`, `report`, `ai`; `all` = all of them) — `uv sync --inexact --extra <name>`, or see
   `requirements.txt` / `fta_web/requirements.txt` for the pip equivalent.
 
 ## AI Assistant Setup

@@ -1,4 +1,4 @@
-// The top event never shows a bare, possibly wrong number (second review of C1, 1.9.3).
+// The top event never shows a bare, possibly wrong number .
 //   node s_incomplete.js <url> <label> <root>
 //
 // The tree is the review's example: a repeated event (A is linked into a second branch)

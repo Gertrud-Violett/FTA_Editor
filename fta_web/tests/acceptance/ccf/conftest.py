@@ -1,7 +1,7 @@
-"""Fixtures of the F2 (CCF groups, beta factor) acceptance tests.
+"""Fixtures of the CCF (groups, beta factor) acceptance tests.
 
 Every product module is imported inside a fixture or a test function, never at
-the top of a test module, so that an F2 module that does not exist yet fails
+the top of a test module, so that a CCF module that does not exist yet fails
 the tests that need it and does not stop pytest from collecting the others.
 
 The ``client`` fixture builds a bare Flask app from the blueprints, imported
@@ -38,7 +38,7 @@ def _blueprints():
     try:
         from fta_web.routes.ccf import ccf_bp
     except ImportError:
-        pass  # F2 not built yet: /api/ccf/* answers 404
+        pass  # the CCF blueprint is absent: /api/ccf/* answers 404
     else:
         found.append(ccf_bp)
     return found

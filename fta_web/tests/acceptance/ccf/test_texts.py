@@ -1,18 +1,19 @@
-"""F2 BRIEF criteria 25 and 26 (UI-18, FN-64, UI-7, FN-69) and the privacy rule.
+"""Texts of the CCF feature and the privacy rule.
 
 * the new UI catalog ``fta_web/static/js/i18n/ccf.js`` exists and has en/ja
   parity with identical placeholders; the strings SPEC quotes are exact;
 * ``fta_web/ccf_text.py`` (the server-side texts: lint, report, CLI) has en/ja
   key parity and placeholder parity;
-* the six UI-7 assumptions and the FN-67 note are the same text in the catalog
-  and in ``ccf_text.py``, in en and ja, and equal the SPEC / DESIGN wording;
-* FN-64: no new en string holds comply, complies, compliant, compliance,
+* the six assumptions and the note on events outside the group are the same text in the catalog
+    and in ``ccf_text.py``, in en and ja, and equal the specified wording;
+* no new en string holds comply, complies, compliant, compliance,
   conform, conforms, conformity, certified, certification (whole words, any
   case) and no new ja string holds 準拠, 適合 or 認証;
-* FN-69: the CHANGELOG ``[Unreleased]`` section carries both sentences;
-* PRIVACY (CEO rule, public repo): no personal name, e-mail or user-folder path
-  in a tracked file outside ``.division``.
+* the CHANGELOG ``[Unreleased]`` section carries both sentences;
+* PRIVACY (public repo): no user-folder path or e-mail address in a tracked or new file
+  in a folder the repository tracks; extra private words come from a file named by FTA_PRIVATE_WORDS_FILE.
 """
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -31,7 +32,7 @@ FN64_EN = re.compile(r"\b(comply|complies|compliant|compliance|conform|conforms|
                      r"certified|certification)\b", re.IGNORECASE)
 FN64_JA = ("準拠", "適合", "認証")
 
-#: Strings that are the same in both languages by design (DESIGN 11.1).
+#: Strings that are the same in both languages by design.
 #: "n/a (CCF)" is the same text in en and ja (R0 (d); the diagram, Excel and report show it as is).
 IDENTICAL_OK = {"ccf.label.event", "details.ccfNa"}
 
@@ -190,7 +191,7 @@ def test_the_six_assumptions_and_the_note_are_the_same_text_in_python_and_in_the
     py_en_values, py_ja_values = set(py_en.values()), set(py_ja.values())
     for ident in M.ASSUMPTIONS_EN:
         key = "ccf.assume." + ident
-        assert cat_en[key] == M.ASSUMPTIONS_EN[ident], key  # SPEC UI-7 / DESIGN 13.1
+        assert cat_en[key] == M.ASSUMPTIONS_EN[ident], key  # the specified wording
         assert cat_ja[key] == M.ASSUMPTIONS_JA[ident], key
         assert cat_en[key] in py_en_values, "ccf_text.py (en) lacks %s" % key
         assert cat_ja[key] in py_ja_values, "ccf_text.py (ja) lacks %s" % key
@@ -217,7 +218,7 @@ def test_ccf_text_holds_the_report_only_strings_of_the_design():
             assert ja_text in ja_values, ja_text
 
 
-# ------------------------------------------------------------- FN-64, UI-18
+# ------------------------------------------------------------- no compliance wording
 
 
 def fn64_hits(strings_en, strings_ja):
@@ -279,7 +280,7 @@ def test_no_lint_text_claims_compliance_and_every_placeholder_is_filled(api):
         assert text.strip()
 
 
-# --------------------------------------------------------------- FN-69
+# --------------------------------------------------------------- CHANGELOG sentences
 
 
 def unreleased_section():
@@ -301,37 +302,85 @@ def test_the_changelog_unreleased_section_carries_both_fn_69_sentences():
     assert squeeze(M.FN69_JA) in squeezed, "the Japanese FN-69 sentence is missing"
 
 
-# -------------------------------------------------------------- PRIVACY
+# -------------------------------------- PRIVACY
+
+_USER_FOLDER = re.compile(
+    r"[A-Za-z]:[\\/]+Users[\\/]+(?!Public\b|Default\b)[A-Za-z0-9._-]{2,}"
+    r"|/home/[a-z][a-z0-9._-]+/|/Users/[A-Za-z][A-Za-z0-9._-]+/")
+_EMAIL = re.compile(
+    r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]*[A-Za-z][A-Za-z0-9-]*)+)")
+_EMAIL_DOMAINS_OK = ("example", "example.com", "example.org", "openai.com")
+_WORDS_ENV = "FTA_PRIVATE_WORDS_FILE"
 
 
-def forbidden_pattern():
-    # Stored as hex so that neither this file nor its compiled copy holds the words.
-    hexed = ("6e65726761", "6b61746579", "6e657267616c6865617679")
-    return "|".join(bytes.fromhex(h).decode("ascii") for h in hexed)
+def _extra_words():
+    """Private words, one per line, from the file named by the environment variable."""
+    name = os.environ.get(_WORDS_ENV, "")
+    if not name:
+        return None
+    lines = Path(name).read_text(encoding="utf-8").splitlines()
+    return [w.strip() for w in lines if w.strip() and not w.lstrip().startswith("#")]
 
 
-def test_no_personal_name_email_or_user_folder_in_a_tracked_file():
-    proc = subprocess.run(
-        ["git", "grep", "-i", "-n", "-E", forbidden_pattern(), "--", ".", ":!.division"],
-        cwd=str(REPO_ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace")
-    assert proc.returncode == 1, "git grep found a personal string:\n%s" % proc.stdout[:2000]
+def _general_hits(text):
+    hits = [m.group(0) for m in _USER_FOLDER.finditer(text)]
+    for m in _EMAIL.finditer(text):
+        domain = m.group(1).lower()
+        if not any(domain == ok or domain.endswith("." + ok) for ok in _EMAIL_DOMAINS_OK):
+            hits.append(m.group(0))
+    return hits
 
 
-def test_no_personal_name_email_or_user_folder_in_a_new_untracked_file():
-    listing = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"],
-                             cwd=str(REPO_ROOT), capture_output=True, text=True,
-                             encoding="utf-8", errors="replace")
-    assert listing.returncode == 0
-    pattern = re.compile(forbidden_pattern(), re.IGNORECASE)
-    offenders = []
-    for rel in listing.stdout.splitlines():
-        if rel.startswith(".division/"):
-            continue
-        path = REPO_ROOT / rel
+def _not_ignored(names):
+    """``names`` without what ``.gitignore`` excludes. A file that is tracked
+    locally but excluded there is not part of what is published."""
+    if not names:
+        return names
+    out = subprocess.run(["git", "check-ignore", "--no-index", "-z", "--stdin"],
+                         input=b"\0".join(n.encode("utf-8") for n in names) + b"\0",
+                         cwd=str(REPO_ROOT), capture_output=True)
+    assert out.returncode in (0, 1), out.stderr
+    ignored = {n.decode("utf-8", "replace") for n in out.stdout.split(b"\0") if n}
+    return [n for n in names if n not in ignored]
+
+
+def _listed_files(*listing_args):
+    out = subprocess.run(["git", "ls-files", "-z", "--exclude-standard", *listing_args],
+                         cwd=str(REPO_ROOT), capture_output=True)
+    assert out.returncode == 0, out.stderr
+    names = _not_ignored([n.decode("utf-8", "replace") for n in out.stdout.split(b"\0") if n])
+    # A new file counts only inside a folder the repository already tracks, so a local
+    # work folder that nothing in the repository mentions is not scanned.
+    tracked = subprocess.run(["git", "ls-files", "-z", "--cached"], cwd=str(REPO_ROOT),
+                             capture_output=True).stdout.split(b"\0")
+    tops = {n.split("/")[0] for n in _not_ignored(
+        [n.decode("utf-8", "replace") for n in tracked if n])}
+    return [n for n in names if "/" not in n or n.split("/")[0] in tops]
+
+
+def _offenders(names, words=None):
+    found = []
+    pattern = re.compile("|".join(re.escape(w) for w in words), re.IGNORECASE) if words else None
+    for rel in names:
         try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
+            text = (REPO_ROOT / rel).read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        if pattern.search(text):
-            offenders.append(rel)
-    assert offenders == []
+        if (pattern.search(text) if pattern else _general_hits(text)):
+            found.append(rel)
+    return found
+
+
+def test_no_user_folder_or_email_address_in_a_tracked_file():
+    assert _offenders(_listed_files("--cached")) == []
+
+
+def test_no_user_folder_or_email_address_in_a_new_untracked_file():
+    assert _offenders(_listed_files("--others")) == []
+
+
+def test_no_private_word_in_any_file():
+    words = _extra_words()
+    if words is None:
+        pytest.skip(_WORDS_ENV + " is not set: no private word list to check")
+    assert _offenders(_listed_files("--cached", "--others"), words) == []

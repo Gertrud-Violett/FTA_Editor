@@ -1,17 +1,17 @@
-"""F2 BRIEF criteria 13, 14 and 15 (FN-25, FN-26, FN-67): the DOCX report and the CLI.
+"""The DOCX report and the CLI.
 
-Criterion 13: the DOCX of the R1 file and of a file with one not-applied group
-contains every item of FN-25 -- per group the name, model, parameters, testing
+The DOCX of the R1 file (the reference tree R1 of ``_ccf_models``) and of a file with one not-applied group
+contains every item the report lists -- per group the name, model, parameters, testing
 scheme, source, members and status; the formulas with their sources and pages;
-the six assumptions of UI-7; the overlapping-events note; the FN-67 note;
+the six assumptions; the overlapping-events note; the note on events outside the group;
 ``Not applied: <reason>. Results exclude this group.``; the headline line; the
 CCF events in the cut-set and importance tables (en and ja).
 
-Criterion 14: ``quantify``, ``cutsets``, ``importance`` and ``mc`` with ``--json``
+``quantify``, ``cutsets``, ``importance`` and ``mc`` with ``--json``
 give the API's numbers on the R1 file and add the ``ccf`` block; exit codes as
-FN-26 (FTA and ETA mode); a file without groups gets no ``ccf`` block.
+the exit codes of the CLI (FTA and ETA mode); a file without groups gets no ``ccf`` block.
 
-Criterion 15 (the report and CLI parts): the note of FN-67 is in the DOCX and
+The note on events outside the group is in the DOCX and
 in ``ccf.note``.
 """
 import json
@@ -87,10 +87,10 @@ def test_docx_of_the_r1_file_has_every_fn_25_item(api):
 
     for citation in CITATIONS:  # the formulas with their sources and pages
         assert citation in text, citation
-    for sentence in M.ASSUMPTIONS_EN.values():  # the six sentences of UI-7
+    for sentence in M.ASSUMPTIONS_EN.values():
         assert sentence in text, sentence
     assert M.OVERLAP_EN in text
-    assert M.NOTE_EN in text  # FN-67
+    assert M.NOTE_EN in text
     assert "includes CCF (1 group)" in text  # the headline line
     assert "incomplete, CCF not included" not in text
     assert "Not applied" not in text
@@ -219,7 +219,7 @@ def test_cli_quantify_equals_the_api_summary_and_adds_the_ccf_block(api, cli_run
     assert results["ccf"] == summary["ccf"]
     assert results["ccf"]["applied"][0]["id"] == "g1"
     assert results["ccf"]["notApplied"] == []
-    assert results["ccf"]["note"] == M.NOTE_EN  # FN-67
+    assert results["ccf"]["note"] == M.NOTE_EN
     assert results["summary"]["headline"] == M.rel(1.00809919e-4, 1e-9)
 
 

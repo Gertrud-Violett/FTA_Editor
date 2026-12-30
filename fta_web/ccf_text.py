@@ -1,15 +1,15 @@
 """
-User-facing texts of the CCF groups feature, English and Japanese (DESIGN D5).
+User-facing texts of the CCF groups feature, English and Japanese.
 
 One Python table holds what the API sends in both languages (the browser
-picks one at paint time): the lint texts of FN-33 (DESIGN section 9), the
-status words and the FN-67 note. The table is keyed by lint code and kind::
+picks one at paint time): the lint texts, the
+status words and the CCF note. The table is keyed by lint code and kind::
 
     LINT[code][kind] = {"reason": (en, ja), "message": (en, ja), "fix": (en, ja) | None}
 
 Placeholders: ``{group}``, ``{member}`` (for a group-level code a comma list of
 member names, at most five and then ``, ...``), ``{reference}``, ``{other}``,
-``{model}``, ``{q}`` (``%.3g``) and, for the alpha-factor model (F2A): ``{n}``
+``{model}``, ``{q}`` (``%.3g``) and, for the alpha-factor model: ``{n}``
 (members), ``{count}`` (stored α values), ``{k}`` (position of an α, 1-based),
 ``{sum}`` (the sum of the α values, ``%.12g``), ``{testing}``, ``{event}``.
 Every text names the group and the member, so
@@ -21,13 +21,13 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 
 LANGS = ("en", "ja")
 
-#: FN-67 (SPEC 4.2): the note shown with every CCF result.
+#: The note shown with every CCF result.
 NOTE = (
     "Check CCF results with a qualified engineer before use.",
     "CCF の結果は、使用前に有資格の技術者が確認してください。",
 )
 
-#: Status words (DESIGN section 9, "Status words").
+#: Status words.
 APPLIED = ("Applied", "適用中")
 NOT_APPLIED = ("Not applied: {reason}", "未適用: {reason}")
 
@@ -232,7 +232,7 @@ LINT: Dict[str, Dict[str, Dict[str, Any]]] = {
                     "重複しないようにしてください。"),
         },
     },
-    # F2A (DESIGN 4.2): alpha-factor model. {n} members, {count} stored alpha values,
+    # Alpha-factor model. {n} members, {count} stored alpha values,
     # {k} position of an alpha (1-based), {sum} the sum of the alphas. Count texts are
     # number-neutral ("number of members: {n}") so that 1 never reads "1 members".
     "CCF_ALPHA_SIZE": {"": {
@@ -322,15 +322,13 @@ LINT: Dict[str, Dict[str, Dict[str, Any]]] = {
         },
     },
     "CCF_MEMBER_RENAMED": {"": {
-        "reason": ('"{member}" was renamed when the file was opened',
-                   "「{member}」はファイルを開いたときに ID が付け替えられました"),
+        "reason": ('the id of "{member}" was used more than once in the file',
+                   "「{member}」の ID がファイル内で複数回使われていました"),
         "message": (
-            'CCF group "{group}": member "{member}" was renamed when the file was opened '
-            "(duplicate id repair), so it is not clear which event is meant. The group is not "
-            "applied.",
-            "CCF グループ「{group}」: メンバー「{member}」はファイルを開いたときに ID が"
-            "付け替えられた（重複 ID の修復）ため、どの事象を指すか不明です。"
-            "グループは適用されません。",
+            'CCF group "{group}": the id of member "{member}" was used more than once in the '
+            "file, so it is not clear which event is meant. The group is not applied.",
+            "CCF グループ「{group}」: メンバー「{member}」の ID がファイル内で複数回使われて"
+            "いたため、どの事象を指すか不明です。グループは適用されません。",
         ),
         "fix": ("Choose the members of the group again in the CCF groups tab.",
                 "CCF グループタブでグループのメンバーを選び直してください。"),
@@ -351,8 +349,8 @@ LINT: Dict[str, Dict[str, Dict[str, Any]]] = {
             ),
             "fix": _FIX_HIGH_Q,
         },
-        # F2A (DESIGN 4.2): no page is cited for alpha (the beta text above cites p. 44);
-        # S1 pp. 40-42 hold no such statement.
+        # No page is cited for alpha (the beta text above cites p. 44);
+        # the source holds no such statement.
         "alpha": {
             "reason": ('probability of "{member}" is above 0.01',
                        "「{member}」の確率が 0.01 を超えています"),
@@ -418,11 +416,11 @@ def lint_text(code: str, kind: Optional[str], params: Mapping[str, Any]) -> Dict
 
 
 def note(lang: str = "en") -> str:
-    """The FN-67 note in ``lang`` (``en`` or ``ja``)."""
+    """The CCF note in ``lang`` (``en`` or ``ja``)."""
     return NOTE[1] if lang == "ja" else NOTE[0]
 
 
-#: The flat text table of DESIGN D5: ``TEXT[lang][key]``. These are the
+#: The flat text table: ``TEXT[lang][key]``. These are the
 #: sentences the server writes itself (report section, CLI, API) and that the
 #: browser catalog ``static/js/i18n/ccf.js`` repeats word for word: a pytest
 #: compares the two. The lint texts are in ``LINT`` above.
@@ -431,7 +429,7 @@ TEXT: Dict[str, Dict[str, str]] = {
         "note": NOTE[0],
         "applied": APPLIED[0],
         "notApplied": NOT_APPLIED[0],
-        # UI-7, the six assumptions (SPEC 7.3).
+        # The six assumptions.
         "assume.model": (
             "Beta-factor model: Q_1 = (1 − β)·Q_t is the independent part of each member "
             "and Q_m = β·Q_t is one event failing all m members (NUREG/CR-4780 Vol. 2, "
@@ -445,23 +443,24 @@ TEXT: Dict[str, Dict[str, str]] = {
             "The headline is the min-cut upper bound; the formulas in the sources use "
             "the rare-event approximation."),
         "assume.sampling": "β and α are not sampled in Monte Carlo.",
-        # FN-25, the report section.
+        # The report section.
         "report.heading": "Common-cause failure (CCF) groups",
         "report.testing": "Testing scheme",
         "report.formulas": "Formulas",
         "report.notApplied": "Not applied: {reason}. Results exclude this group.",
         "report.incomplete": "[incomplete, CCF not included]",
-        # FN-25, FN-26, FN-66: the headline line, the CCF section's own wording, event names.
+        # The headline line, the CCF section's own wording, event names.
         "headline.includes": "includes CCF ({n} groups)",
         "headline.includes1": "includes CCF (1 group)",
         "headline.walk": "tree walk, without CCF; cut sets cut short ({reason})",
         "headline.reason.time": "time",
         "headline.reason.error": "error",
         "headline.reason.cap": "summary cap",
+        "headline.reason.limits": "document limits",
         "col.members": "Members",
         "model.beta": "Beta factor",
         "param.beta": "β = {beta}",
-        # F2A (DESIGN 5): the alpha-factor model in the report.
+        # The alpha-factor model in the report.
         "model.alpha": "Alpha factor",
         "report.alpha.parameters": "α = ({values})",
         "report.alpha.sum": "sum {sum}, each α divided by the sum",
@@ -537,6 +536,7 @@ TEXT: Dict[str, Dict[str, str]] = {
         "headline.reason.time": "時間",
         "headline.reason.error": "エラー",
         "headline.reason.cap": "サマリー上限",
+        "headline.reason.limits": "文書の制限",
         "col.members": "メンバー",
         "model.beta": "ベータファクター",
         "param.beta": "β = {beta}",

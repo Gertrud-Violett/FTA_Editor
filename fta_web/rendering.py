@@ -37,7 +37,7 @@ interpolates them raw, so a title containing a double quote emits a DOT file
 that no Graphviz -- native or wasm -- will parse. Titles reach us from
 ``sanitize_name`` (which only collapses whitespace) and from whatever an opened
 ``.json`` file carries, so quotes are reachable input, and a diagram that
-silently fails to render is exactly the outcome this phase exists to prevent.
+silently fails to render is exactly the outcome this module exists to prevent.
 For a title without a quote or a backslash the output is byte-identical to
 ``main()``'s.
 """

@@ -1,4 +1,4 @@
-"""F4 BRIEF criteria 6 and 8 (DESIGN 2.2): the baseline is cached once per document version.
+"""The baseline is cached once per document version.
 
 ``fta_web.whatif`` keeps one entry, keyed ``(id(state), documentSerial, revision)`` and
 guarded by equality of the cached tree and analysis with the live ones. Every response
@@ -6,7 +6,7 @@ says ``cache: "miss"`` or ``"hit"`` and ``baselineMs`` (0.0 on a hit). ``cache_i
 returns ``{"hits", "misses", "size", "key"}``, ``clear_cache()`` empties the entry and the
 counters. A summary cut short by time (``"time"`` in ``truncatedBy``) is never cached.
 
-``fta_web.whatif`` is imported inside each test: until F4 exists a test fails on that
+``fta_web.whatif`` is imported inside each test: while the module is absent a test fails on that
 import (or on the 404 of the route) and on nothing else.
 """
 import pytest
@@ -134,7 +134,7 @@ def test_a_change_of_the_live_analysis_without_a_revision_bump_is_not_served_fro
 
 
 def test_a_hit_does_not_expand_the_tree_again(r1, monkeypatch):
-    """The point of the cache (PERF-8): cut sets are computed once per version."""
+    """The point of the cache: cut sets are computed once per version."""
     from fta_web import cutsets
 
     calls = []
@@ -183,7 +183,7 @@ def _times_out(monkeypatch):
 
 def test_a_timed_out_baseline_is_not_cached_with_an_applied_group(r1):
     """R1 has an applied group: when the cut sets run out of time the headline is incomplete
-    (FN-21). The answer is given (200) but nothing is stored: the next call builds again, and
+. The answer is given (200) but nothing is stored: the next call builds again, and
     once the cut sets work again the baseline is built, stored and then served."""
     from fta_web import cutsets
 

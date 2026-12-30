@@ -46,7 +46,7 @@
  *   * "edit" has no dialog because details.js edits in place, so the shell
  *     focuses the details panel and says where to type.
  *
- * FILES AND EXPORTS (P3)
+ * FILES AND EXPORTS
  * ----------------------
  * Load / Save / Save As go through filedialog.js, which returns a *server*
  * path; the server reads and writes it, exactly as the desktop editor does.
@@ -59,14 +59,13 @@
  * and would come back 403, so downloads are fetched with the header and handed
  * to the browser as a blob URL instead. See downloadExport().
  *
- * One button is gated on /api/state's `capabilities` rather than on a phase
- * flag: Excel (openpyxl). A gated button stays visible and focusable and says
+ * One button is gated on /api/state's `capabilities`: Excel (openpyxl). A gated button stays visible and focusable and says
  * what is missing and how to install it -- disappearing would leave the user
  * believing the build never had the feature. Render is NOT gated on a native
  * Graphviz: actionRenderImage() falls back to the diagram panel's in-browser
  * PNG export when /api/render 503s, so the button works either way.
  *
- * THE AI PANEL (P4)
+ * THE AI PANEL
  * -----------------
  * chat.js fills #ai-root and aisettings.js owns the setup dialog. The shell
  * only wires the gear in the panel head, and answers chat.js's cancelable
@@ -74,7 +73,7 @@
  * Both AI modules translate through window.ftaShell.t, so every string they
  * show is a key in the STRINGS table below.
  *
- * THE TREE'S EDITING SURFACE (P5)
+ * THE TREE'S EDITING SURFACE
  * -------------------------------
  * Drag-to-reparent, inline rename, multi-select and the search filter all live
  * in tree.js. The shell's part is three lines of wiring:
@@ -117,8 +116,8 @@
  *   * New, Load, an example and a dropped file ask about unsaved changes
  *     through leaveDocument(), which offers "Save and continue".
  *
- * 1.7 SHELL
- * ---------
+ * SHELL TABS AND CATALOGS
+ * ------------------------
  *   * The bottom panel is a tab strip (tabs/host.js); see buildTabContext()
  *     for the ctx each tab module receives.
  *   * Feature string catalogs live in static/js/i18n/*.js and are merged by
@@ -172,9 +171,9 @@ function writeLocal(key, value) {
 // ---------------------------------------------------------------------------
 // i18n
 //
-// Shell strings only. There is no /api/language endpoint yet, so the choice is
+// Shell strings only. There is no /api/language endpoint, so the choice is
 // client-side and per-browser; state.language keeps reporting the server's
-// default until a later phase adds the route.
+// default.
 // ---------------------------------------------------------------------------
 
 const STRINGS = {
@@ -204,12 +203,6 @@ const STRINGS = {
     'panel.diagram': 'Live Diagram Preview',
     'panel.details': 'Node Details',
     'panel.ai': 'AI Assistant',
-    'placeholder.diagram': 'The rendered fault tree will appear here once the diagram phase lands.',
-    'placeholder.ai': 'Chat, "Analyze FTA" and "Update FTA" arrive with the assistant phase.',
-
-    'phase.p2': 'Coming in P2',
-    'phase.p3': 'Coming in P3',
-    'phase.p4': 'Coming in P4',
 
     'btn.new': 'New',
     'btn.add': 'Add',
@@ -330,9 +323,9 @@ const STRINGS = {
     'boot.title': 'The editor could not start',
     'boot.body': 'The first request to the local server failed.',
 
-    // --- P2/P3: capability disclosure (capabilities.js) and the diagram panel.
-    // These live in the catalog rather than as inline literals so the deferred
-    // Japanese phase is a data change, not a hunt through the modules.
+    // --- Capability disclosure (capabilities.js) and the diagram panel.
+    // These live in the catalog rather than as inline literals so a language
+    // change is a data change, not a hunt through the modules.
     'cap.button': 'Feature availability',
     'cap.buttonHint': 'click for details',
     'cap.title': 'Feature availability',
@@ -374,6 +367,7 @@ const STRINGS = {
     'diagram.error': 'Could not render the diagram: ',
     'diagram.nothingToExport': 'Nothing to export yet.',
     'diagram.pngFailed': 'Could not rasterise the diagram to PNG.',
+    'diagram.pngTooLarge': 'The diagram is too large for a PNG file. Export it as SVG instead.',
     'diagram.pngNotCurrent': 'The diagram is still being redrawn for your latest edit, so no image was made. Try again in a moment.',
     'diagram.nativeFellBack': 'System Graphviz unavailable; exported from the browser renderer instead.',
     'diagram.fontSettings': 'Diagram settings',
@@ -383,10 +377,10 @@ const STRINGS = {
     'diagram.scaleLabel': 'Box padding (0-30)',
     'diagram.scaleHint': 'Blank space added around the text of every box. Raise it if text spills out of a box.',
 
-    // --- P4: the AI assistant panel (chat.js) and its setup dialog
+    // --- The AI assistant panel (chat.js) and its setup dialog
     // (aisettings.js). Every string those two modules show is here, including
     // the ones inside their markup: a literal in a module is invisible to the
-    // Japanese phase, and a missing key renders as "ai.something" on screen.
+    // language switch, and a missing key renders as "ai.something" on screen.
     'ai.settings.title': 'Set up the AI assistant',
     'ai.settings.intro':
       'Choose a provider, paste its API key, then press Test & Save. The key is '
@@ -529,7 +523,7 @@ const STRINGS = {
     'ai.diag.section': 'The part that failed verification',
     'ai.diag.keys': 'Top-level keys',
 
-    // --- P5: the tree panel's editing surface (tree.js). Every string it
+    // --- The tree panel's editing surface (tree.js). Every string it
     // paints is here, including the ones inside its own chrome -- the search
     // box, the hint line, each refused move. A literal in that module would be
     // invisible to the language switch, and a key with no entry here renders
@@ -661,12 +655,6 @@ const STRINGS = {
     'panel.diagram': '図プレビュー',
     'panel.details': 'ノード詳細',
     'panel.ai': 'AIアシスタント',
-    'placeholder.diagram': '図の描画フェーズが実装されるとここに表示されます。',
-    'placeholder.ai': 'チャットとFTA解析・更新はアシスタントフェーズで追加されます。',
-
-    'phase.p2': 'P2で対応',
-    'phase.p3': 'P3で対応',
-    'phase.p4': 'P4で対応',
 
     'btn.new': '新規',
     'btn.add': '追加',
@@ -786,7 +774,7 @@ const STRINGS = {
     'boot.title': 'エディタを起動できませんでした',
     'boot.body': 'ローカルサーバーへの最初の要求が失敗しました。',
 
-    // --- P2/P3: capability disclosure (capabilities.js) and the diagram panel.
+    // --- Capability disclosure (capabilities.js) and the diagram panel.
     'cap.button': '機能の利用可否',
     'cap.buttonHint': 'クリックで詳細',
     'cap.title': '機能の利用可否',
@@ -828,6 +816,7 @@ const STRINGS = {
     'diagram.error': '図を描画できませんでした: ',
     'diagram.nothingToExport': '書き出せる図がまだありません。',
     'diagram.pngFailed': '図をPNGに変換できませんでした。',
+    'diagram.pngTooLarge': '図が大きすぎてPNGにできません。代わりにSVGで書き出してください。',
     'diagram.pngNotCurrent': '直前の編集に合わせて図を描き直している途中のため、画像は作成しませんでした。しばらくしてからもう一度お試しください。',
     'diagram.nativeFellBack': 'システムのGraphvizが利用できないため、ブラウザ内描画で書き出しました。',
     'diagram.fontSettings': '図の設定',
@@ -837,7 +826,7 @@ const STRINGS = {
     'diagram.scaleLabel': '枠の余白 (0〜30)',
     'diagram.scaleHint': 'すべての枠の文字のまわりに加える余白です。文字が枠からはみ出す場合は大きくしてください。',
 
-    // --- P4: the AI assistant panel (chat.js) and its setup dialog
+    // --- The AI assistant panel (chat.js) and its setup dialog
     // (aisettings.js).
     'ai.settings.title': 'AIアシスタントの設定',
     'ai.settings.intro':
@@ -980,7 +969,7 @@ const STRINGS = {
     'ai.diag.section': '検証に失敗した箇所',
     'ai.diag.keys': 'トップレベルのキー',
 
-    // --- P5: the tree panel's editing surface (tree.js).
+    // --- The tree panel's editing surface (tree.js).
     'tree.ariaLabel': 'フォールトツリー',
     'tree.empty': '解析が読み込まれていません。',
     'tree.zeroAria': '、確率ゼロ',
@@ -1153,7 +1142,7 @@ function registerStrings(table) {
 /**
  * Feature catalogs under static/js/i18n/, loaded before the first
  * applyLanguage() so no key ever flashes on screen. Each exports
- * `default {en: {...}, ja: {...}}`. A workstream adds its file here.
+ * `default {en: {...}, ja: {...}}`. A new catalog file is listed here.
  */
 const CATALOGS = [
   './i18n/shell17.js',
@@ -1161,6 +1150,7 @@ const CATALOGS = [
   './i18n/ux2.js',
   './i18n/ux3.js',
   './i18n/fix181.js',
+  './i18n/fix193p4.js',
   './i18n/val.js',
   './i18n/gate.js',
   './i18n/diagram.js',
@@ -1175,6 +1165,7 @@ const CATALOGS = [
   './i18n/ccf.js',
   './i18n/whatif.js',
   './i18n/whatifcaution.js',
+  './i18n/limits.js',
 ];
 
 async function loadCatalogs() {
@@ -1194,7 +1185,7 @@ async function loadCatalogs() {
 }
 
 // ---------------------------------------------------------------------------
-// 1.7 display preferences: Advanced switch, significant figures, headline
+// Display preferences: Advanced switch, significant figures, headline
 // ---------------------------------------------------------------------------
 
 let advanced = readLocal('fta.advanced') === '1';
@@ -1217,6 +1208,62 @@ function setAdvanced(on) {
 
 /** Last value handed to setHeadline, re-rendered on sig-fig / language change. */
 let headline = null;
+
+const DOCUMENT_LIMIT_KINDS = ['order', 'count', 'cutoff'];
+
+/** The document limits among `truncatedBy` (`time` and `error` are failures, not limits). */
+function documentLimitKinds(by) {
+  return Array.isArray(by) ? DOCUMENT_LIMIT_KINDS.filter((kind) => by.includes(kind)) : [];
+}
+
+/**
+ * Which of the document's limits left cut sets out, in words: `order above 6, probability
+ * below 1e-12`. `limits` is `{maxOrder, maxCount, cutoff}` as applied; without a value only
+ * the limit's name is given.
+ */
+function limitsPhrase(by, limits) {
+  const keys = { order: 'maxOrder', count: 'maxCount', cutoff: 'cutoff' };
+  const known = limits && typeof limits === 'object' ? limits : {};
+  const parts = documentLimitKinds(by).map((kind) => {
+    const raw = known[keys[kind]];
+    if (raw === null || raw === undefined || raw === '' || !Number.isFinite(Number(raw))) {
+      return t('limits.' + kind + 'Name');
+    }
+    const n = kind === 'cutoff' ? String(Number(Number(raw).toPrecision(6))) : String(raw);
+    return t('limits.' + kind, { n });
+  });
+  return parts.join(language === 'ja' ? '、' : ', ');
+}
+
+/**
+ * The explanation of a top-event value the document's limits cut short.
+ * `noneLeft`: no cut set is left, so there is no value; `capped`: the summary's own cap
+ * cut it short as well.
+ */
+function limitsNote({ truncatedBy, limits, noneLeft, capped } = {}) {
+  const which = limitsPhrase(truncatedBy, limits);
+  if (noneLeft) return t('limits.noneNote', { which });
+  return t('limits.note', { which }) + (capped ? t('limits.noteCapped') : '');
+}
+
+/**
+ * What the document's limits did to the headline on screen: 'none' (no cut set left, no
+ * value), 'truncated' (the value is the MCUB of what is left) or '' (nothing, or the
+ * headline is not for the tree now shown).
+ */
+function headlineLimitsKind() {
+  if (!headline || !headlineIsCurrent()) return '';
+  if (headline.noneLeft) return 'none';
+  return headline.truncated ? 'truncated' : '';
+}
+
+/** The explanation for the headline on screen, or '' when its limits cut nothing. */
+function headlineLimitsNote() {
+  if (!headline || !headlineIsCurrent()) return '';
+  if (headline.noneLeft) return limitsNote({ ...headline, noneLeft: true });
+  if (headline.truncated) return limitsNote(headline);
+  return '';
+}
 
 /**
  * Paint the top-bar headline. `value` is the top-event probability, `method`
@@ -1266,11 +1313,21 @@ function rootHeadline() {
   const current = headlineIsCurrent();
   const ccfFlag = Number(headline.ccfApplied) > 0 || Boolean(headline.ccfIncomplete);
   if (method === 'unchecked' && current) return { value: null, pending: false, unchecked: true };
-  if (method === 'incomplete' && (current || !ccfFlag)) return { value: null, incomplete: true, updating: !current };
+  // The fields of the document's limits are there only when the limits cut cut sets short.
+  const limitFields = () => (headline.truncated || headline.noneLeft
+    ? { truncatedBy: headline.truncatedBy || [], limits: headline.limits || null }
+    : {});
+  if (method === 'incomplete' && (current || !ccfFlag)) {
+    return {
+      value: null, incomplete: true, ...(headline.noneLeft ? { noneLeft: true } : {}), ...limitFields(), updating: !current,
+    };
+  }
   if (method === 'mcub' && (current || !ccfFlag)) {
     if (!current) return { value: null, capped: Boolean(headline.capped), updating: true };
     if (typeof headline.value === 'number' && Number.isFinite(headline.value)) {
-      return { value: headline.value, capped: Boolean(headline.capped) };
+      return {
+        value: headline.value, capped: Boolean(headline.capped), ...(headline.truncated ? { truncated: true } : {}), ...limitFields(),
+      };
     }
   }
   return pending;
@@ -1418,12 +1475,12 @@ function renderHeadline() {
 }
 
 // ---------------------------------------------------------------------------
-// CCF groups (F2): headline phrases, group status, gate values
+// CCF groups: headline phrases, group status, gate values
 // ---------------------------------------------------------------------------
 //
 // Three small spans in the headline say what the number includes. They exist
 // in the page but stay hidden for a document without a CCF group, so such a
-// document sees no difference. setHeadline() takes, beside the 1.7 fields:
+// document sees no difference. setHeadline() takes, beside the basic fields:
 //   ccfApplied / ccfNotApplied   how many groups are (not) applied
 //   ccfIncomplete / ccfReason    the cut sets were cut short: 'time' | 'error' | 'summary cap'
 //   walk                         the tree-walk value shown beside an incomplete headline
@@ -1467,14 +1524,26 @@ function renderHeadlineCcf() {
   const pending = Boolean(headline) && headline.method === 'pending';
   const unchecked = Boolean(headline) && headline.method === 'unchecked';
 
+  // The document's limits cut the cut sets short: a short mark in every mode, the explanation
+  // as its title. No cut set left means no number; some left means a lower bound.
+  const noneLeft = (incomplete || noNumber) && Boolean(headline.noneLeft);
+  const truncated = !incomplete && !noNumber && !pending && !unchecked && Boolean(headline) && Boolean(headline.truncated);
+  const includes = applied === 0 ? '' : applied === 1 ? t('headline.ccf.includes1') : t('headline.ccf.includes', { n: applied });
   let ccfText = '';
-  if (incomplete) ccfText = t('headline.ccf.incomplete');
+  let ccfTitle = '';
+  if (noneLeft) {
+    ccfText = t('limits.noneMark');
+    ccfTitle = limitsNote({ ...headline, noneLeft: true });
+  } else if (incomplete) ccfText = t('headline.ccf.incomplete');
   else if (noNumber) ccfText = t('headline.incomplete');
   else if (pending) ccfText = t('headline.updating');
   else if (unchecked) ccfText = t('headline.unchecked');
-  else if (applied > 0) ccfText = applied === 1 ? t('headline.ccf.includes1') : t('headline.ccf.includes', { n: applied });
+  else if (truncated) {
+    ccfText = t('limits.mark') + (includes ? ' · ' + includes : '');
+    ccfTitle = limitsNote(headline);
+  } else if (applied > 0) ccfText = includes;
   ccfEl.textContent = ccfText;
-  ccfEl.title = ccfText;
+  ccfEl.title = ccfTitle || ccfText;
   ccfEl.hidden = !ccfText;
 
   walkEl.hidden = !(incomplete || noNumber || unchecked);
@@ -1482,11 +1551,13 @@ function renderHeadlineCcf() {
     const key = CCF_REASON_KEYS[headline.ccfReason] || 'error';
     walkEl.querySelector('.headline__walk-label').textContent = unchecked
       ? t('headline.unchecked.walk')
-      : noNumber
-        ? t('headline.incomplete.walk', {
-            reason: t('headline.incomplete.reason.' + (headline.incompleteReason === 'time' ? 'time' : 'error')),
-          })
-        : t('headline.ccf.walk', { reason: t('headline.ccf.reason.' + key) });
+      : noneLeft
+        ? t('limits.walkNone') + ' (' + t('limits.noneReason') + ')'
+        : noNumber
+          ? t('headline.incomplete.walk', {
+              reason: t('headline.incomplete.reason.' + (headline.incompleteReason === 'time' ? 'time' : 'error')),
+            })
+          : t('headline.ccf.walk', { reason: t('headline.ccf.reason.' + key) });
     const walk = headline.walk;
     walkEl.querySelector('.headline__walk-value').textContent =
       typeof walk === 'number' && Number.isFinite(walk) ? formatProb(walk, getSigFigs()) : '—';
@@ -1549,7 +1620,10 @@ function ccfGate(id) {
  */
 function ccfGatePending(id) {
   const groups = ccfGroupsStored();
-  if (!groups.length || isEtaMode() || ccfHeadlineFresh()) return false;
+  // A placeholder headline ('pending' while the request is out, 'unchecked' after it failed) is
+  // stored for the current tree too, but carries no gate values: the gate still waits.
+  const answered = ccfHeadlineFresh() && headline.method !== 'pending' && headline.method !== 'unchecked';
+  if (!groups.length || isEtaMode() || answered) return false;
   if (ccfInfoIsCurrent() && ccfInfo.applied.length === 0) return false;
   return ancestorsOfMembers(store.state.tree, store.state.analysis).has(String(id));
 }
@@ -1611,7 +1685,7 @@ async function refreshCcfInfo() {
 }
 
 // ---------------------------------------------------------------------------
-// live headline + Validation badge (1.7 integration)
+// live headline + Validation badge
 // ---------------------------------------------------------------------------
 //
 // Both are refreshed from the server a short while after the document changed
@@ -1739,7 +1813,7 @@ async function refreshHeadline() {
     // An edit landed while the request was out: this answer is for the earlier tree and
     // must not reach the screen as the answer for the new one (a new request is scheduled).
     if (!store.state || store.state.tree !== forTree || store.state.analysis !== forAnalysis) return;
-    // CCF (F2): with an applied group whose cut sets are incomplete there is no
+    // CCF: with an applied group whose cut sets are incomplete there is no
     // headline number; the tree-walk value is shown beside it, labelled.
     // No number at all ('incomplete'): either a CCF group's cut sets were cut short
     // (ccfIncomplete, CCF wording) or the cut sets failed on a tree where the tree
@@ -1758,7 +1832,10 @@ async function refreshHeadline() {
     const by = Array.isArray(res.truncatedBy) ? res.truncatedBy : null;
     const failed = Boolean(by) && (by.includes('time') || by.includes('error'));
     const fromCutSets = method === 'mcub' || failed;
-    const docTruncated = by ? by.some((b) => b !== 'time' && b !== 'error') : Boolean(res.truncated);
+    const limitKinds = by ? by.filter((b) => b === 'order' || b === 'count' || b === 'cutoff') : [];
+    const docTruncated = by ? limitKinds.length > 0 : Boolean(res.truncated);
+    // No cut set was left by the document's limits: no number, and it says why.
+    const noneLeft = noNumber && (res.incompleteReason === 'limits' || res.ccfIncompleteReason === 'limits');
     setHeadline({
       value,
       method,
@@ -1767,18 +1844,24 @@ async function refreshHeadline() {
       pand: (res.approximations || []).some((a) => a && a.code === 'PAND_APPROX'),
       capped: fromCutSets && Boolean(res.capped),
       truncated: fromCutSets && docTruncated,
+      noneLeft,
+      truncatedBy: limitKinds,
+      limits: res.limits && typeof res.limits === 'object' ? res.limits : null,
       tree: forTree,
       analysis: forAnalysis,
       ...(res.ccf ? ccfHeadlineFields(res, ccfIncomplete) : {}),
       ...(noNumber && !ccfIncomplete
         ? {
-            incompleteReason: res.incompleteReason === 'time' ? 'time' : 'error',
+            incompleteReason: res.incompleteReason === 'time' ? 'time' : res.incompleteReason === 'limits' ? 'limits' : 'error',
             walk: typeof res.treeWalk === 'number' ? res.treeWalk : null,
           }
         : {}),
     });
   } catch (_err) {
     if (seq !== headlineSeq) return;
+    // The document became an event tree while the request was out: the server refuses it,
+    // and the event tree's own value is on screen already.
+    if (isEtaMode()) return;
     // No toast, but never a bare number either: the top bar says the top-event
     // probability could not be checked, with the tree-walk value labelled as not confirmed.
     setHeadline({ value: null, method: 'unchecked', walk: rootCalculated(), tree: store.state && store.state.tree, analysis: store.state && store.state.analysis });
@@ -2123,8 +2206,8 @@ function toast(message, kind = 'info', code = null, options = null) {
   body.className = 'toast__body';
   body.textContent = message;
   // A code helps when something failed and is reported to someone else. On a
-  // plain notice ("The top event cannot be deleted") the line ROOT_PROTECTED
-  // under it was noise; it stays on the element for a script to read.
+  // plain notice ("The top event cannot be deleted") a visible ROOT_PROTECTED
+  // line would be noise; the code stays on the element for a script to read.
   if (code) node.dataset.code = String(code);
   if (code && kind === 'error') {
     const tag = document.createElement('span');
@@ -2251,7 +2334,7 @@ function sessionHintKey() {
  * The second case happens to a tab that was working: the editor was closed
  * and started again, and this tab's key belongs to the old run. The screen
  * covers the page, so it offers the document the tab still holds as a
- * download; without that the tree was on screen behind it and out of reach.
+ * download; otherwise the tree would stay on screen behind it, out of reach.
  */
 function onSessionInvalid() {
   if (sessionLost) return;
@@ -2724,12 +2807,24 @@ function syncMetadataInputs(force = false) {
   }
 }
 
-function metadataChanged() {
+/**
+ * The stored title and date as the inputs hold them: a text input drops line breaks, and the
+ * date is also trimmed (metadataFromInputs). Without the same cleaning a stored value that
+ * has a line break or outer spaces would differ from its own input for ever.
+ */
+function storedTitleAsInput(value) {
+  return String(value == null ? '' : value).replace(/[\r\n]/g, '');
+}
+
+function storedDateAsInput(value) {
+  return String(value == null ? '' : value).replace(/[\r\n]/g, '').trim();
+}
+
+function metadataChanged(now = metadataFromInputs()) {
   const meta = store.metadata();
-  const now = metadataFromInputs();
   return (
-    String(meta.title == null ? '' : meta.title) !== now.title ||
-    String(meta.date == null ? '' : meta.date) !== now.date ||
+    storedTitleAsInput(meta.title) !== now.title ||
+    storedDateAsInput(meta.date) !== now.date ||
     String(meta.mode || 'FTA') !== now.mode
   );
 }
@@ -2740,18 +2835,29 @@ function metadataChanged() {
  * The server only touches the fields it is handed (D18), so this is not needed
  * for correctness any more; it is kept because one full snapshot per change is
  * simpler to reason about than three partial ones, and it costs nothing.
+ *
+ * `snapshot` is what the inputs held when the user changed them. While a later change waits
+ * behind this one the inputs are left alone: they already hold what that change will send.
  */
-async function commitMetadata() {
+async function commitMetadata(snapshot = metadataFromInputs()) {
   if (!store.state || sessionLost) return;
-  if (!metadataChanged()) return;
+  if (!metadataChanged(snapshot)) return;
   try {
     const modeBefore = store.metadata().mode === 'ETA' ? 'ETA' : 'FTA';
-    const result = await api.post('/metadata', metadataFromInputs());
+    const result = await api.post('/metadata', snapshot);
     store.applyMutation(result);
+    const last = metadataWaiting <= 1;
     // The server sanitizes the title; show the truth -- but not in a field
     // typed in since: after Title, Tab, Date the answer can arrive mid-typing,
     // and forcing it spliced the old date into the new one, which was saved.
-    syncMetadataInputs();
+    if (last) syncMetadataInputs();
+    // The mode box is a choice, never typed text: once no later change waits behind this
+    // answer it shows the mode the document has, also while it still has the focus.
+    if (last) {
+      const modeBox = $('#mode-select');
+      const stored = store.metadata().mode === 'ETA' ? 'ETA' : 'FTA';
+      if (modeBox && modeBox.value !== stored) modeBox.value = stored;
+    }
     // A title or a date is on screen where it was typed: "Metadata updated."
     // after each one told nobody anything. A mode switch recalculates every
     // probability, and that is worth saying, in words that name the mode.
@@ -2759,7 +2865,9 @@ async function commitMetadata() {
     if (modeNow !== modeBefore) toast(t(modeNow === 'ETA' ? 'msg.modeEta' : 'msg.modeFta'), 'ok');
   } catch (err) {
     showError(err);
-    syncMetadataInputs(true); // roll the inputs back to the server's version
+    // Roll the inputs back to the server's version, unless a later change still waits: its
+    // snapshot is already taken, and its own answer or failure settles the inputs.
+    if (metadataWaiting <= 1) syncMetadataInputs(true);
   }
 }
 
@@ -2769,9 +2877,24 @@ async function commitMetadata() {
  * needs a catch.
  */
 let metadataPending = null;
+let metadataWaiting = 0;
 
+/**
+ * Commits run one after another, each with the inputs as they were at its change event: a
+ * later change is compared with the answer of the earlier one (not with the state from
+ * before it, which would find nothing changed), and an earlier answer never overwrites what
+ * was typed since.
+ */
 function queueMetadata() {
-  metadataPending = commitMetadata();
+  const snapshot = metadataFromInputs();
+  metadataWaiting += 1;
+  metadataPending = (metadataPending || Promise.resolve()).then(async () => {
+    try {
+      await commitMetadata(snapshot);
+    } finally {
+      metadataWaiting -= 1;
+    }
+  });
   return metadataPending;
 }
 
@@ -2828,8 +2951,8 @@ async function askConfirm(message, options) {
  * one: 'save', 'discard' or 'cancel'. `kind` is 'new' or 'open' and picks
  * the wording.
  *
- * Three buttons. There used to be two, Cancel and Discard, so keeping the
- * work took Cancel, Save, and the action once more. "Save and continue" has
+ * Three buttons, so keeping the work does not take Cancel, Save, and the
+ * action once more. "Save and continue" has
  * the focus: a stray Enter saves, it does not throw anything away.
  */
 async function askUnsaved(kind) {
@@ -2857,7 +2980,7 @@ async function askUnsaved(kind) {
       return 'cancel';
     }
   }
-  // Without that dialog: the two-button question there was before.
+  // Without that dialog: a plain two-button question.
   const proceed = fresh
     ? await askConfirm(t('confirm.discard'), {
       title: t('btn.new'),
@@ -3078,8 +3201,7 @@ async function actionEdit() {
     return;
   }
   // details.js edits in place: Edit opens that form with the caret in the
-  // Name box and the name selected, ready to be typed over. It used to show
-  // a toast that said where to click.
+  // Name box and the name selected, ready to be typed over.
   openTab('details');
   const host = $('#details-root');
   const name = host && host.querySelector('.fta-details-form input[type="text"]');
@@ -3165,7 +3287,7 @@ async function actionHistory(kind) {
   // and wiped the redo step of the edit Undo had just reverted.
   await flushPendingEdits();
   // The store knows whether there is anything to undo/redo (the toolbar
-  // buttons are disabled on it). Asking the server anyway got a refused 400,
+  // buttons are disabled on it). Asking the server anyway would get a refused 400,
   // which Chrome logs as a console error, for every Ctrl+Z on a fresh document.
   const able = kind === 'undo' ? 'canUndo' : 'canRedo';
   if (store.state && store.state[able] === false) {
@@ -3202,8 +3324,8 @@ function fieldNames(fields) {
 /**
  * What an undo or a redo just did, in a toast, and where to look.
  *
- * Undo used to change the tree without a word and leave the selection on
- * the top event whenever the selected node was the one that went. The step
+ * Undo and redo say what changed instead of altering the tree silently, and
+ * do not leave the selection on the top event. The step
  * is worked out by comparing the tree before and after (docutil.js). The
  * toast names the action that was undone or redone, and the selection goes
  * to the node concerned, or to the former parent of a node that is gone.
@@ -3607,6 +3729,7 @@ async function actionSave() {
   try {
     const result = await api.post('/file/save', {});
     store.applyMutation(result);
+    syncMetadataInputs();
     const path = result.currentPath || (store.state && store.state.currentPath) || '';
     toast(t('msg.savedTo', { path }), 'ok');
     return true;
@@ -3652,6 +3775,7 @@ async function actionSaveAs() {
       result = await api.post('/file/save-as', { path, overwrite: true });
     }
     store.applyMutation(result);
+    syncMetadataInputs();
     toast(t('msg.savedTo', { path: result.currentPath || path }), 'ok');
     return true;
   } catch (err) {
@@ -3871,7 +3995,8 @@ async function actionRenderImage() {
     // No server fallback for this style: native `dot` would draw the
     // placeholder shapes instead of the symbols. Say why nothing was saved.
     const drawn = typeof diagramPanel.hasDiagram === 'function' && diagramPanel.hasDiagram();
-    toast(t(drawn ? 'diagram.pngFailed' : 'diagram.nothingToExport'), 'warn');
+    const failed = typeof diagramPanel.pngFailureKey === 'function' ? diagramPanel.pngFailureKey() : 'diagram.pngFailed';
+    toast(t(drawn ? failed : 'diagram.nothingToExport'), 'warn');
     return;
   }
   try {
@@ -3940,7 +4065,7 @@ async function actionAiSettings() {
 /**
  * The AI panel folded to a strip, or open. Kept on the server (`prefs` in
  * /api/state, POST /api/prefs) and not in localStorage: the browser's storage
- * is per port, and up to 1.8.0 the app started on a new port each time.
+ * is per port.
  */
 let aiCollapsed = false;
 
@@ -4115,7 +4240,7 @@ function wireFirstRun() {
 }
 
 // ---------------------------------------------------------------------------
-// capability gating (spec 6.8)
+// capability gating
 // ---------------------------------------------------------------------------
 
 /**
@@ -4140,7 +4265,7 @@ function capability(name) {
  * 'render' is deliberately not gated on nativeDot: actionRenderImage() falls
  * back to the same in-browser PNG export the diagram panel's own PNG button
  * uses, so the button works either way -- gating it off would tell the user
- * to install Graphviz for a limitation that no longer exists.
+ * to install Graphviz for a limitation that does not exist.
  */
 const CAPABILITY_GATES = [
   { action: 'excel', capability: 'excelExport', message: 'msg.excelUnavailable' },
@@ -4173,7 +4298,7 @@ function explainUnbuilt(button) {
   toast(t('msg.notAvailable', { label, phase }), 'info');
 }
 
-/** Why this button did nothing: a missing dependency, or an unbuilt phase. */
+/** Why this button did nothing: a missing dependency. */
 function explainDisabled(button) {
   const gate = CAPABILITY_GATES.find((entry) => entry.capability === button.dataset.capability);
   if (gate) {
@@ -4395,7 +4520,7 @@ function renderShell(state) {
   $('#dirty-text').textContent = dirty ? t('status.unsaved') : t('status.saved');
   // Both wordings, for the two invisible sizers in app.css: the pill is as
   // wide as the longer one in either state, so the first edit ("Saved" ->
-  // "Unsaved changes") no longer pushed the top bar onto a second row.
+  // "Unsaved changes") does not push the top bar onto a second row.
   badge.dataset.saved = t('status.saved');
   badge.dataset.unsaved = t('status.unsaved');
 
@@ -4806,13 +4931,15 @@ window.ftaShell = {
   get hideZero() {
     return document.documentElement.dataset.hideZero === '1';
   },
+  /** Commit what is typed and wait for its requests (exports use it). */
+  flushEdits: () => flushPendingEdits(),
   async refresh() {
     const state = await api.get('/state');
     store.setState(state);
     return state;
   },
 
-  // ---- 1.7 ---------------------------------------------------------------
+  // ---- Display preferences and headline ----------------------------------
   /** Merge a `{en, ja}` catalog into the string table (see registerStrings). */
   registerStrings,
   /** @returns {boolean} true when the Advanced switch is on. */
@@ -4837,11 +4964,21 @@ window.ftaShell = {
   rootHeadline,
   /** Show a bottom-panel tab by id (optional second argument: a request for the tab). @returns {boolean} false if hidden/unknown. */
   openTab,
-  /** CCF groups (F2): {tree, fresh, applied, notApplied, gates} for the open document, or null. */
+  /** CCF groups: {tree, fresh, applied, notApplied, gates} for the open document, or null. */
   ccfState,
-  /** CCF groups (F2): {method: 'mcub', value} | {method: 'na'} | null for a gate above a member. */
+  /** The explanation of a top-event value the document's limits cut short (see limitsNote). */
+  limitsNote,
+  /** The explanation for the headline now on screen, or '' (see headlineLimitsNote). */
+  headlineLimitsNote,
+  /** 'none' | 'truncated' | '': what the document's limits did to the headline now on screen. */
+  headlineLimitsKind,
+  /** Which limits left cut sets out, in words (see limitsPhrase). */
+  limitsPhrase,
+  /** The document's limits `{maxOrder, maxCount, cutoff}` as the last summary applied them, or null. */
+  headlineLimits: () => (headline && headline.limits ? headline.limits : null),
+  /** CCF groups: {method: 'mcub', value} | {method: 'na'} | null for a gate above a member. */
   ccfGate,
-  /** CCF groups (F2): true while that gate's value has not arrived (show a dash, never the tree walk). */
+  /** CCF groups: true while that gate's value has not arrived (show a dash, never the tree walk). */
   ccfGatePending,
   /** Before a node gets its first child: the warning to show after, or null (see firstChildWarning). */
   firstChildWarning,

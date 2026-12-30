@@ -550,7 +550,7 @@ def test_d27_an_edit_that_only_carries_an_empty_gate_changes_nothing():
 # batch was left half applied: the new gate was added and stayed empty.
 # ---------------------------------------------------------------------------
 
-#: One block of a real reply (Claude, 2026-10-10), verbatim.
+#: One block of a real reply, verbatim.
 MODEL_MOVE = (
     "SUGGESTION: 常用ポンプ停止を中間ゲートの下へ移動\n"
     "DESCRIPTION: 「常用ポンプが止まる」を independent_both_fail の子に移します。\n"
@@ -733,7 +733,7 @@ def test_d29_blocks_after_a_link_are_still_read_one_by_one():
 
 def test_d29_a_nested_object_is_held_to_the_same_checks():
     """Read whole, the DATA goes through the parser's field checks: a NOT
-    gate is still dropped (D5), nested object or not."""
+    gate is still dropped, nested object or not."""
     bad = LINK_ADD.replace('"logicGate": ""', '"logicGate": "NOT"')
 
     assert AIAgentHandler()._parse_proposed_changes(bad) == []

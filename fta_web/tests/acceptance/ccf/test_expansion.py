@@ -1,4 +1,4 @@
-"""F2 BRIEF criteria 7, 8, 9 and 10 (FN-19, FN-21, FN-22, FN-66): the expansion.
+"""The expansion.
 
 Reference cases of SPEC 7.4 (Q_t = 1e-3, group g1 "Feed pumps", beta 0.1, members A and B):
 
@@ -32,7 +32,7 @@ R2_MCUB = 1.899010081e-3
 #: Q_2 = 0): rare-event 1e-4 + 3 (9e-4)^2; MCUB 1 - (1 - 1e-4)(1 - 8.1e-7)^3 in exact Fractions.
 TWO_OF_THREE_RARE = 1.0243e-4
 TWO_OF_THREE_MCUB = 1.0242975503e-4
-#: FN-66 leaf with links (R0 (a)). X: q 0.1 with AND links to A and B, beta 0.1 group {A, B},
+#: A leaf with links. X: q 0.1 with AND links to A and B, beta 0.1 group {A, B},
 #: Q_t 1e-3. X's expanded cut sets are {X, C} = 0.1 * 1e-4 = 1e-5 and {X, A', B'} = 0.1 *
 #: (9e-4)^2 = 8.1e-8, so X = 1 - (1 - 1e-5)(1 - 8.1e-8) = 1.008099919e-5 (exact Fractions). The
 #: tree walk gives 0.1 * 1e-3 * 1e-3 = 1e-7, a hundred times too low: it must never be shown.
@@ -150,7 +150,7 @@ def two_of_three_tree():
 
 
 def test_the_two_of_three_reference_case_has_the_ccf_event_and_the_three_pairs():
-    """FN-19, NUREG/CR-5485 Table 5-2 p. 49, Case 4, with Q_2 = 0 (a beta-factor group has no
+    """NUREG/CR-5485 Table 5-2 p. 49, Case 4, with Q_2 = 0 (a beta-factor group has no
     partial CCF events): 2-of-3 over A, B, D, beta 0.1, Q_t 1e-3 each.
 
     Each member is A' (independent part Q_1 = 9e-4) or the CCF event C (Q_m = beta Q_t = 1e-4).
@@ -550,9 +550,9 @@ def test_the_excel_analysis_sheet_lists_a_group_that_is_not_applied(api):
     assert not any("(MCUB, CCF)" in t for t in texts)
 
 
-# ------------------------------------- criterion 10 again: a leaf with links (FN-66, R0 (a))
+# ------------------------------------- a leaf with links
 #
-# A node whose compiled operator is not its own variable is a gate for FN-66, although it has no
+# A node whose compiled operator is not its own variable is a gate for the cut-set display, although it has no
 # child: a basic event with AND/OR links, and a CCF member with links. It shows the MCUB of its
 # expanded cut sets (or n/a (CCF)), never its tree-walk value.
 
@@ -670,7 +670,7 @@ def test_a_member_with_links_shows_the_mcub_of_its_expansion_never_the_tree_walk
 
     Expanded: (A' + C)(B' + C) = A'B' + C, so A = 1 - (1 - 1e-4)(1 - 8.1e-7) = 1.00809919e-4
     (the R1h number); the tree walk gives Q_t * Q_t = 1e-6. The member keeps its Q_t as the
-    base probability and its independent part. With complete cut sets FN-66 asks for the MCUB
+    base probability and its independent part. With complete cut sets the display asks for the MCUB
     of the node's expanded operator (derived by hand above), so this test asks for that number
     and not merely for "anything but the tree walk"; n/a (CCF) is for incomplete cut sets only.
     """

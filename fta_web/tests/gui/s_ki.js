@@ -1,4 +1,4 @@
-// The known issues of 1.8.0, fixed (1.8.1), with real mouse and keyboard
+// Known-issue fixes, with real mouse and keyboard
 // input: the number reader refusing a number too small for a double; the
 // unsaved-changes prompt raised by the server when another tab changed the
 // document; the recovery copy offered at start-up (Restore opens an

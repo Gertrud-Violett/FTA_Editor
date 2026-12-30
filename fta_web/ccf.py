@@ -1,13 +1,13 @@
 """
-Common-cause failure (CCF) groups: the group model and the file format (FN-18).
+Common-cause failure (CCF) groups: the group model and the file format.
 
-This is the T1 part of F2 (DESIGN sections 3 and 4): what a stored group is,
+This module holds what a stored group is,
 how a file carries groups, and how the loader keeps them apart from the
-analysis settings. Later tasks add to this module (assessment, expansion,
-the one probability function); it has **no module-level import** of
+analysis settings, the assessment of a group, its expansion and
+the one probability function. It has **no module-level import** of
 ``engine``, ``logic`` or ``lint`` (they import it), so there is no cycle.
 
-Stored group (SPEC 7.1), exactly these eight keys::
+Stored group, exactly these eight keys::
 
     {"id", "name", "model", "beta", "alpha", "testing", "members", "source"}
 
@@ -16,26 +16,26 @@ A beta group has ``alpha: null`` and ``testing: null``; an alpha group has
 ``"nonStaggered"`` (or null while no scheme is chosen). The groups of a
 document live in its analysis dict as ``analysis["ccfGroups"]`` (a list, kept
 verbatim), so the snapshots of undo, the export copy and the CLI already carry
-them (DESIGN decision D1). ``engine.coerce_analysis`` knows nothing about the
+them. ``engine.coerce_analysis`` knows nothing about the
 key: the loader takes it out first (:func:`take_groups`), so no
 ``analysis_invalid`` warning is ever raised for it and an invalid group (a
 beta that is not a number, a missing member, an entry that is not an object)
 is kept exactly as the file had it. Lint reports such a group later; nothing
 here repairs, coerces or drops it.
 
-File format (SPEC 7.1, FN-18): a file with at least one group is written with
+File format: a file with at least one group is written with
 the top-level ``"fileFormatVersion": 2`` placed after ``mode``. A file without
 a group is written exactly as FTA Editor 1.8.1 wrote it: no key is added and
-none is reordered (FN-28). A ``fileFormatVersion`` above 2 opens with the
-warning :data:`NEWER_FORMAT_MESSAGE` (FN-18).
+none is reordered. A ``fileFormatVersion`` above 2 opens with the
+warning :data:`NEWER_FORMAT_MESSAGE`.
 
-T2 adds what the group API and the lint need: the assessment of each group
-(:func:`assess`, FN-33: is it applied, and if not, why), the status and block
-shapes built from it, the loader's member remap (FN-38 b) and the helper that
-makes membership follow the tree (:func:`remove_members`, FN-38 a).
+The group API and the lint use the assessment of each group
+(:func:`assess`: is it applied, and if not, why), the status and block
+shapes built from it, the loader's member remap and the helper that
+makes membership follow the tree (:func:`remove_members`).
 
 Sources of the beta-factor model are cited where its formulas live (the
-probability function added in a later task of F2), not here.
+probability function), not here.
 """
 from __future__ import annotations
 
@@ -56,20 +56,21 @@ ANALYSIS_KEY = "ccfGroups"
 #: Private analysis keys start with this; they are never written to a file.
 PRIVATE_PREFIX = "_ccf"
 
-#: The eight keys of a stored group, in file order (SPEC 7.1).
+#: The eight keys of a stored group, in file order.
 GROUP_KEYS: Tuple[str, ...] = (
     "id", "name", "model", "beta", "alpha", "testing", "members", "source",
 )
 
-#: The ``fileFormatVersion`` written when a group exists (SPEC 7.1).
+#: The ``fileFormatVersion`` written when a group exists.
 FORMAT_VERSION = 2
 
-#: Load warning kinds added by F2 (they flow through ``last_load_warnings``
+#: Load warning kinds (they flow through ``last_load_warnings``
 #: to the open response and to the Validation tab as ``LOAD_REPAIR``).
 KIND_NEWER_FORMAT = "newer_format"
 KIND_CCF_INVALID = "ccf_invalid"
+KIND_GROUP_ID = "ccf_group_id"
 
-#: FN-18, exact text (no final period).
+#: The exact text (no final period).
 NEWER_FORMAT_MESSAGE = "This file was saved by a newer FTA Editor; saving may lose data"
 
 #: Shown when ``analysis.ccfGroups`` in a file is present but is not a list.
@@ -82,7 +83,7 @@ NOT_A_LIST_MESSAGE = "The ccfGroups entry in the file is not a list, so it was i
 def make_group(group_id: str, name: str, beta: Any, members: Sequence[str],
                source: str = "", model: str = "beta", alpha: Any = None,
                testing: Any = None) -> Dict[str, Any]:
-    """A new stored group with the eight keys of SPEC 7.1 in file order.
+    """A new stored group with its eight keys in file order.
 
     ``alpha`` and ``testing`` are None for the beta model, ``beta`` is None for
     the alpha model. No value is checked here: the API validates input
@@ -105,7 +106,7 @@ def groups_of(analysis: Any) -> List[Any]:
     entries verbatim (they may not be objects), or ``[]`` when there is none.
 
     Read it from the raw ``analysis`` argument, not from the result of
-    ``engine.coerce_analysis``, which drops the key (DESIGN D1).
+    ``engine.coerce_analysis``, which drops the key.
     """
     if not isinstance(analysis, dict):
         return []
@@ -131,8 +132,20 @@ def take_groups(raw_analysis: Any) -> Tuple[Any, Any]:
     return rest, raw_analysis[ANALYSIS_KEY]
 
 
+def drop_private_keys(raw_groups: Any) -> None:
+    """Remove from every group object of the raw ``ccfGroups`` value, in place,
+    the keys that start with :data:`PRIVATE_PREFIX`. They are the editor's own
+    session marks and are never written to a file, so one found in a file is
+    not trusted: it could turn an applied group into a refused one or change
+    the id that is saved."""
+    for group in raw_groups if isinstance(raw_groups, list) else []:
+        if isinstance(group, dict):
+            for key in [k for k in group if isinstance(k, str) and k.startswith(PRIVATE_PREFIX)]:
+                del group[key]
+
+
 def load_groups(raw_groups: Any) -> Tuple[Optional[List[Any]], List[Dict[str, Any]]]:
-    """``(groups, warnings)`` for the value found under ``ccfGroups`` (FN-18).
+    """``(groups, warnings)`` for the value found under ``ccfGroups``.
 
     A list becomes a deep copy with every entry kept verbatim; an empty list
     stores nothing (``groups`` is None, so the key is never written back). A
@@ -153,8 +166,72 @@ def load_groups(raw_groups: Any) -> Tuple[Optional[List[Any]], List[Dict[str, An
     return copy.deepcopy(raw_groups), []
 
 
+#: Private key of a stored group in a session: ``{"had": bool, "value": the id
+#: the file had}`` for a group whose id was missing or not a non-empty string.
+#: The session gave it an id of its own (so the page can address it) and the
+#: file gets the stored value back (:func:`export_document`).
+STORED_ID_KEY = "_ccfStoredId"
+
+#: A key of a stored group in a file only (never in a session): the members the
+#: loader could not tell apart (``CCF_MEMBER_RENAMED``), kept so that saving the
+#: repaired file does not turn the refusal into an applied group.
+UNRESOLVED_KEY = "unresolvedMembers"
+
+
+def assign_session_group_ids(groups: Any) -> List[Dict[str, Any]]:
+    """Give every group object whose ``id`` is missing, empty or not a string
+    a free ``g<N>`` id, in place, and return the load warnings.
+
+    The group is still judged as having no usable id (``CCF_BAD_PARAMETER``,
+    kind ``id``, see :func:`assess`), so it is not applied; the id only lets the
+    page delete it. The stored value is written back to a file by
+    :func:`export_document`.
+    """
+    entries = [g for g in groups if isinstance(g, dict)] if isinstance(groups, list) else []
+    taken = {g["id"] for g in entries if isinstance(g.get("id"), str) and g["id"]}
+    warnings: List[Dict[str, Any]] = []
+    number = 1
+    for group in entries:
+        if isinstance(group.get("id"), str) and group["id"]:
+            continue
+        while "g%d" % number in taken:
+            number += 1
+        new_id = "g%d" % number
+        taken.add(new_id)
+        group[STORED_ID_KEY] = {"had": "id" in group, "value": group.get("id")}
+        group["id"] = new_id
+        name = group.get("name") if isinstance(group.get("name"), str) else ""
+        warnings.append({
+            "kind": KIND_GROUP_ID,
+            "old_id": None,
+            "new_id": None,
+            "group_id": new_id,
+            "group_name": name,
+            "message": "A CCF group%s has no usable id. It is shown as %s for this session "
+                       "and is not applied; delete it and create it again."
+                       % (" (%s)" % name if name else "", new_id),
+        })
+    return warnings
+
+
+def take_unresolved_members(groups: Any) -> Dict[str, List[str]]:
+    """Remove :data:`UNRESOLVED_KEY` from every group object, in place, and
+    return ``{group id: [member ids]}`` for the ones that held a list of
+    strings (anything else in that key is dropped)."""
+    out: Dict[str, List[str]] = {}
+    for group in groups if isinstance(groups, list) else []:
+        if not isinstance(group, dict) or UNRESOLVED_KEY not in group:
+            continue
+        found = group.pop(UNRESOLVED_KEY)
+        gid = group.get("id")
+        members = [m for m in found if isinstance(m, str) and m] if isinstance(found, list) else []
+        if isinstance(gid, str) and gid and members:
+            out[gid] = list(dict.fromkeys(members))
+    return out
+
+
 def format_version_warnings(raw_document: Any) -> List[Dict[str, Any]]:
-    """The FN-18 warning when the file's top-level ``fileFormatVersion`` is a
+    """The warning when the file's top-level ``fileFormatVersion`` is a
     number above :data:`FORMAT_VERSION` (a bool, a string or null is not one)."""
     if not isinstance(raw_document, dict):
         return []
@@ -179,18 +256,23 @@ def format_version_warnings(raw_document: Any) -> List[Dict[str, Any]]:
 def export_analysis(analysis: Dict[str, Any]) -> Dict[str, Any]:
     """A deep copy of ``analysis`` for a file: the private ``_ccf*`` keys are
     left out (they only live in a session)."""
-    return {
+    out = {
         key: copy.deepcopy(value)
         for key, value in analysis.items()
         if not (isinstance(key, str) and key.startswith(PRIVATE_PREFIX))
     }
+    for group in groups_of(out):
+        if isinstance(group, dict):
+            for key in [k for k in group if isinstance(k, str) and k.startswith(PRIVATE_PREFIX)]:
+                del group[key]
+    return out
 
 
 def public_analysis(analysis: Any) -> Any:
     """A deep copy of the document's ``analysis`` for an API payload: like
     ``export_analysis`` the private ``_ccf*`` session keys are left out (the
     browser never needs them; the engine state keeps them for undo and for
-    ``CCF_MEMBER_RENAMED``, FN-33). A value that is not a dict is copied as it is."""
+    ``CCF_MEMBER_RENAMED``). A value that is not a dict is copied as it is."""
     if not isinstance(analysis, dict):
         return copy.deepcopy(analysis)
     return export_analysis(analysis)
@@ -198,16 +280,17 @@ def public_analysis(analysis: Any) -> Any:
 
 def export_document(data: Dict[str, Any], analysis: Dict[str, Any]) -> Dict[str, Any]:
     """The document to write: ``data`` (title, date, mode, tree) plus
-    ``analysis``, and ``fileFormatVersion`` 2 when a group exists (FN-18).
+    ``analysis``, and ``fileFormatVersion`` 2 when a group exists.
 
     With no group the result is ``data`` with ``analysis`` appended last, which
-    is byte for byte what 1.8.1 wrote (FN-28). ``data`` itself is never changed:
+    is byte for byte what 1.8.1 wrote. ``data`` itself is never changed:
     both branches return a new dict (the tree inside is shared, not copied).
     With a group the keys are
     ``title, date, mode, fileFormatVersion, tree, analysis``. A file that was
     opened with a newer version number is written as version 2.
     """
     out_analysis = export_analysis(analysis)
+    _write_back_group_marks(out_analysis, analysis)
     if not groups_of(out_analysis):
         out_analysis.pop(ANALYSIS_KEY, None)  # an empty or odd value is never written
         plain = dict(data)
@@ -224,20 +307,42 @@ def export_document(data: Dict[str, Any], analysis: Dict[str, Any]) -> Dict[str,
     return rebuilt
 
 
-# ---- membership follows the tree (FN-38) -------------------------------------------
+def _write_back_group_marks(out_analysis: Dict[str, Any], analysis: Dict[str, Any]) -> None:
+    """In the copy ``out_analysis`` that goes to a file: put the stored id back
+    on the groups the session gave an id, and add :data:`UNRESOLVED_KEY` to the
+    groups that have members the loader could not tell apart."""
+    renamed = analysis.get(RENAMED_KEY)
+    for group, source in zip(groups_of(out_analysis), groups_of(analysis)):
+        if not isinstance(group, dict) or not isinstance(source, dict):
+            continue
+        gid = group.get("id")
+        if isinstance(renamed, dict) and isinstance(gid, str) and renamed.get(gid):
+            group[UNRESOLVED_KEY] = list(renamed[gid])
+        stored = source.get(STORED_ID_KEY)
+        if isinstance(stored, dict):
+            if stored.get("had"):
+                group["id"] = copy.deepcopy(stored.get("value"))
+            else:
+                group.pop("id", None)
+
+
+# ---- membership follows the tree -------------------------------------------
 
 #: Private analysis key: ``{groupId: [memberId, ...]}`` of members whose id the
-#: loader had to change in a way that is not one to one (DESIGN D8).
+#: loader had to change in a way that is not one to one.
 RENAMED_KEY = "_ccfRenamed"
 
 
 def remap_loaded_members(groups: Sequence[Any], warnings: Sequence[Dict[str, Any]],
                          node_ids: Set[str]) -> Dict[str, List[str]]:
-    """FN-38 (b): follow the ids the loader changed, in ``groups`` in place.
+    """Follow the ids the loader changed, in ``groups`` in place.
 
     ``warnings`` are the core's ``last_load_warnings`` and ``node_ids`` the ids
     of the loaded tree. A member equal to the old top-level id (``root_id``
-    warning) becomes the new id when the mapping is one to one. A member equal
+    warning) becomes the new id when the mapping is one to one; so does a
+    member equal to the id ``root`` that a ``reserved_id`` warning moved to
+    another event (both maps are read from the member as it was in the file,
+    never one after the other). A member equal
     to an id that was repeated (``duplicate_id`` warnings), or to an old
     top-level id that another node still carries, names more than one node, so
     it is left as it is and reported as ``{groupId: [memberId, ...]}`` for
@@ -245,10 +350,12 @@ def remap_loaded_members(groups: Sequence[Any], warnings: Sequence[Dict[str, Any
     """
     root_map = {w.get("old_id"): w.get("new_id") for w in warnings
                 if isinstance(w, dict) and w.get("kind") == "root_id"}
+    moved_map = {w.get("old_id"): w.get("new_id") for w in warnings
+                 if isinstance(w, dict) and w.get("kind") == "reserved_id"}
     duplicated = {w.get("old_id") for w in warnings
                   if isinstance(w, dict) and w.get("kind") == "duplicate_id"}
     flagged: Dict[str, List[str]] = {}
-    if not root_map and not duplicated:
+    if not root_map and not duplicated and not moved_map:
         return flagged
     for group in groups:
         if not isinstance(group, dict) or not isinstance(group.get("members"), list):
@@ -262,13 +369,15 @@ def remap_loaded_members(groups: Sequence[Any], warnings: Sequence[Dict[str, Any
             if ambiguous:
                 if isinstance(gid, str) and member not in flagged.setdefault(gid, []):
                     flagged[gid].append(member)
+            elif member in moved_map:
+                members[position] = moved_map[member]
             elif member in root_map:
                 members[position] = root_map[member]
     return flagged
 
 
 def remove_members(core: Any, ids: Any) -> bool:
-    """FN-38 (a): take the node ids ``ids`` out of every group's members.
+    """Take the node ids ``ids`` out of every group's members.
 
     Called with the ids of the nodes a tree operation removes (tree delete,
     batch delete, AI apply and update, FMEA re-import), after
@@ -303,22 +412,22 @@ def remove_members(core: Any, ids: Any) -> bool:
     return changed
 
 
-# ---- assessment: is a group applied, and if not why (FN-33) ------------------------
+# ---- assessment: is a group applied, and if not why ------------------------
 
 #: Models the code can expand; a group with another model is kept and
 #: reported ``CCF_BAD_PARAMETER`` (kind ``model``).
 SUPPORTED_MODELS: Tuple[str, ...] = ("beta", "alpha")
 
-#: The alpha-factor model handles groups of 2 to 4 members (FN-41).
+#: The alpha-factor model handles groups of 2 to 4 members.
 ALPHA_MIN_MEMBERS, ALPHA_MAX_MEMBERS = 2, 4
 
-#: The two testing schemes of the alpha-factor model (SPEC 7.1 spelling).
+#: The two testing schemes of the alpha-factor model, as files spell them.
 TESTING_SCHEMES: Tuple[str, ...] = ("staggered", "nonStaggered")
 
-#: An alpha sum within this of 1 is accepted and divided out (FN-43); within
+#: An alpha sum within this of 1 is accepted and divided out; within
 #: ``ALPHA_SUM_EXACT`` of 1 nothing is reported. ``ALPHA_SUM_SLACK`` absorbs
 #: float noise in the sum, so that (0.899, 0.1), whose decimal deviation is
-#: exactly 0.001, is inside the tolerance as FN-43 says.
+#: exactly 0.001, is inside the tolerance.
 ALPHA_SUM_TOLERANCE = 1e-3
 ALPHA_SUM_EXACT = 1e-9
 ALPHA_SUM_SLACK = 1e-15
@@ -327,7 +436,7 @@ SEVERITY_ERROR = "error"
 SEVERITY_WARNING = "warning"
 SEVERITY_STATUS = "status"
 
-#: ``CCF_HIGH_Q`` threshold: the editor's rule (FN-33), on Q_t. NUREG/CR-5485 p. 44
+#: ``CCF_HIGH_Q`` threshold: the editor's rule, on Q_t. NUREG/CR-5485 p. 44
 #: gives 10^-2 for the independent event unavailability, as one condition for the
 #: global-term simplification of the beta factor model.
 #: NUREG/CR-5485 p. A-5 says Eq. A.8 (Q_t = sum of C(m-1,k-1) Q_k) is still
@@ -335,10 +444,10 @@ SEVERITY_STATUS = "status"
 #: events are treated as independent instead of mutually exclusive.
 HIGH_Q = 0.01
 
-#: Relative tolerance of "members are identical" (FN-33).
+#: Relative tolerance of "members are identical".
 REL_TOL = 1e-6
 
-#: The compared parameters of each quantification model (FN-33).
+#: The compared parameters of each quantification model.
 _PARAMETER_KEYS = {
     "fixed": ("q",),
     "rate": ("lambda", "T"),
@@ -367,7 +476,7 @@ class Finding(NamedTuple):
         fields.update(self.params)
         kind = self.kind or None
         if fields.pop("reserved", None):
-            kind = "reserved"  # kind stays "id" (DESIGN section 4); only the wording differs
+            kind = "reserved"  # kind stays "id"; only the wording differs
         return ccf_text.lint_text(self.code, kind, fields)
 
 
@@ -460,7 +569,7 @@ def member_ids(group: Any) -> List[str]:
 
 
 def beta_is_valid(value: Any) -> bool:
-    """A finite JSON number from 0 to 1, both ends included (FN-70). A bool,
+    """A finite JSON number from 0 to 1, both ends included. A bool,
     a string, None or a missing key is not a beta."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
@@ -471,7 +580,7 @@ def beta_is_valid(value: Any) -> bool:
 
 
 def _not_basic_kind(view: _TreeView, member_id: str) -> Optional[str]:
-    """Why a member is not a basic event (FN-33), or None when it is one.
+    """Why a member is not a basic event, or None when it is one.
 
     A leaf with a stray ``gateType`` is a leaf for the engine, hence basic."""
     node = view.index.get(member_id)
@@ -520,17 +629,23 @@ def _close(a: Any, b: Any) -> bool:
         return a == b
 
 
+def _dist_name(unc: Dict[str, Any]) -> str:
+    return str(unc.get("dist") or "").strip().lower()
+
+
 def _uncertainty_of(node: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The ``quant.unc`` object when it names a distribution; ``none`` (any
+    case or spacing) and an empty name are the same as no uncertainty."""
     quant = node.get("quant")
     unc = quant.get("unc") if isinstance(quant, dict) else None
-    if isinstance(unc, dict) and unc.get("dist"):
+    if isinstance(unc, dict) and _dist_name(unc) not in ("", "none"):
         return unc
     return None
 
 
 def _differs(ref: Tuple[Dict[str, Any], Dict[str, Any], float],
              other: Tuple[Dict[str, Any], Dict[str, Any], float]) -> Optional[str]:
-    """The first way ``other`` differs from ``ref`` (FN-33): ``model``,
+    """The first way ``other`` differs from ``ref``: ``model``,
     ``parameter``, ``qt`` or ``uncertainty``; None when identical.
     Each argument is ``(node, derive_quant result, Q_t)``."""
     (ref_node, ref_d, ref_q), (node, d, q) = ref, other
@@ -545,7 +660,7 @@ def _differs(ref: Tuple[Dict[str, Any], Dict[str, Any], float],
     if (ref_unc is None) != (unc is None):
         return "uncertainty"
     if ref_unc is not None and unc is not None:
-        if str(ref_unc.get("dist")).lower() != str(unc.get("dist")).lower():
+        if _dist_name(ref_unc) != _dist_name(unc):
             return "uncertainty"
         for key in ("median", "mean", "ef"):
             if not _close(ref_unc.get(key), unc.get(key)):
@@ -562,7 +677,7 @@ def _members_text(names: Sequence[str]) -> str:
 
 
 def _alpha_checks(raw: Dict[str, Any], n: int, add: Any) -> Optional[float]:
-    """The parameter checks of an alpha group (FN-43, DESIGN 4.1), reported
+    """The parameter checks of an alpha group, reported
     through ``add``: ``CCF_ALPHA_SIZE`` (``n`` members, not 2 to 4; the sum is
     then not looked at), ``CCF_ALPHA_SUM`` (kind ``length``, ``range`` or
     ``sum``) and ``CCF_NO_TESTING`` (kind ``missing`` or ``unknown``).
@@ -579,7 +694,7 @@ def _alpha_checks(raw: Dict[str, Any], n: int, add: Any) -> Optional[float]:
             count = len(values) if isinstance(values, list) else 0
             add("CCF_ALPHA_SUM", SEVERITY_ERROR, "length", count=str(count), n=str(n))
         else:
-            # an alpha_k is a finite JSON number from 0 to 1, like beta (FN-70)
+            # an alpha_k is a finite JSON number from 0 to 1, like beta
             bad = next((k for k, value in enumerate(values, 1) if not beta_is_valid(value)), None)
             if bad is not None:
                 add("CCF_ALPHA_SUM", SEVERITY_ERROR, "range", k=str(bad), n=str(n))
@@ -599,7 +714,7 @@ def _alpha_checks(raw: Dict[str, Any], n: int, add: Any) -> Optional[float]:
 def _event_id_clashes(entries: Sequence[Any], id_counts: Dict[str, int]) -> Dict[int, str]:
     """``{group index: a CCF event id}`` for each group that would create an
     event id which another event, of the same group or of another group, also
-    creates (FN-41). Event ids join group and member ids with ``+`` and ``:``,
+    creates. Event ids join group and member ids with ``+`` and ``:``,
     so ids that contain these characters can clash (members ``a``, ``b+c``,
     ``a+b``, ``c`` give ``a+b+c`` twice; alpha group ``g`` on ``a``, ``b`` and
     beta group ``g:a+b`` both give ``ccf:g:a+b``); the structure would merge
@@ -630,7 +745,7 @@ def _event_id_clashes(entries: Sequence[Any], id_counts: Dict[str, int]) -> Dict
 
 def assess(groups: Any, tree: Any, analysis: Any, mode: str = "FTA",
            _view: Optional[_TreeView] = None) -> List[GroupAssessment]:
-    """Judge every stored group (FN-33, DESIGN section 4): pure, O(nodes).
+    """Judge every stored group: pure, O(nodes).
 
     ``groups`` are the raw stored entries (any may be invalid), ``tree`` the
     top node, ``analysis`` the raw analysis dict (it supplies the mission time
@@ -691,9 +806,9 @@ def assess(groups: Any, tree: Any, analysis: Any, mode: str = "FTA",
             add("CCF_ETA_MODE", SEVERITY_STATUS)
         else:
             if view.reserved_id:
-                # FN-33: a node id "ccf:..." would collide with a CCF event id.
+                # A node id "ccf:..." would collide with a CCF event id.
                 add("CCF_BAD_PARAMETER", SEVERITY_ERROR, "id", reserved="1")
-            elif gid is None or id_counts.get(gid, 0) > 1:
+            elif gid is None or id_counts.get(gid, 0) > 1 or STORED_ID_KEY in raw:
                 add("CCF_BAD_PARAMETER", SEVERITY_ERROR, "id")
             if index in clashes:
                 add("CCF_BAD_PARAMETER", SEVERITY_ERROR, "event_id", event=clashes[index])
@@ -785,7 +900,7 @@ def _item(finding: Finding) -> Dict[str, Any]:
 
 
 def status_of(assessment: GroupAssessment) -> Dict[str, Any]:
-    """The ``status`` object of one group in the API (DESIGN section 8)."""
+    """The ``status`` object of one group in the API."""
     primary = assessment.primary
     status: Dict[str, Any] = {
         "applied": assessment.applied,
@@ -801,10 +916,10 @@ def status_of(assessment: GroupAssessment) -> Dict[str, Any]:
 
 
 def block(assessments: Sequence[GroupAssessment]) -> Dict[str, Any]:
-    """The ``ccf`` block of API and CLI results (DESIGN section 4): the groups
+    """The ``ccf`` block of API and CLI results: the groups
     applied (with their warnings; an alpha group also carries ``alpha``,
-    ``testing``, ``alphaSum`` and ``alphaNormalised``, F2A DESIGN 2.3), the
-    groups not applied with the English reason, and the FN-67 note. Present
+    ``testing``, ``alphaSum`` and ``alphaNormalised``), the
+    groups not applied with the English reason, and the CCF note. Present
     only when the document has a group."""
     applied: List[Dict[str, Any]] = []
     not_applied: List[Dict[str, Any]] = []
@@ -817,7 +932,7 @@ def block(assessments: Sequence[GroupAssessment]) -> Dict[str, Any]:
                               "reason": f.text()["en"]["reason"]}
                              for f in a.findings if f.severity == SEVERITY_WARNING],
             }
-            if a.model == "alpha":  # F2A (DESIGN 2.3): beta items stay as F2 had them
+            if a.model == "alpha":  # beta items keep their own keys
                 item.update(
                     alpha=copy.deepcopy(a.alpha), testing=a.testing, alphaSum=a.alpha_sum,
                     alphaNormalised=any(f.code == "CCF_ALPHA_NORMALISED" for f in a.findings))
@@ -833,8 +948,8 @@ def block(assessments: Sequence[GroupAssessment]) -> Dict[str, Any]:
 
 def eta_block(tree: Any, analysis: Any) -> Optional[Dict[str, Any]]:
     """The ``ccf`` block of an event-tree (ETA) document: every group in
-    ``notApplied`` with code ``CCF_ETA_MODE`` (FN-26). None without groups, so a
-    file without groups gets no ``ccf`` key (FN-28)."""
+    ``notApplied`` with code ``CCF_ETA_MODE``. None without groups, so a
+    file without groups gets no ``ccf`` key."""
     groups = groups_of(analysis)
     if not groups:
         return None
@@ -842,7 +957,7 @@ def eta_block(tree: Any, analysis: Any) -> Optional[Dict[str, Any]]:
 
 
 def display_name(event: Any, lang: str = "en") -> str:
-    """The name of a cut-set or importance event in ``lang`` (FN-22, FN-25).
+    """The name of a cut-set or importance event in ``lang``.
 
     A CCF event reads ``CCF: <group name>`` (an alpha subset event, whose
     marker holds ``memberNames``: ``CCF: <group name> (<name> + <name>)``) and
@@ -892,7 +1007,7 @@ def listing(tree: Any, analysis: Any, mode: str = "FTA") -> Tuple[List[Dict[str,
 
 def _alpha_parts(stored: Dict[str, Any], assessment: GroupAssessment, view: "_TreeView") -> Dict[str, Any]:
     """The numbers the Details panel shows for a member of an applied alpha
-    group (F2A rework R1), straight from :func:`event_probabilities` so that
+    group, straight from :func:`event_probabilities` so that
     the panel and the diagram agree: ``independent`` (``Q_1`` per member, in
     member order) and ``events`` (one ``{members, memberNames, q}`` per
     member subset of size 2 or more, the order of :func:`_alpha_subsets`).
@@ -909,17 +1024,17 @@ def _alpha_parts(stored: Dict[str, Any], assessment: GroupAssessment, view: "_Tr
     }
 
 
-#: Why a summary's cut sets are incomplete (DESIGN section 6 step 3).
-INCOMPLETE_REASONS = ("time", "error", "summary cap")
+#: Why a summary's cut sets are incomplete.
+INCOMPLETE_REASONS = ("time", "error", "summary cap", "limits")
 
 
 def summary_fields(tree: Any, analysis: Any, failure: Optional[str] = None) -> Dict[str, Any]:
-    """The CCF keys of a fault-tree ``summary`` (FN-37, FN-21): ``ccf`` (the
-    block: groups applied, groups not applied with their reason, the FN-67
+    """The CCF keys of a fault-tree ``summary``: ``ccf`` (the
+    block: groups applied, groups not applied with their reason, the CCF
     note), ``ccfIncomplete`` and, when True, ``ccfIncompleteReason``.
 
     Empty (no key at all) for a document without groups, so its summary keeps
-    the 1.8.1 key set (FN-28). ``failure`` is why the cut sets are incomplete
+    the 1.8.1 key set. ``failure`` is why the cut sets are incomplete
     (one of ``INCOMPLETE_REASONS``) or None; it only counts when at least one
     group is applied, because a group that is not applied changes no number.
     The summary is a fault-tree result, so the groups are judged in FTA mode.
@@ -938,7 +1053,7 @@ def summary_fields(tree: Any, analysis: Any, failure: Optional[str] = None) -> D
 def lint_issues(analysis: Any, tree: Any, mode: str = "FTA") -> List[Tuple[str, Dict[str, Any], str]]:
     """``(code, params, English message)`` for each error and warning of each
     group, for ``lint.run`` (Validation tab). The ``CCF_ETA_MODE`` status is
-    never an issue, and in ETA mode there is none at all (FN-37)."""
+    never an issue, and in ETA mode there is none at all."""
     if str(mode or "FTA").upper() == "ETA":
         return []
     issues: List[Tuple[str, Dict[str, Any], str]] = []
@@ -960,7 +1075,7 @@ def lint_issues(analysis: Any, tree: Any, mode: str = "FTA") -> List[Tuple[str, 
     return issues
 
 
-# ---- the one probability function (FN-19, DESIGN section 4) -------------------------
+# ---- the one probability function -------------------------
 
 
 class GroupExpansion(NamedTuple):
@@ -982,7 +1097,7 @@ def _beta_model(params: Any, member_qt: Sequence[float]) -> GroupExpansion:
     and one more event, shared by all members of the group, fails all of them
     together with ``Q_m = beta Q_t``.
 
-    Sources (printed page numbers; the reference values are in SPEC 7.4):
+    Sources (printed page numbers):
 
     * NUREG/CR-4780 Vol. 2, Table C-1 p. C-5 (the beta-factor model in its
       basic-parameter form) and Eq. C.10-C.13 p. C-6 (``Q_1`` and ``Q_m``
@@ -990,13 +1105,12 @@ def _beta_model(params: Any, member_qt: Sequence[float]) -> GroupExpansion:
     * NUREG/CR-5485, Eq. 5.11-5.13 p. 42 (the same split) and Table 5-2 p. 49
       (the formulas for Case 1, AND of two, ``Q_1^2 + Q_2``, and Case 2, OR of
       two, ``2 Q_1 + Q_2``).  The numbers 1.0081e-4 and 1.9e-3 are those
-      formulas evaluated at ``Q_t = 1e-3`` and beta = 0.1 (SPEC 7.4, R1 and
-      R2); the analyst found no numeric worked example in the sources (SPEC
-      7.4, OQ-5).
+      formulas evaluated at ``Q_t = 1e-3`` and beta = 0.1; the sources
+      have no numeric worked example.
     * NASA/SP-2011-3421, Eq. 7-3 p. 7-5 (the beta-factor split of a
       two-component group).
 
-    The members of a group are identical components (FN-33 judges that, equal
+    The members of a group are identical components (the assessment judges that, equal
     within a relative 1e-6). The CCF event uses the first member's ``Q_t``; each
     independent part is ``(1 - beta)`` times that member's own ``Q_t``. In Monte
     Carlo all of them follow the one shared draw. The product is the plain float
@@ -1015,18 +1129,18 @@ def _beta_model(params: Any, member_qt: Sequence[float]) -> GroupExpansion:
 
 def _alpha_subsets(m: int) -> List[Tuple[int, ...]]:
     """The member subsets of size 2 to m of an alpha group of m members, as
-    position tuples: size ascending, then in group order (FN-41). Each one is
+    position tuples: size ascending, then in group order. Each one is
     a CCF event."""
     return [subset for k in range(2, m + 1) for subset in itertools.combinations(range(m), k)]
 
 
 def _alpha_model(params: Any, member_qt: Sequence[float]) -> GroupExpansion:
-    """The alpha-factor model for a group of m identical members (FN-41).
+    """The alpha-factor model for a group of m identical members.
 
     ``params["alpha"]`` holds alpha_1 .. alpha_m (``alpha_k`` is the fraction
     of failure events that fail exactly k members) and ``params["testing"]``
     is ``"staggered"`` or ``"nonStaggered"``. Every alpha is first divided by
-    the sum of the alphas (FN-43; assessment has already refused a sum more
+    the sum of the alphas (the assessment has already refused a sum more
     than 1e-3 from 1), written ``alpha'_k`` below. ``Q_k`` is the probability
     of EACH CCF event that fails one given set of k members; a member is in
     ``C(m-1, k-1)`` of the ``C(m, k)`` sets of size k.
@@ -1038,13 +1152,13 @@ def _alpha_model(params: Any, member_qt: Sequence[float]) -> GroupExpansion:
     * Non-staggered testing: ``alpha_t = sum_k k alpha'_k`` and
       ``Q_k = k / C(m-1, k-1) * (alpha'_k / alpha_t) * Q_t``
       (NUREG/CR-5485 Eq. 5.7-5.9 p. 41; NUREG/CR-4780 Vol. 2 Eq. C.23-C.24
-      pp. C-10/C-11, as cited in SPEC 7.3, not independently checked).
+      pp. C-10/C-11, not checked against the printed report).
 
     Consistency: ``sum_k C(m-1, k-1) Q_k = Q_t`` for both schemes. For m = 2
     and alpha = (1 - beta, beta) the staggered formula gives the beta-factor
     model (a derivation from Eq. 5.6, not a printed statement).
 
-    Source errors that are NOT copied (SPEC 7.3):
+    Source errors that are NOT copied:
 
     * NUREG/CR-5485 Eq. 5.10 prints ``Q_3 = 3 alpha_3 Q_t``; the right
       value is ``alpha_3 Q_t`` (this is the m = 3 case of Eq. 5.6, and
@@ -1052,7 +1166,7 @@ def _alpha_model(params: Any, member_qt: Sequence[float]) -> GroupExpansion:
     * NUREG/CR-5485 Tables 5-4 and 5-5 have their m = 4 rows swapped.
     * NUREG/CR-5485 Table 5-5 "2 of 5" has a stray division by 4.
 
-    The members are identical (FN-33), so every ``Q_t`` is the first member's.
+    The members are identical, so every ``Q_t`` is the first member's.
     The result lists one event per member subset of size k >= 2 (size
     ascending, then group order), each with ``Q_k``, even when it is 0.
     """
@@ -1111,7 +1225,7 @@ def event_id(group_id: str, model: str, member_ids: Sequence[str],
     return "ccf:%s:%s" % (group_id, "+".join(member_ids[i] for i in member_indexes))
 
 
-# ---- the expansion plan (FN-19) -------------------------------------------------------
+# ---- the expansion plan -------------------------------------------------------
 
 
 class RuntimeGroup:
@@ -1136,7 +1250,7 @@ class RuntimeGroup:
         self.expansion = expansion
         self.events = events
         #: The model parameters (``beta``, ``alpha``, ``testing``) that
-        #: ``event_probabilities`` needs; Monte Carlo calls it again per trial (FN-24).
+        #: ``event_probabilities`` needs; Monte Carlo calls it again per trial.
         self.params = params if params is not None else {}
         self.member_names = member_names if member_names is not None else list(members)
 
@@ -1169,7 +1283,7 @@ def build_plan(raw_groups: Any, renamed: Any, tree: Any, analysis: Any) -> Optio
     dropped them; ``tree`` is the recalculated tree, ``analysis`` the coerced
     settings (mission time). None when there is no group at all, so a
     document without groups takes the 1.8.1 path. A group that is not
-    applied is in ``assessments`` only: the structure ignores it (FN-19).
+    applied is in ``assessments`` only: the structure ignores it.
     """
     entries = list(raw_groups) if isinstance(raw_groups, list) else []
     if not entries:
@@ -1199,8 +1313,8 @@ def build_plan(raw_groups: Any, renamed: Any, tree: Any, analysis: Any) -> Optio
 
 
 def any_applied(tree: Any, analysis: Any, mode: str = "FTA") -> bool:
-    """True when the document has a group that is applied (FN-21 selects the
-    headline method on this, not on the mere presence of a group)."""
+    """True when the document has a group that is applied: this selects the
+    headline method, not the mere presence of a group."""
     groups = groups_of(analysis)
     if not groups:
         return False
@@ -1209,7 +1323,7 @@ def any_applied(tree: Any, analysis: Any, mode: str = "FTA") -> bool:
 
 def diagram_members(tree: Any, analysis: Any) -> Dict[str, Tuple[float, float]]:
     """``{member id: (Q_t, independent part)}`` for the members of the applied
-    groups, for the member boxes of the diagram (FN-22). ``tree`` carries the
+    groups, for the member boxes of the diagram. ``tree`` carries the
     recalculated probabilities (a document's own tree does)."""
     groups = groups_of(analysis)
     if not groups:
@@ -1226,10 +1340,10 @@ def diagram_members(tree: Any, analysis: Any) -> Dict[str, Tuple[float, float]]:
 
 def diagram_badges(tree: Any, analysis: Any) -> Dict[str, List[str]]:
     """``{member id: ["CCF: <group name>", ...]}`` for the member boxes of the
-    diagram (UI-5, DESIGN 11.2). A group that is not applied reads
+    diagram. A group that is not applied reads
     ``CCF: <name> (off)``, so a box never suggests a CCF effect that the numbers
     do not have. Plain ASCII text in both languages (the diagram's convention).
-    Empty for a document without groups, so its diagram is unchanged (FN-28)."""
+    Empty for a document without groups, so its diagram is unchanged."""
     groups = groups_of(analysis)
     if not groups:
         return {}
@@ -1243,7 +1357,7 @@ def diagram_badges(tree: Any, analysis: Any) -> Dict[str, List[str]]:
     return out
 
 
-# ---- gate values: the MCUB of the cut sets, never the tree walk (FN-66) -----------------
+# ---- gate values: the MCUB of the cut sets, never the tree walk -----------------
 
 #: The text shown instead of a number when the cut sets are incomplete.
 NA_TEXT = "n/a (CCF)"
@@ -1251,7 +1365,7 @@ NA_TEXT = "n/a (CCF)"
 
 def na_gates(structure: Any) -> Dict[str, Dict[str, str]]:
     """``{node id: {"method": "na"}}`` for every gate above a CCF member (a leaf
-    with links counts as a gate, FN-66): the cut sets are incomplete, so no
+    with links counts as a gate): the cut sets are incomplete, so no
     number is shown for them."""
     flags = getattr(structure, "ccf_flag", None) or []
     return {nid: {"method": "na"} for nid, op in structure.node_ops.items()
@@ -1261,11 +1375,11 @@ def na_gates(structure: Any) -> Dict[str, Dict[str, str]]:
 def gate_values(structure: Any, expander: Any, mcub: float) -> Dict[str, Dict[str, Any]]:
     """The min-cut upper bound of every gate whose subtree holds a CCF event. A
     gate is any node whose operator is not its own variable: it includes a leaf
-    with links, a member leaf with links too (FN-66).
+    with links, a member leaf with links too.
 
     ``expander`` is the ``cutsets._Expander`` that expanded ``structure``: its
     memo holds the cut sets of every reachable operator, so a gate's value
-    costs one sort and one MCUB, not a second expansion (DESIGN D4). The top
+    costs one sort and one MCUB, not a second expansion. The top
     node uses ``mcub`` exactly (the headline's own number); a gate whose
     operator is not in the memo (unreachable) gets ``{"method": "na"}``,
     because the tree-walk value must never be shown for it. Call it after
@@ -1304,8 +1418,8 @@ def gate_values(structure: Any, expander: Any, mcub: float) -> Dict[str, Dict[st
 def substitute_gate_values(tree: Any, gates: Dict[str, Dict[str, Any]]) -> None:
     """In place on an export copy of ``tree``: a gate with a CCF value shows
     ``<v> (MCUB, CCF)`` or ``n/a (CCF)`` as its ``calculatedProbability`` text
-    instead of the tree-walk number (the FTA sheet of the Excel export,
-    FN-66). A gate is a node with children, a TRANSFER, or a leaf with links (a
+    instead of the tree-walk number (the FTA sheet of the Excel export).
+    A gate is a node with children, a TRANSFER, or a leaf with links (a
     member leaf with links included); a bare member keeps its Q_t."""
     if not gates or not isinstance(tree, dict):
         return
@@ -1319,6 +1433,7 @@ def substitute_gate_values(tree: Any, gates: Dict[str, Dict[str, Any]]) -> None:
                                 or node.get("links")):
             continue
         if gate.get("method") == "mcub":
-            node["calculatedProbability"] = "%r (MCUB, CCF)" % (float(gate["value"]),)
+            node["calculatedProbability"] = "%r (MCUB, CCF%s)" % (
+                float(gate["value"]), ", truncated" if gate.get("truncated") else "")
         else:
             node["calculatedProbability"] = NA_TEXT

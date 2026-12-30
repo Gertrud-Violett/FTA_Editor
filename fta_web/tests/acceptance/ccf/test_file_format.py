@@ -1,4 +1,4 @@
-"""F2 BRIEF criterion 1 (FN-18): the file format of CCF groups.
+"""The file format of CCF groups.
 
 * groups live under ``analysis.ccfGroups`` and a file with a group also gets the
   top-level ``"fileFormatVersion": 2``; a no-group file is saved byte for byte as

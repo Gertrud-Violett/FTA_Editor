@@ -100,12 +100,11 @@ NO_CURRENT_PATH = "NO_CURRENT_PATH"
 FILE_EXISTS = "FILE_EXISTS"
 RENDERER_UNAVAILABLE = "RENDERER_UNAVAILABLE"
 AI_NOT_CONFIGURED = "AI_NOT_CONFIGURED"
-# 1.7: analysis endpoints are FTA-only; the Phase-0 stubs answer 501 until
-# their workstream lands; EXPORT_UNAVAILABLE (also owned by routes/files.py,
+# Analysis endpoints are FTA-only; EXPORT_UNAVAILABLE (also owned by routes/files.py,
 # same string) is reused for a missing python-docx.
 MODE_UNSUPPORTED = "MODE_UNSUPPORTED"
 NOT_IMPLEMENTED = "NOT_IMPLEMENTED"
 EXPORT_UNAVAILABLE = "EXPORT_UNAVAILABLE"
-# F3: a paste carries the revision and document serial the grid was drawn from;
-# a difference answers 409 with this code (F4 uses the same string).
+# A paste carries the revision and document serial the grid was drawn from;
+# a difference answers 409 with this code (the what-if route uses the same string).
 STALE_REVISION = "STALE_REVISION"

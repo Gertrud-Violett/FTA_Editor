@@ -1,5 +1,5 @@
 /**
- * tabs/validation.js -- the Validation tab (1.7 workstream E).
+ * tabs/validation.js -- the Validation tab.
  *
  * Visible in basic and advanced mode: it is the junior engineer's safety net,
  * so every issue carries a plain-language message and a one-line "how to fix".
@@ -18,6 +18,7 @@
  */
 import catalog from '../i18n/val.js';
 import { injectStyles } from '../dialogs.js';
+import { formatRange } from '../numfmt.js';
 
 export const id = 'validation';
 export const advanced = false;
@@ -41,7 +42,8 @@ const ADVANCED_CODES = new Set([
   'PAND_APPROX',
   'UNDEVELOPED_EVENT',
   'RATE_IMPLAUSIBLE',
-  // CCF groups (F2): the fix is in the CCF groups tab, which is Advanced only.
+  'UNC_CENTRE_OUTSIDE_RANGE',
+  // CCF groups: the fix is in the CCF groups tab, which is Advanced only.
   'CCF_TOO_FEW_MEMBERS',
   'CCF_MEMBER_NOT_BASIC',
   'CCF_MEMBER_IN_TWO_GROUPS',
@@ -50,7 +52,7 @@ const ADVANCED_CODES = new Set([
   'CCF_Q_ONE',
   'CCF_BAD_PARAMETER',
   'CCF_MEMBER_RENAMED',
-  // F2A (FN-43): the alpha-factor model.
+  // The alpha-factor model.
   'CCF_ALPHA_SIZE',
   'CCF_ALPHA_SUM',
   'CCF_ALPHA_NORMALISED',
@@ -135,7 +137,7 @@ function interpolate(text, vars) {
 /**
  * Message params that are probabilities (or probability-like magnitudes such
  * as λτ): always shown at the significant-figure setting, even when the value
- * happens to be a whole number. PARENT_PROBABILITY_IGNORED used to read
+ * happens to be a whole number. Otherwise PARENT_PROBABILITY_IGNORED would read
  * "(1)" for the entered probability next to "(0.160)" for the calculated one.
  */
 export const PROBABILITY_PARAMS = Object.freeze(['probability', 'calculated', 'sum', 'lambdaTau', 'q']);
@@ -346,7 +348,8 @@ export function mount(panel, ctx) {
   // ---- rendering -------------------------------------------------------------
   function displayParams(issue) {
     const out = {};
-    const params = issue.params && typeof issue.params === 'object' ? issue.params : {};
+    const raw = issue.params && typeof issue.params === 'object' ? issue.params : {};
+    const params = formatRange(raw, sigFigs());
     for (const [key, value] of Object.entries(params)) {
       if (typeof value === 'number') {
         out[key] = formatNumberParam(key, value, fmtProb, sigFigs());

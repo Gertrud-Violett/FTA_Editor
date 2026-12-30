@@ -491,9 +491,9 @@ def compare_results(tree: str, path: str, ref: Dict[str, Any], got: Dict[str, An
 def ref_dot(ref: Dict[str, Any]) -> Dict[str, str]:
     """What each box of the compact diagram must read. Every node shows its
     tree-walk ``calculatedProbability``; the root shows the headline instead,
-    marked, with the tree-walk value beside it, when the headline is the MCUB
-    (1.7.3). Since 1.9.3 an estimate cut short by the summary's own caps is
-    marked ``MCUB, capped``, and an incomplete headline (the cut sets failed or
+    marked, with the tree-walk value beside it, when the headline is the MCUB.
+    An MCUB cut short by the document's limits is marked ``MCUB, truncated``, one cut
+    short by the summary's own caps ``MCUB, capped``, and an incomplete headline (the cut sets failed or
     timed out on a tree with repeated events or XOR) shows no number at all."""
     out = {nid: "P:%s|P_calc:%s" % (fmt(ref["prob"][nid]), fmt(ref["calc"][nid]))
            for nid in ref["order"]["ids"]}
@@ -507,8 +507,16 @@ def ref_dot(ref: Dict[str, Any]) -> Dict[str, str]:
         root = ids[0]
         out[root] = "P:%s|P_calc:%s (%s)|tree walk %s" % (
             fmt(ref["prob"][root]), fmt(summary["headline"]),
-            "MCUB, capped" if summary.get("capped") else "MCUB", fmt(ref["calc"][root]))
+            _mcub_mark(summary), fmt(ref["calc"][root]))
     return out
+
+
+def _mcub_mark(summary: Dict[str, Any]) -> str:
+    """The mark beside an MCUB headline: cut short by the document's limits, by the
+    summary's own cap, or neither."""
+    if summary.get("truncated"):
+        return "MCUB, truncated"
+    return "MCUB, capped" if summary.get("capped") else "MCUB"
 
 
 #: The root's text in the diagram and in the Events sheet when the headline is
@@ -518,7 +526,7 @@ INCOMPLETE_TEXT = "n/a (incomplete)"
 
 _DOT_NODE = re.compile(r"^  ([A-Za-z0-9_]+) \[label=<<TABLE", re.M)
 _DOT_META = re.compile(r"P:(\S+) \| P_calc:(n/a \(incomplete\)|\S+?)"
-                       r"(?: \((MCUB|MCUB, capped)\) \| tree walk (\S+?))?\s*</FONT>")
+                       r"(?: \((MCUB|MCUB, capped|MCUB, truncated)\) \| tree walk (\S+?))?\s*</FONT>")
 
 
 def parse_dot(dot: str, id_map: Dict[str, str]) -> Dict[str, str]:
@@ -588,8 +596,14 @@ def ref_xlsx_analysis(ref: Dict[str, Any]) -> Dict[str, Any]:
     s = ref.get("summary")
     if not s:
         return {}
-    return {"Top event (headline)": s["headline"], "Tree walk": s["treeWalk"],
-            "MCUB": s["mcub"], "Rare-event approximation": s["rareEvent"]}
+    out = {"Top event (headline)": s["headline"], "Tree walk": s["treeWalk"],
+           "MCUB": s["mcub"], "Rare-event approximation": s["rareEvent"]}
+    if (s.get("headlineMethod") == "treeWalk" and s.get("truncated")
+            and s["mcub"] == 0 and s["rareEvent"] == 0):
+        # The limits left no cut set: the sheet shows no bound, since those of an empty list
+        # are no results (the summary itself keeps its documented zeros).
+        del out["MCUB"], out["Rare-event approximation"]
+    return out
 
 
 def parse_docx(blob: bytes) -> Dict[str, Any]:
@@ -606,7 +620,8 @@ def parse_docx(blob: bytes) -> Dict[str, Any]:
                 out["headline"] = nxt.runs[0].text
             break
     for p in paras:
-        m = re.match(r"MCUB \(all cut sets\): (\S+); rare-event approximation: (\S+)\.$", p.text)
+        m = re.match(r"MCUB(?: \(all cut sets\)|, truncated \(the cut sets kept\)): (\S+); "
+                     r"rare-event approximation: (\S+)\.$", p.text)
         if m:
             out["cs/mcub"], out["cs/rare"] = m.group(1), m.group(2)
     for table in d.tables:
@@ -652,8 +667,9 @@ def ref_docx(ref: Dict[str, Any], mc: Optional[Dict[str, Any]]) -> Dict[str, Any
         out["ev/%s/calc" % nid] = fmt(ref["calc"][nid])
     cut = ref.get("cutsets") or {}
     if core.mode != "ETA" and "error" not in cut:
-        out["cs/mcub"] = fmt(cut["mcub"])
-        out["cs/rare"] = fmt(cut["rareEvent"])
+        if not (cut.get("truncated") and not cut.get("total")):  # no cut set left: no totals line
+            out["cs/mcub"] = fmt(cut["mcub"])
+            out["cs/rare"] = fmt(cut["rareEvent"])
         for key, value in cut.items():
             if key.startswith("p/") and int(key[2:]) <= 50:
                 out["cs/%s/p" % key[2:]] = fmt(value)
@@ -687,7 +703,9 @@ def xml_values(blob: bytes) -> Dict[str, Any]:
     for i, node in enumerate(root.iter("Node")):
         out["%04d/base" % i] = _f(float(node.get("baseProbability")))
         cp = node.get("calculatedProbability")
-        out["%04d/calc" % i] = _f(float(cp)) if cp not in (None, "") else None
+        # a marked value reads "<number> (<mark>)"; a text with no number reads as none
+        lead = re.match(r"\s*([-+0-9.eE]+)(?:\s+\(.*\))?$", cp or "")
+        out["%04d/calc" % i] = _f(float(lead.group(1))) if lead else None
     return out
 
 
@@ -696,6 +714,12 @@ def ref_xml(ref: Dict[str, Any]) -> Dict[str, Any]:
     for i, nid in enumerate(ref["order"]["ids"]):
         out["%04d/base" % i] = ref["prob"][nid]
         out["%04d/calc" % i] = ref["calc"][nid]
+    # The top event carries the headline, marked, whenever it is not the plain tree walk.
+    summary = ref.get("summary") or {}
+    if out and summary.get("headlineMethod") == "incomplete":
+        out["0000/calc"] = None
+    elif out and summary.get("headlineMethod") == "mcub" and summary.get("headline") is not None:
+        out["0000/calc"] = summary["headline"]
     return out
 
 
@@ -1005,7 +1029,7 @@ def run_api(t: Transport, root: Path, name: str, ref: Dict[str, Any],
     if roundtrip:
         out_name = "_rt_" + name
         # The same scratch file is written once per transport (client, server,
-        # exe), so the second write replaces the first on purpose. Since 1.9.3
+        # exe), so the second write replaces the first on purpose.
         # Save As refuses that unless the caller says so.
         t.post_json("/api/file/save-as",
                     {"path": str(root / out_name), "overwrite": True})
@@ -1238,13 +1262,18 @@ FIX_OR = "FIXED:OR-UNION"      # engine.or_probability (OR gates flushed tiny va
 #: the per-sample MCUB accumulated with + - * (last digits).
 FIX_MC = "FIXED:MC"
 FIX_FMT = "FIXED:NUMFMT"     # numfmt.format_prob mirrors numfmt.js
-FIX_MCUB = "FIXED:MCUB"      # cutsets.mcub_of: union with + - * (was log1p/expm1)
+FIX_MCUB = "FIXED:MCUB"      # cutsets.mcub_of: union with + - * (not log1p/expm1)
 FIX_IMP = "FIXED:IMPORTANCE"  # importance: exponent differences summed directly
-#: uncertainty (2026-10 review): the cut-set method warns MC_EVENT_NOT_SAMPLED
-#: when an uncertain event is in none of the sampled cut sets (F14, O04). The
+#: uncertainty: the cut-set method warns MC_EVENT_NOT_SAMPLED
+#: when an uncertain event is in none of the sampled cut sets. The
 #: release does not emit it; no number changes. ("FIXED:MC" is a substring.)
 FIX_MC_EVENT = "FIXED:MC-EVENT-NOT-SAMPLED"
 _NEW_MC_WARNINGS = ("MC_EVENT_NOT_SAMPLED",)
+#: The XML gives the top event the marked headline; the release writes its tree walk.
+FIX_XML_TOP = "FIXED:XML-TOP-HEADLINE"
+#: The Word report leaves the totals line out when the limits left no cut set; the
+#: release prints zeros there.
+FIX_NO_CUTS = "FIXED:NO-CUT-SET-TOTALS"
 _MCUB_KEYS = {"mcub", "headline", "MCUB", "Top event (headline)", "cs/mcub"}
 
 
@@ -1256,6 +1285,25 @@ def _new_mc_warning(diff: Tuple[str, Any, Any]) -> bool:
     if key != "warnings" or not isinstance(branch, tuple) or not isinstance(release, tuple):
         return False
     return branch != release and tuple(c for c in branch if c not in _NEW_MC_WARNINGS) == release
+
+
+def _xml_top_is_tree_walk(row: Row, ref: Dict[str, Any]) -> bool:
+    """The only difference is the top event, where the release has this branch's
+    tree-walk value and this branch a headline that is not the tree walk."""
+    if row.metric != "xml" or [d[0] for d in row.diffs] != ["0000/calc"]:
+        return False
+    if (ref.get("summary") or {}).get("headlineMethod") not in ("mcub", "incomplete"):
+        return False
+    walk, release = ref["calc"][ref["order"]["ids"][0]], row.diffs[0][2]
+    return (_num(walk) and _num(release)
+            and math.isclose(walk, release, rel_tol=LIBM_REL, abs_tol=0.0))
+
+
+def _zero_totals_left_out(row: Row, ref: Dict[str, Any]) -> bool:
+    """The only difference is the totals line of a list that the limits emptied."""
+    cut = ref.get("cutsets") or {}
+    return (row.metric.startswith("docx") and bool(cut.get("truncated")) and not cut.get("total")
+            and sorted(row.diffs) == [("cs/mcub", "<missing>", "0"), ("cs/rare", "<missing>", "0")])
 
 
 def or_affected(names: Iterable[str]) -> set:
@@ -1276,9 +1324,12 @@ def or_affected(names: Iterable[str]) -> set:
     return {n for n in before if before[n] != after[n]}
 
 
-def classify_release(rows: List[Row], or_trees: set) -> List[Row]:
+def classify_release(rows: List[Row], or_trees: set,
+                     ref: Optional[Dict[str, Any]] = None) -> List[Row]:
     """Mismatches between the release's output and this branch's that one of
-    the branch's fixes explains become divergences naming the fix."""
+    the branch's fixes explains become divergences naming the fix. ``ref``: this
+    branch's results for the tree of ``rows``; without it the changes that need
+    it stay mismatches."""
     def tiny(a, b):
         """Last-digit difference (numbers or tuples of numbers)."""
         if isinstance(a, tuple) and isinstance(b, tuple) and len(a) == len(b):
@@ -1294,6 +1345,10 @@ def classify_release(rows: List[Row], or_trees: set) -> List[Row]:
         texts = [str(d[1]) + str(d[2]) for d in row.diffs]
         if row.tree in or_trees:
             row.status, row.note = "divergence", FIX_OR
+        elif ref is not None and _xml_top_is_tree_walk(row, ref):
+            row.status, row.note = "divergence", FIX_XML_TOP
+        elif ref is not None and _zero_totals_left_out(row, ref):
+            row.status, row.note = "divergence", FIX_NO_CUTS
         elif row.metric == "mc" and len(row.diffs) < MAX_DIFFS and any(
                 _new_mc_warning(d) for d in row.diffs) and all(
                 _new_mc_warning(d) or d[0] in ("mean", "std") or tiny(d[1], d[2])
@@ -1347,8 +1402,8 @@ def numfmt_rows(results: Iterable[Dict[str, Any]]) -> List[Row]:
     rows = [compare("*", "numfmt:js", "formatProb", ok_ref, ok_got, keys="both", parse=True)]
     bug = compare("*", "numfmt:js", "formatProb@1e-3/1e4 boundary", bug_ref, bug_got,
                   keys="both", parse=True, note=FRONTEND_BUG_NUMFMT)
-    # Fixed in 1.7.1: numfmt.js now decides the form from the rounded
-    # magnitude too, so a boundary difference is a real mismatch again.
+    # numfmt.js decides the form from the rounded
+    # magnitude too, so a boundary difference is a real mismatch.
     rows.append(bug)
     return rows
 
@@ -1463,10 +1518,10 @@ def legacy_walk(tree: Dict[str, Any], rounding: str, memo_by: str, cycles: str,
     """An independent re-implementation of the AND/OR/link tree walk, with the
     behaviours DIVERGENCE.md (and 1.7.1) changed as switches:
 
-    * ``rounding``: ``round6`` (baseline) or ``tidy`` (D14);
-    * ``memo_by``: ``id`` string (baseline) or object ``identity`` (D15);
+    * ``rounding``: ``round6`` (baseline) or ``tidy``;
+    * ``memo_by``: ``id`` string (baseline) or object ``identity``;
     * ``cycles``: ``base`` -- re-entry returns and memoises the node's own
-      probability (baseline) -- or ``gate_only`` (D17);
+      probability (baseline) -- or ``gate_only``;
     * ``or_mode``: ``product`` -- ``1 - Π(1 - p)`` (the cores) -- or ``web``
       (``engine.or_probability``: the union r <- r + p(1 - r) below 1e-3, WebCore 1.7.1).
 

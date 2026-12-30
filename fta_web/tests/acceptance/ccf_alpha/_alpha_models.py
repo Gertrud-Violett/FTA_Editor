@@ -1,14 +1,14 @@
-"""Test models, expected values and expected texts of the F2A (CCF alpha factor) tests.
+"""Test models, expected values and expected texts of the CCF alpha-factor tests.
 
-Everything here is built from SPEC 7.1, 7.3, 7.4 and DESIGN sections 3, 4.2, 5, 6
-and 8 of F2A, not from product code. No product module is imported at the top (a
+Everything here is built from the specified reference cases, source tables and texts of the alpha factor
+model, not from product code. No product module is imported at the top (a
 helper that needs one imports it inside the function), so a missing alpha part
 fails the test that needs it and nothing else.
 
-The reference values R5 to R10h are COPIED from SPEC 7.4. The source errors of
-SPEC 7.3 (S1 Eq. 5.10 Q3 = 3 alpha3 Q_t, the m = 4 rows of Tables 5-4 and 5-5,
+The reference values R5 to R10h (the alpha-factor reference cases, listed in the test modules that use them) are COPIED from the
+specification. Source errors (S1 Eq. 5.10 Q3 = 3 alpha3 Q_t, the m = 4 rows of Tables 5-4 and 5-5,
 the stray /4 of Table 5-5 "2 of 5") are not used anywhere: ``oracle_q`` derives
-Q_k from S1 Eq. 5.6 and Eq. 5.7 only.
+Q_k from S1 Eq. 5.6 and Eq. 5.7 only. Sources: S1 = NUREG/CR-5485 (1998), S2 = NUREG/CR-4780 Vol. 2, S3 = NASA/SP-2011-3421.
 
 Names carry plain ASCII on purpose: a group name or a member name must be
 findable in the English and in the Japanese text of a message.
@@ -29,20 +29,20 @@ QT = 1e-3
 #: S3 p. 7-16 alpha set of R7 to R10h.
 ALPHA3 = (0.955, 0.034, 0.011)
 
-REL12 = 1e-12   # "exact" rare-event values (SPEC 7.4)
-REL9 = 1e-9     # MCUB and importance values (SPEC 7.4)
+REL12 = 1e-12   # "exact" rare-event values
+REL9 = 1e-9     # MCUB and importance values
 
 #: (value, absolute tolerance = half a unit of the last printed digit) for "rounded" values.
 R5_Q1 = 9e-4
 R5_Q2 = 1e-4                        # exact, equal to R1
-R5_RARE = 1.0081e-4                 # R1 (SPEC 7.4): Q_1^2 + Q_2
+R5_RARE = 1.0081e-4                 # R1: Q_1^2 + Q_2
 R5_MCUB = 1.00809919e-4             # R1h
 R6_Q2 = (9.5238095e-5, 5e-13)
 R6H_Q1 = (9.0476190e-4, 5e-12)
 R6H_RARE = (9.6056689e-5, 5e-13)
 R6H_MCUB = (9.6056611e-5, 5e-13)
 R7_CCF_PART = 6.2e-5                # 3 Q_2 + Q_3, exact
-R7_Q1, R7_Q2, R7_Q3 = 9.55e-4, 1.7e-5, 1.1e-5   # DESIGN 3.2 reference table, SPEC 7.4 R7/R8 inputs
+R7_Q1, R7_Q2, R7_Q3 = 9.55e-4, 1.7e-5, 1.1e-5   # reference table of R7/R8 inputs
 R8_CUTSETS = 7
 R8_RARE = 6.4736075e-5              # 3 Q_1^2 + 3 Q_2 + Q_3, exact
 R8H_MCUB = (6.47344749e-5, 5e-14)
@@ -76,11 +76,11 @@ def rel(expected, tol=REL12):
 
 
 # --------------------------------------------------------------------------
-# S1 Table 6-9 p. 104 (DESIGN 8) and the perf set
+# S1 Table 6-9 p. 104 and the perf set
 # --------------------------------------------------------------------------
 
 #: (name, alpha, sum of the printed values as text). S1 Table 6-9 prints NO sum: the text is our own
-#: sum of the eight printed values (exact fractions, engineering review 2026-11-02), which the
+#: sum of the eight printed values (exact fractions), which the
 #: normalisation note must show.
 TABLE_6_9 = [
     ("generic", (0.9624707, 1.74e-2, 1.30e-2, 7.08e-3), "0.9999507"),
@@ -97,7 +97,7 @@ TABLE_6_9_Q = {
     ("plant-specific", "nonStaggered"): (9.1342382326216082e-4, 9.2584737236013045e-6,
                                          1.0959009713650524e-5, 2.5923726426083653e-5),
 }
-#: the perf_alpha_301 set (DESIGN 8 (b))
+#: the perf_alpha_301 set
 PERF_ALPHA = (0.95, 0.03, 0.01, 0.01)
 PERF_Q = {
     "staggered": (9.5e-4, 1.0e-5, 3.3333333333333333e-6, 1.0e-5),
@@ -108,7 +108,7 @@ PERF_Q = {
 
 def oracle_q(m, alpha, testing, qt=QT):
     """[Q_1 .. Q_m] from S1 Eq. 5.6 (staggered) and Eq. 5.7-5.9 (non-staggered),
-    alpha divided by its sum first (SPEC FN-43). Written here, independent of the product."""
+    alpha divided by its sum first (the normalisation rule). Written here, independent of the product."""
     total = math.fsum(alpha)
     a = [x / total for x in alpha]
     if testing == "staggered":
@@ -123,7 +123,7 @@ def subsets(m):
 
 
 def subset_id(gid, members, idxs):
-    """``ccf:<groupId>:<m1>+<m2>...`` (SPEC 7.5, FN-41), members in group order."""
+    """``ccf:<groupId>:<m1>+<m2>...``, members in group order."""
     return "ccf:%s:%s" % (gid, "+".join(members[i] for i in idxs))
 
 
@@ -181,7 +181,7 @@ def kofn_tree(ids, k, q=QT):
 
 
 def linked_tree(ids=("A", "B", "C")):
-    """The members under G1 plus a leaf D that carries a link to the first member (FN-19)."""
+    """The members under G1 plus a leaf D that carries a link to the first member."""
     return top([
         gate("G1", "AND", [pump(i) for i in ids], name="Pumps fail"),
         gate("G2", "AND", [leaf("X"), leaf("D", QT, links=[
@@ -200,7 +200,7 @@ def agroup(gid="g1", name=GROUP_NAME, members=("A", "B"), alpha=(0.9, 0.1),
 
 
 def bgroup(gid="g1", name="Feed pumps", members=("A", "B"), beta=0.1, source="test", **over):
-    """A stored beta group (F2)."""
+    """A stored beta group."""
     out = {"id": gid, "name": name, "model": "beta", "beta": beta, "alpha": None,
            "testing": None, "members": list(members), "source": source}
     out.update(over)
@@ -402,7 +402,7 @@ HIGH_Q_ALPHA_MESSAGE = (
     'CCF グループ「{group}」: 「{member}」の確率は {q} で、0.01 を超えています。アルファファクターモデルは小さな確率を'
     '前提としています。結果を確認してください。')
 
-#: Status words (F2 + DESIGN 4.2): the group without a scheme reads exactly this.
+#: Status words: the group without a scheme reads exactly this.
 NO_SCHEME_STATUS_EN = "Not applied: testing scheme missing"
 NO_SCHEME_STATUS_JA = "未適用: 試験方式が未指定"
 
@@ -444,7 +444,7 @@ REPORT_TEXT = {
 #: ``report.alpha.parameters`` is ``α = ({values})`` in both languages.
 PARAMETERS_TEXT = "α = ({values})"
 
-#: The F2 overlap paragraph (pinned by an F2 test) must stay in the report.
+#: The overlap paragraph of the beta-factor report (pinned by a beta test) must stay in the report.
 OVERLAP_EN_F2 = (
     "Overlapping CCF events: with alpha-factor groups of 3 or 4 members, this editor treats "
     "the CCF events of a group as independent basic events, so cut sets with two CCF events "
@@ -460,7 +460,7 @@ OVERLAP_EN_F2 = (
 
 
 # --------------------------------------------------------------------------
-# FN-64: whole-word search (one copy for the text, catalog and report tests)
+# whole-word search for the forbidden compliance words (one copy for the text, catalog and report tests)
 # --------------------------------------------------------------------------
 
 FN64_EN = re.compile(r"\b(comply|complies|compliant|compliance|conform|conforms|conformity|"
@@ -469,7 +469,7 @@ FN64_JA = ("準拠", "適合", "認証")
 
 
 def fn64_hits(strings_en, strings_ja):
-    """``[(word, text)]`` for every English string with a FN-64 word and every Japanese string
+    """``[(word, text)]`` for every English string with a forbidden compliance word and every Japanese string
     with one of its words. Empty means clean."""
     hits = []
     for text in strings_en:
@@ -495,8 +495,8 @@ def report_text(key, lang, **params):
 
 CATALOG_EXACT = {
     # the text of the alpha option of the model select; the table Model cell and the report use
-    # ccf.model.alphaCell. Japanese term rule of DESIGN 6 (text reviewer, O9):
-    # "アルファファクター" everywhere, parallel to F2's "ベータファクター".
+    # ccf.model.alphaCell. Japanese term rule: one term,
+    # "アルファファクター" everywhere, parallel to the beta factor's "ベータファクター".
     "ccf.model.alpha": ("Alpha factor", "アルファファクター"),
     "ccf.model.alphaCell": ("Alpha factor", "アルファファクター"),
     "ccf.field.alphaGroup": ("α values", "α の値"),

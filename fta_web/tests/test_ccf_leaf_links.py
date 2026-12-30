@@ -1,4 +1,4 @@
-"""A leaf with links is a gate for the CCF gate values (F2 R1, FN-66).
+"""A leaf with links is a gate for the CCF gate values.
 
 The acceptance tests in ``acceptance/ccf`` judge a leaf with an AND link and a
 member with an AND link; these check what they do not: an OR link, a link to a

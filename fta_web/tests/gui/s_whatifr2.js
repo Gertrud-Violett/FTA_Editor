@@ -1,15 +1,15 @@
-// What-if tab (F4) x other features: cross checks after the merge of F2A, F3 and F4 (feature FR, task X1).
+// What-if tab x other features: cross checks with the CCF alpha model and the Grid tab.
 //   node s_whatifr2.js <url> <label> <root>
 //
 // Every case is one function in CASES (name, function); the runner calls them in order, each on a freshly opened
 // document, and a case that throws is reported as one failed check. A later task adds a case by appending one
 // entry to CASES; the helpers below (openTab, giveFactor, read, message ...) are shared by all cases.
 //
-// Case gridPaste  F3 + F4 (PLAN section 6): a what-if factor is set, then a Grid paste that changes the document
+// Case gridPaste  Grid + What-if: a what-if factor is set, then a Grid paste that changes the document
 //                 revision. Coming back to the What-if tab every factor is 1 (no banner, no chip, data-factors 0),
 //                 the what-if top event is the new baseline (the headline, the same float) and the message
 //                 "The document changed, so the factors were reset to 1." is shown (data-code DOCUMENT_CHANGED).
-// Cases caution_*  X3 (CR-20261102-whatif-caution.md, FR DESIGN revision 2, sections 2 and 8.2, G1 to G12): a badge `whatif-caution-badge` in the empty
+// Cases caution_*  (G1 to G12): a badge `whatif-caution-badge` in the empty
 //                 corner cell of the values table and the line `whatif-caution` in flow under the table, fed by `cautions` of POST /api/whatif.
 //                 Nothing is pinned or laid over a number. Check names start whatifr2_caution_<case>_.
 //   ccfone     G1/G2  CCF_Q_ONE (R1 at q 0.5, factor 2), the exact string en and ja, badge in view at scrollTop 0, no role/aria-live,
@@ -25,10 +25,10 @@
 //   states     G9     loading, empty, ETA: none; a failed answer keeps badge and line with the error line
 //   minpane    G10    the 140 px pane: same rects, nothing pinned, badge reachable (shots)
 //   stacked    G11    the stacked shell and a 440 px window (shots)
-//   texts      G12    no raw key, no FN-64 wording, all four cautions and the badge, en and ja
+//   texts      G12    no raw key, no wording of the earlier text, all four cautions and the badge, en and ja
 //   focus      -      keyboard to the badge and the line (shots with the ring); the focus goes to the picker when the caution is removed under it
 //   oldserver  -      an entry without limit (older server) and an unknown code (newer server), by stubbing the answer
-// Cases caution_notapplied_*  Y3 (CR-20261104-whatif-group-not-applied.md, FR DESIGN section 10, G13 to G16): CCF_NOT_APPLIED, first in the order,
+// Cases caution_notapplied_*  (G13 to G16): CCF_NOT_APPLIED, first in the order,
 //                 text "CCF group not applied at baseline; CCF not included" (en) / the ja string of whatifcaution.js; a factor other than 1 on a
 //                 member of a group that is not applied at baseline (R1 shape, B at 2e-3: the members differ).
 //   notapplied G13    the exact string en and ja, data-codes, badge title, the what-if number is the members scaled alone (no CCF event) (shots)
@@ -79,13 +79,17 @@ const repeatedTree = () => gate('RT', 'Both branches', 'AND', [
   gate('RG1', 'Branch 1', 'OR', [pump('A', 0.01), pump('B', 0.1)]),
   gate('RG2', 'Branch 2', 'OR', [Object.assign(pump('X', 0), { links: [{ target_id: 'A', relation: 'OR' }] }), pump('C', 0.1)]),
 ]);
-/** The same with a third branch OR [D, E]: cut sets of order 2 ({A, D}, {A, E}) and 3, so that a cutoff and an order limit both drop sets. */
+/**
+ * The same with a third branch OR [D, E] (E rarer): cut sets {A, D} 1e-3 and {A, E} 1e-4 of order 2,
+ * {B, C, D} 1e-3 and {B, C, E} 1e-4 of order 3. A cutoff of 5e-4 and a limit of order 2 each drop
+ * some sets and {A, D} is left, so the top event keeps a value to scale.
+ */
 const threeTree = () => gate('RT', 'Three branches', 'AND', [
   gate('RG1', 'Branch 1', 'OR', [pump('A', 0.01), pump('B', 0.1)]),
   gate('RG2', 'Branch 2', 'OR', [Object.assign(pump('X', 0), { links: [{ target_id: 'A', relation: 'OR' }] }), pump('C', 0.1)]),
-  gate('RG3', 'Branch 3', 'OR', [pump('D', 0.1), pump('E', 0.1)]),
+  gate('RG3', 'Branch 3', 'OR', [pump('D', 0.1), pump('E', 0.01)]),
 ]);
-/** FR DESIGN section 4, word for word (an independent copy: the pytest file holds the other). */
+/** The caution texts, word for word (an independent copy: the pytest file holds the other). */
 const T = {
   en: {
     ccfOne: 'A CCF member is at probability 1. Typed into the document, the group would not be applied.',
@@ -95,7 +99,7 @@ const T = {
     more: '(and {n} more)',
     badge: 'Caution',
     cutoffNote: 'cut sets from nominal values',
-    // Y3 (CR-20261104, FR DESIGN 10.4): the CR's own English text
+    // The English text of the not-applied caution
     notApplied: 'CCF group not applied at baseline; CCF not included',
   },
   ja: {
@@ -284,10 +288,10 @@ async function main(url, label, root) {
   };
 
   // =====================================================================================================================
-  // X3: the What-if caution line (CR-20261102-whatif-caution.md; FR DESIGN sections 2 and 8.2). Cases G1 to G12.
-  // A badge in the empty corner cell of the table head and one line in flow under the table (design revision 2). The line names the first caution and counts the rest. The
+  // The What-if caution line. Cases G1 to G12.
+  // A badge in the empty corner cell of the table head and one line in flow under the table. The line names the first caution and counts the rest. The
   // server decides (cautions in POST /api/whatif); these cases drive the real tab, so a number is right only when it
-  // shows. The strings below are an independent copy of FR DESIGN section 4 (the pytest file holds the other).
+  // shows. The strings below are an independent copy of the caution texts (the pytest file holds the other).
   // =====================================================================================================================
   const CAUTION_DOCS = {
     /** R1 shape: root OR [G1 AND [A, B]], beta group g1 (0.1); A and B fixed q. Optionally an independent event Z. */
@@ -304,7 +308,7 @@ async function main(url, label, root) {
       doc: wrapDoc('Caution ' + key, [gate('G1', 'Pumps fail', 'AND', [pump('A', 0.5), pump('B', 0.5)]), gate('G2', 'Valves fail', 'AND', [pump('D', 0.05), pump('E', 0.05)]), standbyLeaf('S', 'Standby S', 0.05, 2)],
         [betaGroup('g1', 'Feed pumps', ['A', 'B']), betaGroup('g2', 'Valves', ['D', 'E'])], { cutsets: { maxOrder: 1 } }),
     }),
-    /** Y3: R1 shape but B at 2e-3, so the members differ and g1 (A, B) is NOT applied at baseline (FN-33); an independent event Z. */
+    /** Y3: R1 shape but B at 2e-3, so the members differ and g1 (A, B) is NOT applied at baseline; an independent event Z. */
     notApplied: (key) => ({ name: `whatifr2_${key}_${label}.json`, doc: wrapDoc('Caution ' + key, [gate('G1', 'Pumps fail', 'AND', [pump('A', 1e-3), pump('B', 2e-3)]), pump('Z', 1e-3)], [betaGroup('g1', 'Feed pumps', ['A', 'B'])]) }),
     /** The same with a standby event S (lambda 0.05, tau 2): CCF_NOT_APPLIED and STANDBY_LARGE_LT can fire together. */
     notAppliedStandby: (key) => ({ name: `whatifr2_${key}_${label}.json`, doc: wrapDoc('Caution ' + key, [gate('G1', 'Pumps fail', 'AND', [pump('A', 1e-3), pump('B', 2e-3)]), standbyLeaf('S', 'Standby S', 0.05, 2)], [betaGroup('g1', 'Feed pumps', ['A', 'B'])]) }),
@@ -459,7 +463,7 @@ async function main(url, label, root) {
     const c = w.c;
     L.check(`${tag}: there is no whatif-caution and no whatif-caution-badge, and whatif-root has no data-cautions`, w.ok && c.count === 0 && c.badgeCount === 0 && c.rootCodes === null, c);
   };
-  /** No raw catalog key and no unreplaced placeholder in the tab, and nothing of FN-64 in the texts shown (badge and line). */
+  /** No raw catalog key and no unreplaced placeholder in the tab, and nothing of the earlier wording in the texts shown (badge and line). */
   const checkTexts = async (tag, lang) => {
     const hits = await page.evaluate(() => {
       const reKey = /whatif\.[a-zA-Z.]+/;
@@ -710,9 +714,10 @@ async function main(url, label, root) {
     L.check(T7 + 'only_cutoff_note: a cutoff alone gives the badge "cut sets from nominal values" (data-note cutsets_from_nominal)', cutoffBadge.count === 1 && cutoffBadge.text === T.en.cutoffNote && cutoffBadge.note === 'cutsets_from_nominal', cutoffBadge);
     const none = await readCaution();
     L.check(T7 + 'only_cutoff_no_line: no whatif-caution and no caution badge for the cutoff alone', none.present === false && none.badgeCount === 0, none);
-    // cutoff and an order limit: both, with different texts
+    // cutoff and an order limit: both, with different texts. The cutoff leaves {A, D}: a cutoff that
+    // left no cut set would leave the tab without a top event to scale.
     await prepare(DEFAULT_VP, null);
-    await openTab(writeDoc(CAUTION_DOCS.three('cutoff_order', { maxOrder: 2, cutoff: 1e-2 })));
+    await openTab(writeDoc(CAUTION_DOCS.three('cutoff_order', { maxOrder: 2, cutoff: 5e-4 })));
     await applyFactor('B', '2', 1);
     const both = await checkCaution(T7 + 'both', ['CUTSETS_TRUNCATED'], 'en');
     const badge = page.locator(TID('whatif-cutoff-note'));
@@ -938,7 +943,7 @@ async function main(url, label, root) {
     await page.setViewportSize(DEFAULT_VP);
   };
 
-  // G12: no raw keys, no FN-64 wording, every caution in en and ja
+  // G12: no raw keys, no earlier wording, every caution in en and ja
   const caseCautionTexts = async () => {
     const T12 = 'whatifr2_caution_texts_';
     await prepare(DEFAULT_VP, null);
@@ -1081,11 +1086,11 @@ async function main(url, label, root) {
   };
 
   // =====================================================================================================================
-  // Y3: CCF_NOT_APPLIED (CR-20261104-whatif-group-not-applied.md; FR DESIGN section 10). Cases G13 to G16.
+  // CCF_NOT_APPLIED. Cases G13 to G16.
   // A factor other than 1 on a member of a CCF group that is not applied at baseline: the what-if scales that member alone and the CCF
   // event is missing from the number. Same badge, same line, same mechanism; the code is first in the order.
   // =====================================================================================================================
-  /** The literal strings of the CR / FR DESIGN 10.4 (not read from T, so that a wrong T fails too). */
+  /** The literal strings (not read from T, so that a wrong T fails too). */
   const NA_EN = 'CCF group not applied at baseline; CCF not included';
   const NA_JA = 'ベースラインで CCF グループが適用されていないため、CCF は含まれません。';
   /** The page's answers to POST /api/whatif are passed through `tamper` (null = untouched). Never unrouted (see case states). */
@@ -1285,7 +1290,7 @@ async function main(url, label, root) {
     await applyFactor('A', '2', 2);
     await checkCaution(T16 + 'member', ['CCF_NOT_APPLIED'], 'en');
     // the field back to 1 (A is the picked event) while Z stays scaled: the tab keeps the last answer's caution until the server answers
-    // (it clears at once only when no factor is left, DESIGN 1.5), so wait for the answer, then it is gone
+    // (it clears at once only when no factor is left), so wait for the answer, then it is gone
     await page.evaluate(() => {
       const f = document.querySelector('[data-testid="whatif-factor-input"]');
       f.value = '1';

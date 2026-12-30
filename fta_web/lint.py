@@ -1,5 +1,5 @@
 """
-Tree validation rules for the Validation tab (1.7 workstream E).
+Tree validation rules for the Validation tab.
 
 ``run(tree, analysis, session_warnings=(), mode="FTA", extra=None)`` returns a
 list of plain-dict issues::
@@ -44,6 +44,8 @@ DEFAULT_PROBABILITY         warning   FTA   a basic leaf is exactly 1.0 with no 
 PARENT_PROBABILITY_IGNORED  warning   FTA   a gate's own ``probability`` is neither 1.0
                                             nor its calculated value (it is ignored)
 STANDBY_LARGE_LT            warning   FTA   standby λτ > 0.2 (engine)
+UNC_CENTRE_OUTSIDE_RANGE    warning   FTA   an event's point value lies outside the 5-95 %
+                                            range of its stored lognormal median
 RATE_IMPLAUSIBLE            warning   FTA   a rate/standby/repairable λ above 1e-2 /h
                                             (MTBF < 100 h), or a rate model whose q
                                             is >= 0.999: most likely a unit mix-up
@@ -81,9 +83,11 @@ from typing import Any, Dict, Iterable, List, Optional
 try:  # normal package import: ``import fta_web.lint``
     from . import ccf
     from .engine import WebCore, coerce_analysis, derive_quant
+    from .numfmt import format_range
 except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
     import ccf  # type: ignore[no-redef]
     from engine import WebCore, coerce_analysis, derive_quant  # type: ignore[no-redef]
+    from numfmt import format_range  # type: ignore[no-redef]
 
 
 SEVERITIES = ("error", "warning", "info")
@@ -104,6 +108,7 @@ SEVERITY: Dict[str, str] = {
     "DEFAULT_PROBABILITY": "warning",
     "PARENT_PROBABILITY_IGNORED": "warning",
     "STANDBY_LARGE_LT": "warning",
+    "UNC_CENTRE_OUTSIDE_RANGE": "warning",
     "RATE_IMPLAUSIBLE": "warning",
     "NONCOHERENT_XOR": "warning",
     "CUTSETS_TRUNCATED": "warning",
@@ -112,7 +117,7 @@ SEVERITY: Dict[str, str] = {
     "LINKS_REMOVED": "warning",
     "UNDEVELOPED_EVENT": "info",
     "PAND_APPROX": "info",
-    # CCF groups (FN-33). CCF_ETA_MODE is a status of the group, never an issue.
+    # CCF groups. CCF_ETA_MODE is a status of the group, never an issue.
     "CCF_MEMBER_NOT_BASIC": "error",
     "CCF_TOO_FEW_MEMBERS": "error",
     "CCF_MEMBER_IN_TWO_GROUPS": "error",
@@ -121,7 +126,7 @@ SEVERITY: Dict[str, str] = {
     "CCF_Q_ONE": "error",
     "CCF_BAD_PARAMETER": "error",
     "CCF_MEMBER_RENAMED": "error",
-    # F2A (FN-43): the alpha-factor model.
+    # The alpha-factor model.
     "CCF_ALPHA_SIZE": "error",
     "CCF_ALPHA_SUM": "error",
     "CCF_NO_TESTING": "error",
@@ -159,6 +164,9 @@ MESSAGES: Dict[str, str] = {
                                   "value comes from the inputs ({calculated}).",
     "STANDBY_LARGE_LT": "Standby λτ = {lambdaTau} is above 0.2; the λτ/2 approximation "
                         "is poor.",
+    "UNC_CENTRE_OUTSIDE_RANGE": "The value {point} lies outside the 5 to 95 % range of its "
+                                "distribution ({low} to {high}, median {median}); Monte "
+                                "Carlo samples around the stored median, not around the value.",
     "RATE_IMPLAUSIBLE": "Failure rate λ = {lambda}/h looks implausibly high (q = {q}). "
                         "Check the unit (FIT = 1e-9/h, /y = /8760 h).",
     "NONCOHERENT_XOR": "The tree has {count} XOR gate(s); cut-set results are approximate.",
@@ -187,7 +195,7 @@ _ARITY_GATES = ("KOFN", "XOR", "INHIBIT")
 
 class _Params(dict):
     """format_map mapping: a missing key renders as ``{key}``, floats as %.3g,
-    lists joined."""
+    lists joined; text is kept as it is."""
 
     def __missing__(self, key):
         return "{" + key + "}"
@@ -210,7 +218,7 @@ _FORMATTER = string.Formatter()
 
 def format_message(template: str, params: Dict[str, Any]) -> str:
     try:
-        return _FORMATTER.vformat(template, (), _Params(params or {}))
+        return _FORMATTER.vformat(template, (), _Params(format_range(params or {})))
     except (ValueError, IndexError, KeyError):
         return template
 
@@ -289,6 +297,23 @@ def _implausible_rate(node: Dict[str, Any], analysis: Any) -> Optional[Dict[str,
     if lam > IMPLAUSIBLE_LAMBDA or (model == "rate" and q is not None and q >= IMPLAUSIBLE_Q):
         return {"lambda": lam, "unit": "h", "q": q, "model": model}
     return None
+
+
+def _centre_outside(node: Dict[str, Any], analysis: Any) -> Optional[Dict[str, Any]]:
+    """The ``centre_outside_range`` result for a leaf with a stored uncertainty centre."""
+    quant = node.get("quant")
+    unc = quant.get("unc") if isinstance(quant, dict) else None
+    if not isinstance(unc, dict):
+        return None
+    try:
+        from . import uncertainty
+    except ImportError:
+        import uncertainty  # type: ignore[no-redef]
+    derived = derive_quant(node, analysis)
+    if derived.get("q") is None:
+        return None
+    nominal, _fn = uncertainty._q_function(derived)
+    return uncertainty.centre_outside_range(unc, nominal)
 
 
 def _has_quant_model(node: Dict[str, Any]) -> bool:
@@ -440,7 +465,7 @@ def run(tree: Any, analysis: Optional[Dict[str, Any]] = None,
             _eta_rules(nodes, add)
         else:
             _fta_rules(root, nodes, index, add, core, extra)
-            # CCF groups (FN-33): one issue per error and warning of a group,
+            # CCF groups: one issue per error and warning of a group,
             # with no node (the Validation tab jumps to the group instead).
             for code, params, message in ccf.lint_issues(analysis, root, mode):
                 add(code, None, params, message=message)
@@ -536,6 +561,10 @@ def _fta_rules(root, nodes, index, add, core, extra) -> None:
                 implausible = _implausible_rate(node, getattr(core, "analysis", None))
                 if implausible is not None:
                     add("RATE_IMPLAUSIBLE", node, implausible)
+            if kind != "house":
+                off = _centre_outside(node, getattr(core, "analysis", None))
+                if off is not None:
+                    add("UNC_CENTRE_OUTSIDE_RANGE", node, off)
             # The leaf's own probability is what the engine uses, unless it is
             # a house (houseState) or a rate/standby/repairable event (model).
             probability = node.get("probability", 1.0)

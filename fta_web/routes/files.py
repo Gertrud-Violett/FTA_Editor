@@ -26,7 +26,7 @@ Endpoints
 ``POST /api/recovery/discard``  remove one of those copies
 ==============================  ==========================================
 
-Decisions a reviewer should know about
+Decisions to know about
 --------------------------------------
 **Open and import build a throwaway ``FTACore`` first.** ``load_from_json``
 mutates in place and reports failure by return value, so loading straight into
@@ -36,9 +36,9 @@ a failed open a no-op for the user's work.
 
 **Open, an example and import refuse to discard unsaved changes**, as
 ``POST /api/new`` does: 409 ``UNSAVED_CHANGES`` unless the request carries
-``force: true`` (a form field ``force=true`` on the multipart import). Up to
-1.8.0 only the page asked, and a page knows about its own edits only: with the
-editor open in two tabs, a Load in the tab that looked clean replaced what the
+``force: true`` (a form field ``force=true`` on the multipart import).
+The server checks because a page knows about its own edits only: with the
+editor open in two tabs, a Load in the tab that looked clean would replace what the
 other tab had not saved, without a question. The page still asks first (it
 is the side that can show a dialog) and sends ``force`` once the user chose
 to discard; the server's refusal is what catches the case the page cannot
@@ -78,19 +78,6 @@ rename cannot half-happen.
 file outside the user's tree, read back, deleted in a ``finally``, and
 streamed from memory. Nothing is left behind on any path, including failure,
 and an export cannot overwrite a file by accident.
-
-Known limitation inherited from the frozen core
------------------------------------------------
-``load_from_json`` decides a file is double-brace-wrapped by testing
-``content.endswith("}}")`` and then strips a brace off each end. A *minified*
-analysis ends in exactly those two braces -- the tree's, then the document's
--- so it is mangled into invalid JSON and reported as unreadable, by both
-``/api/file/open`` and ``/api/import/json``. Files written by this editor and
-by the desktop one are indented (``save_to_json`` uses ``indent=2``) and never
-trip it; a tree minified by another tool does. It is not worked around here:
-this layer must not grow a second JSON reader, and the fix belongs in the core
-behind a DIVERGENCE entry. ``test_api_files.py`` pins the behaviour so the day
-it changes is not a silent one.
 """
 from __future__ import annotations
 
@@ -100,6 +87,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
@@ -121,7 +109,7 @@ try:  # normal package import: ``import fta_web.routes.files``
         ok_response,
     )
     from ..engine import WebCore
-    from ..excel_events import export_view, export_xlsx
+    from ..excel_events import export_view, export_xlsx, export_xml
     from ..numfmt import DEFAULT_SIG_FIGS, clamp_sig_figs
     from .. import folder_picker, recovery
     from ..state import _emit as notify_document_event
@@ -149,7 +137,7 @@ except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
         ok_response,
     )
     from engine import WebCore  # type: ignore[no-redef]
-    from excel_events import export_view, export_xlsx  # type: ignore[no-redef]
+    from excel_events import export_view, export_xlsx, export_xml  # type: ignore[no-redef]
     from numfmt import DEFAULT_SIG_FIGS, clamp_sig_figs  # type: ignore[no-redef]
     import folder_picker  # type: ignore[no-redef]
     import recovery  # type: ignore[no-redef]
@@ -195,7 +183,7 @@ XLSX_MIME = (
 )
 
 #: Multipart field names accepted by /api/import/json, in order of preference.
-#: More than one because the frontend is being written concurrently; any other
+#: More than one so that a script may use the usual names; any other
 #: single file part is accepted too (see _uploaded_file).
 UPLOAD_FIELDS = ("file", "json", "upload", "tree")
 
@@ -397,8 +385,8 @@ def fs_home():
 
     ``cwd`` is the folder of the open document when there is one, so Save As
     lands next to the file the user is editing. A document with no path (new,
-    imported, an example) starts in the folder last opened from or saved to;
-    the dialog used to go back to the root every time. A ``current_path`` or
+    imported, an example) starts in the folder last opened from or saved to.
+    A ``current_path`` or
     a remembered folder that no longer resolves inside the root (the sandbox
     moved, the folder is gone) falls back to the root rather than reporting a
     folder the picker would then refuse to list.
@@ -485,7 +473,7 @@ def fs_root_choose():
       nothing changed.
     * 501 ``PICKER_UNAVAILABLE`` -- no dialog can be shown here (no display,
       a packaged build without one). ``detail.relaunch`` is the command that
-      starts the editor on another folder, as before.
+      starts the editor on another folder.
     * 409 ``PICKER_BUSY`` -- a dialog is already open.
 
     **The document is never lost.** If its file is inside the new root it
@@ -719,6 +707,7 @@ def file_open():
 
     # Read outside the lock: the file may be large and the parse is the slow
     # part of this request. Nothing shared is touched until the swap below.
+    _refuse_if_unreadable(target)
     loaded = WebCore()
     ok, error = loaded.load_from_json(str(target))
     if not ok:
@@ -742,6 +731,29 @@ def file_open():
     # for the disk behind it.
     user_prefs.remember_folder(target.parent)
     return response
+
+
+def _refuse_if_unreadable(target: Path) -> None:
+    """A path refusal when the OS will not let this process read ``target``.
+
+    A file another program holds without read sharing is not a bad document;
+    the loader would report it as one, with the full path in its text. The
+    refusal names the file and the OS reason only.
+    """
+    try:
+        with open(target, "rb") as handle:
+            handle.read(1)
+    except PermissionError as exc:
+        raise fsbrowser.PathRejected(
+            "'%s' cannot be read: permission denied." % target.name,
+            reason="unreadable",
+            status=403,
+        ) from exc
+    except OSError as exc:
+        raise fsbrowser.PathRejected(
+            "'%s' cannot be read (%s)." % (target.name, exc.strerror or type(exc).__name__),
+            reason="unreadable",
+        ) from exc
 
 
 def _refuse_too_deep(core: FTACore, label: str) -> None:
@@ -774,7 +786,10 @@ def _load_warnings(core: FTACore) -> list:
 
 @files_bp.post("/file/save")
 def file_save():
-    """Write the document back to the path it was opened from or saved to."""
+    """Write the document back to the path it was opened from or saved to.
+
+    The answer carries the document's metadata: a save fills an empty date, and the
+    page must show the date the file now holds."""
     state = get_state()
     root = _fs_root()
     with state.lock:
@@ -795,7 +810,8 @@ def file_save():
         _save_document(state.core, target)
         state.current_path = target
         state.mark_saved()
-        return ok_response(currentPath=str(target), dirty=state.dirty)
+        return ok_response(currentPath=str(target), dirty=state.dirty,
+                           metadata=state.core.get_metadata())
 
 
 @files_bp.post("/file/save-as")
@@ -822,7 +838,8 @@ def file_save_as():
         _save_document(state.core, target, replace=overwrite)
         state.current_path = target
         state.mark_saved()
-        response = ok_response(currentPath=str(target), dirty=state.dirty)
+        response = ok_response(currentPath=str(target), dirty=state.dirty,
+                               metadata=state.core.get_metadata())
     user_prefs.remember_folder(target.parent)
     return response
 
@@ -945,10 +962,17 @@ def _unlink_quietly(path: Path) -> None:
     """Delete a temp file, ignoring the ways deletion can fail.
 
     A cleanup failure must never replace the real exception on the way out of
-    a ``finally`` block.
+    a ``finally`` block. A temp file that took over a read-only attribute is
+    made writable first, because Windows refuses to delete such a file.
     """
     try:
         os.unlink(path)
+    except PermissionError:
+        try:
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+            os.unlink(path)
+        except OSError:
+            pass
     except OSError:
         pass
 
@@ -974,8 +998,9 @@ def _export_json(core: FTACore, path: str) -> Tuple[bool, Optional[str]]:
 def _export_xml(core: FTACore, path: str) -> Tuple[bool, Optional[str]]:
     # From a cleaned copy (excel_events.export_view): the pinned writer puts
     # a control character into the file as is -- a download no XML parser
-    # accepts -- and raises on a non-string type or notes.
-    return export_view(core).export_to_xml(path)
+    # accepts -- and raises on a non-string type or notes. The root and the gates
+    # carry the headline's marks, as the Excel FTA sheet does.
+    return export_xml(core, path)
 
 
 def _export_xlsx(core: FTACore, path: str, sig_figs: int = DEFAULT_SIG_FIGS

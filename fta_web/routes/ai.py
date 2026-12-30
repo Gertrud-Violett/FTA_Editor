@@ -23,7 +23,7 @@ This module is HTTP and nothing else. The AI logic is the vendored
 docstring first: it owns the worker-thread/timeout model, the redaction rules
 and the update diagnostics that the routes below merely shape into envelopes.
 
-Decisions a reviewer should know about
+Decisions to know about
 --------------------------------------
 **The API key is never in a response, and this is enforced twice.** No payload
 built here has a place to put it -- ``ai_bridge.credentials_status()`` is the
@@ -129,6 +129,7 @@ AI_CANCELLED = "AI_CANCELLED"
 AI_CALL_FAILED = "AI_CALL_FAILED"
 AI_CONNECTION_FAILED = "AI_CONNECTION_FAILED"
 AI_INVALID_JSON = "AI_INVALID_JSON"
+AI_REPLY_TRUNCATED = "AI_REPLY_TRUNCATED"
 AI_UPDATE_REJECTED = "AI_UPDATE_REJECTED"
 AI_CHANGE_REJECTED = "AI_CHANGE_REJECTED"
 AI_DOCUMENT_CHANGED = "AI_DOCUMENT_CHANGED"
@@ -324,7 +325,7 @@ def _strip_references_to_removed(state, old_tree: Any) -> None:
     gone = all_ids(_TreeHolder(old_tree)) - all_ids(state.core)
     if not gone:
         return
-    ccf.remove_members(state.core, gone)  # FN-38 (a): same undo step
+    ccf.remove_members(state.core, gone)  # same undo step
     removed = strip_references_to(state.core, gone)
     if removed:
         issues = []
@@ -532,6 +533,9 @@ def post_chat():
         # With the tree they were proposed for: a change that sets links says
         # which it adds and removes (``linkChanges``), for the review card.
         changes=ai_bridge.scrub_deep(ai_bridge.changes_view(handler, changes, tree), secret),
+        # The reply ended at the output limit: its last suggestion is left out,
+        # complete or not, because it may be incomplete.
+        replyTruncated=bool(handler.last_reply_truncated),
     )
 
 
@@ -567,6 +571,7 @@ def post_analyze():
     return ok_response(
         reply=ai_bridge.scrub(reply, secret),
         changes=ai_bridge.scrub_deep(ai_bridge.changes_view(handler, changes, tree), secret),
+        replyTruncated=bool(handler.last_reply_truncated),
     )
 
 
@@ -632,7 +637,8 @@ def get_conversation():
         tree = copy.deepcopy(state.core.get_data())
     # Only what was proposed for the open document: the rest cannot be applied.
     pending = [change for change in list(handler.pending_changes)
-               if ai_bridge.made_for(change, document)]
+               if ai_bridge.made_for(change, document)
+               and not ai_bridge.is_answered(handler, change)]
     changes = ai_bridge.scrub_deep(ai_bridge.changes_view(handler, pending, tree), secret)
 
     with _pending_update_lock:
@@ -663,6 +669,33 @@ def delete_conversation():
 
 
 # ---- applying proposals --------------------------------------------------
+
+
+def _index_list(raw: Any, pending: Any, field: str) -> List[int]:
+    """``raw`` as a list of pending-change indices (absent: none); 400 for
+    anything that is not a list of integers naming a pending change."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or any(isinstance(v, bool) or not isinstance(v, int) for v in raw):
+        raise ApiError(INVALID_FIELD, "'%s' must be a list of pending-change indices." % field,
+                       400, {"field": field})
+    for value in raw:
+        if not 0 <= value < len(pending):
+            raise ApiError(INVALID_FIELD, "No pending change at index %d." % value, 400,
+                           {"field": field, "index": value, "pendingCount": len(pending)})
+    return list(raw)
+
+
+@ai_bp.post("/changes/dismiss")
+def post_dismiss_changes():
+    """The user closed a suggestions card without applying it: those pending
+    changes are answered, and a reload no longer offers them. Nothing in the
+    document changes."""
+    payload = _body()
+    handler = ai_bridge.get_handler()
+    indices = _index_list(payload.get("indices"), handler.pending_changes, "indices")
+    ai_bridge.mark_answered(handler, indices)
+    return ok_response(dismissed=len(indices))
 
 
 @ai_bp.post("/changes/apply")
@@ -743,6 +776,8 @@ def post_apply_changes():
             )
         indices.append(value)
 
+    unticked = _index_list(payload.get("unticked"), pending, "unticked")
+
     state = get_state()
     applied: List[Dict[str, Any]] = []
     rejected: List[Dict[str, Any]] = []
@@ -800,6 +835,9 @@ def post_apply_changes():
         _strip_references_to_removed(state, before.get("tree"))
         state.core.recalculate_probabilities()
         state.mark_dirty()
+        # The card is answered once something of it went in: what was refused
+        # is reported in this response, and what was unticked was declined.
+        ai_bridge.mark_answered(handler, indices + unticked)
 
         return ok_response(
             applied=ai_bridge.scrub_deep(applied),
@@ -898,7 +936,7 @@ def _install_update(target, old_tree: Any, updated: Any) -> Tuple[Any, Dict[str,
     _strip_references_to_removed(target, old_tree)
     core.recalculate_probabilities()
     # Both trees recalculated: a value the engine derives is not a change.
-    summary = ai_bridge.update_summary(old_tree, core.get_data())
+    summary = ai_bridge.update_summary(old_tree, core.get_data(), core.mode)
     return merged, summary
 
 
@@ -920,8 +958,8 @@ def post_update():
     installed. The answer says what it would do (``updateSummary``,
     ``mergedFields``) and carries an ``updateId``; ``POST
     /api/ai/update/apply`` with that id installs it, ``.../discard`` drops it.
-    The page uses this: one click used to replace the whole tree. Without
-    ``preview`` the call behaves as it always did.
+    The page uses this so that one click does not replace the whole tree. Without
+    ``preview`` the call replaces the tree at once.
 
     Three outcomes, and the two failures are where the value is:
 
@@ -974,15 +1012,26 @@ def post_update():
         # like any others, so they are recorded against this document as well.
         assistant_text, updated = ai_bridge.run_ai_call(
             "update",
-            _with_results(handler, tree, mode, analysis,
-                          ai_bridge.proposing(handler, document,
-                                              handler.generate_full_fta_update)),
+            ai_bridge.with_output_limit(
+                handler, ai_bridge.update_output_tokens(tree),
+                _with_results(handler, tree, mode, analysis,
+                              ai_bridge.proposing(handler, document,
+                                                  handler.generate_full_fta_update))),
             tree,
             mode,
             title,
         )
 
     reply = ai_bridge.scrub(assistant_text, secret)
+
+    if updated is None and handler.last_reply_truncated:
+        raise ApiError(
+            AI_REPLY_TRUNCATED,
+            "The AI's answer was cut off at its output limit, so the updated tree is "
+            "incomplete and nothing was changed. Choose a model with a larger output "
+            "limit, or update a smaller tree.",
+            400,
+        )
 
     if updated is None:
         raise ApiError(
@@ -999,7 +1048,7 @@ def post_update():
     if valid:
         # What the vendored validator lets through and the tree API refuses
         # (a NaN probability, non-text notes, an invalid 1.7 key).
-        validator_message = ai_bridge.update_problem(updated)
+        validator_message = ai_bridge.update_problem(updated, tree)
         valid = validator_message is None
     if not valid:
         raise ApiError(
@@ -1064,7 +1113,7 @@ def post_update_apply():
     ``AI_DOCUMENT_CHANGED``, nothing is changed and the rewrite is dropped.
     An id that is not the one waiting is 409 ``AI_UPDATE_EXPIRED``.
 
-    One undo step, as before: Ctrl+Z puts the previous tree back.
+    One undo step: Ctrl+Z puts the previous tree back.
     """
     _require_configured()
     entry = _take_pending_update(_body().get("id"))

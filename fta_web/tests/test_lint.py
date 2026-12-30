@@ -381,8 +381,9 @@ def test_every_code_has_one_severity_and_the_plan_list_is_complete():
         "TRANSFER_HAS_CHILDREN", "HOUSE_HAS_CHILDREN", "ETA_BRANCH_SUM",
         "PARENT_PROBABILITY_IGNORED", "QUANT_PARAM_MISSING", "STANDBY_LARGE_LT",
         "NONCOHERENT_XOR", "CUTSETS_TRUNCATED", "RATE_IMPLAUSIBLE",
-        # 2026-10 review (E-6): a probability the engine uses is not in [0, 1].
+        # a probability the engine uses is not in [0, 1].
         "PROBABILITY_OUT_OF_RANGE",
+        "UNC_CENTRE_OUTSIDE_RANGE",
     }
     assert set(lint.CODES) == frozen
     assert set(lint.SEVERITY.values()) == set(lint.SEVERITIES)
@@ -434,6 +435,7 @@ def test_every_code_is_localised_with_a_fix_hint():
         "LINKS_REMOVED": {"targetId"}, "PAND_APPROX": {"n"},
         # 1.7.1 (lint rule added on the backend branch): params {lambda, unit, q, model}
         "RATE_IMPLAUSIBLE": {"lambda", "unit", "q", "model"},
+        "UNC_CENTRE_OUTSIDE_RANGE": {"point", "median", "low", "high"},
     }
     for code, text in placeholders.items():
         used = set(re.findall(r"\{(\w+)\}", text))

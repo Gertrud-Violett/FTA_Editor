@@ -1,5 +1,5 @@
 """
-Tests for the 1.7 Phase-0 blueprints: /api/analysis/*, /api/analysis/validate,
+Tests for the analysis blueprints: /api/analysis/*, /api/analysis/validate,
 /api/report/docx and /api/fmea/*, plus the session warnings they surface and
 the new /api/dot parameters.
 """
@@ -156,7 +156,7 @@ def test_report_is_503_without_python_docx(client, monkeypatch):
 
 
 def test_report_is_a_docx_with_python_docx(client):
-    # Workstream D implemented the route; full coverage is in test_report_docx.py.
+    # The route is covered in full in test_report_docx.py.
     pytest.importorskip("docx")
     response = api(client, "POST", "/api/report/docx", json={"sections": ["metadata"]})
     assert response.status_code == 200

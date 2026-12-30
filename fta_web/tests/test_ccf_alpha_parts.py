@@ -1,8 +1,8 @@
-"""``alphaParts`` of a group item of ``ccf.listing`` (F2A rework R1).
+"""``alphaParts`` of a group item of ``ccf.listing``.
 
 The Details panel shows these numbers for a member of an applied alpha group, so
 they must be exactly what ``ccf.event_probabilities`` gives the expansion and the
-diagram (one probability function, FN-19), and only an applied alpha group has
+diagram (one probability function), and only an applied alpha group has
 them.
 """
 import itertools

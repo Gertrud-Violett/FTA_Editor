@@ -1,6 +1,6 @@
-"""F2A BRIEF criterion 4 (FN-43): the alpha lint.
+"""The alpha lint.
 
-One test per code and kind, on the two public surfaces F2 uses: ``GET /api/ccf/groups`` (the CCF
+One test per code and kind, on the two public surfaces the beta lint uses: ``GET /api/ccf/groups`` (the CCF
 tab's status) and ``GET /api/analysis/validate`` (the Validation tab):
 
 * ``CCF_ALPHA_SIZE`` (error): fewer than 2 or more than 4 members;
@@ -13,7 +13,7 @@ tab's status) and ``GET /api/analysis/validate`` (the Validation tab):
 
 Boundaries: |sum - 1| <= 1e-3 is inside the normalisation band (0.9991, 1.0009, 0.99901, 1.00099);
 outside are 0.99899, 1.00101, 0.9985 (1.5e-3 off) and 1.0015. An alpha set copied from S1 Table 6-9
-p. 104 is applied (DESIGN 8).
+p. 104 is applied.
 """
 import pytest
 
@@ -103,7 +103,7 @@ def lint_cases():
     assert "testing" not in absent["analysis"]["ccfGroups"][0]
     cases.append(case("NO_TESTING_absent", absent, "CCF_NO_TESTING", "missing", False,
                       ["CCF_NO_TESTING"]))
-    # the empty string is "nothing chosen" (DESIGN 4.1), not an unknown scheme
+    # the empty string is "nothing chosen", not an unknown scheme
     cases.append(case("NO_TESTING_empty_is_missing", doc_for(testing=""), "CCF_NO_TESTING",
                       "missing", False, ["CCF_NO_TESTING"]))
     # several errors: all listed, SUM before NO_TESTING
@@ -188,7 +188,7 @@ def test_validation_issue_of_each_alpha_finding(api, c):
 @pytest.mark.parametrize("c", CASES, ids=IDS)
 def test_lint_run_issue_of_each_alpha_finding_carries_the_hint_key(c):
     """``GET /api/analysis/validate`` keeps the frozen five keys; ``lint.run`` (report, CLI) adds
-    ``hintKey`` = ``val.fix.<CODE>`` (as F2's test for CCF_MEMBERS_DIFFER)."""
+    ``hintKey`` = ``val.fix.<CODE>`` (as the beta test for CCF_MEMBERS_DIFFER)."""
     from fta_web import lint
 
     doc = c["doc"]
@@ -239,7 +239,7 @@ def test_a_group_of_two_to_four_with_a_good_set_raises_nothing(api, members, alp
 
 
 def test_alpha_sum_boundary_inside_is_a_warning_outside_is_an_error(api):
-    # the 1e-3 threshold pinned from both sides (FN-43: |sum - 1| <= 1e-3 is a warning)
+    # the 1e-3 threshold pinned from both sides (|sum - 1| <= 1e-3 is a warning)
     for alpha, code in [((0.9, 0.05, 0.0491), "CCF_ALPHA_NORMALISED"),    # 0.9991
                         ((0.9, 0.05, 0.0509), "CCF_ALPHA_NORMALISED"),    # 1.0009
                         ((0.9, 0.05, 0.04901), "CCF_ALPHA_NORMALISED"),   # 0.99901

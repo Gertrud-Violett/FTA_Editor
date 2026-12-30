@@ -23,8 +23,8 @@ core is hash-pinned, and both need this package's engine and validators):
   to the context (FTA mode only).
 * **Links in a suggestion** (:func:`apply_change`). The handler's add/edit
   write name, type, probability, gate and notes and nothing else, while its
-  prompt invites link suggestions: a suggested link was dropped and the
-  change still reported as applied.
+  prompt invites link suggestions: a link is applied here, because the handler
+  would drop it and report the change as applied.
 
 What applying a suggestion promises
 -----------------------------------
@@ -96,6 +96,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import math
 import re
 import threading
 import weakref
@@ -104,7 +105,7 @@ from urllib.parse import urlsplit
 
 try:  # normal package import: ``import fta_web.ai_bridge``
     from . import config
-    from .engine import derive_quant, summary_with_cut_sets
+    from .engine import derive_quant, no_cut_set_note, summary_with_cut_sets, truncated_note
     from .errors import ApiError
     from .node_schema import (
         NODE_KEYS,
@@ -114,10 +115,10 @@ try:  # normal package import: ``import fta_web.ai_bridge``
         refuse_unsavable_text,
         validate_links,
     )
-    from .tree_ops import all_ids
+    from .tree_ops import all_ids, depth_of, tree_height
 except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
     import config  # type: ignore[no-redef]
-    from engine import derive_quant, summary_with_cut_sets  # type: ignore[no-redef]
+    from engine import derive_quant, no_cut_set_note, summary_with_cut_sets, truncated_note  # type: ignore[no-redef]
     from errors import ApiError  # type: ignore[no-redef]
     from node_schema import (  # type: ignore[no-redef]
         NODE_KEYS,
@@ -127,7 +128,7 @@ except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
         refuse_unsavable_text,
         validate_links,
     )
-    from tree_ops import all_ids  # type: ignore[no-redef]
+    from tree_ops import all_ids, depth_of, tree_height  # type: ignore[no-redef]
 
 # Importing config placed fta_web/core on sys.path, so the vendored modules
 # import under their bare names. See config.py for why that is mandatory.
@@ -141,6 +142,12 @@ from AI_agent_handler import (  # noqa: E402
 # at AI_agent_handler.py:1037, and it is the only supported way to check a key.
 from AI_agent_handler import test_connection as provider_test_connection  # noqa: E402
 from ai_providers import AIProviderFactory  # noqa: E402
+
+try:  # the editor's providers; see ai_providers_web
+    from . import ai_providers_web
+except ImportError:
+    import ai_providers_web  # type: ignore[no-redef]
+ai_providers_web.install()
 
 log = logging.getLogger(__name__)
 
@@ -182,6 +189,150 @@ class UnknownProvider(AiError):
 
 
 
+#: Output tokens a chat reply or an analysis may use.
+DEFAULT_OUTPUT_TOKENS = 4096
+#: The most Update FTA asks for, however large the tree.
+MAX_OUTPUT_TOKENS = 32000
+
+
+#: Output ceilings by model family, searched in the last path segment of the
+#: model name (so a gateway's ``openai/gpt-4.1`` and an Azure deployment named
+#: ``prod-gpt4o`` count), first match wins.
+_CEILINGS = (
+    (re.compile(r"gpt-?5.*chat"), 16384),
+    (re.compile(r"gpt-?5|(?<![a-z0-9])o\d"), MAX_OUTPUT_TOKENS),
+    (re.compile(r"gpt-?4\.?1"), 32768),
+    (re.compile(r"gpt-?4o"), 16384),
+    (re.compile(r"gpt-?4.*(?:turbo|vision|preview|1106|0125)"), 4096),
+    # The original gpt-4 shares a context of 8192 tokens between the prompt
+    # and the reply, and a chat prompt about a small tree is already most of it.
+    (re.compile(r"gpt-?4"), 2000),
+    (re.compile(r"gpt-?3\.?5"), 4096),
+)
+
+
+def known_ceiling(provider: str, model: str) -> Optional[int]:
+    """The most output tokens ``model`` accepts in one reply, by family, or
+    None for a name that matches no family."""
+    name = (model or "").strip().lower().rsplit("/", 1)[-1]
+    if provider == "Anthropic Claude":
+        # Above about 21000 the SDK refuses a request that is not streamed.
+        return 20000
+    if provider == "Google Gemini":
+        return 65536 if ("2.5" in name or "gemini-3" in name) else 8192
+    for pattern, ceiling in _CEILINGS:
+        if pattern.search(name):
+            return ceiling
+    return None
+
+
+def output_ceiling(provider: str, model: str) -> int:
+    """The output tokens a reply may be asked for: the model's family
+    ceiling, or for a name that matches none the smallest ceiling every
+    current model allows."""
+    known = known_ceiling(provider, model)
+    return DEFAULT_OUTPUT_TOKENS if known is None else known
+
+
+def output_tokens(provider: str, model: str, wanted: int) -> int:
+    """What to ask for. A model of no known family is asked for all it is
+    wanted for (up to the global maximum) and, if the provider refuses that,
+    again with the safe amount (see :class:`_BoundProvider`)."""
+    known = known_ceiling(provider, model)
+    ceiling = MAX_OUTPUT_TOKENS if known is None else known
+    return max(1, min(int(wanted), ceiling))
+
+
+#: The status a provider's error text starts with or names ("Error code: 400",
+#: "400 INVALID_ARGUMENT").
+_STATUS = re.compile(r"Error code:\s*(\d{3})|(?:^|\s)(\d{3}) [A-Z_]{4,}")
+#: The output limit named in a refusal, in the wording of OpenAI, Azure,
+#: Anthropic and Gemini.
+_OUTPUT_LIMIT_NAMED = re.compile(
+    r"max_(?:completion_|new_)?tokens|maxOutputTokens|max_output_tokens"
+    r"|(?:output|completion) tokens", re.IGNORECASE)
+#: Wording that says the number asked for is too high for the model.
+_TOO_HIGH = re.compile(
+    r"too (?:large|high|many)|exceeds?|greater than|larger than|higher than|above|at most"
+    r"|maximum (?:allowed|of|is)|supported range|must be (?:less|at most|<)|\d\s*>\s*\d",
+    re.IGNORECASE)
+#: Wording of a refusal of the parameter itself, which a smaller number cannot cure.
+_PARAMETER_REFUSED = re.compile(
+    r"unsupported|not supported|unknown|unrecognized|extra inputs|use ['\"`]?max_completion_tokens"
+    r"|use ['\"`]?max_tokens", re.IGNORECASE)
+
+
+def refused_output_limit(error: Any) -> bool:
+    """Whether ``error`` is a provider's refusal (HTTP 400) of the number of
+    output tokens asked for as too high for the model. Any other failure, a
+    reply without text included, is not."""
+    text = str(error or "")
+    found = _STATUS.search(text)
+    if not found or (found.group(1) or found.group(2)) != "400":
+        return False
+    return bool(_OUTPUT_LIMIT_NAMED.search(text) and _TOO_HIGH.search(text)
+                and not _PARAMETER_REFUSED.search(text))
+
+
+#: What is asked for, in turn, after a provider refused the output limit.
+_FALLBACK_TOKENS = (4096, 2000)
+
+
+def update_output_tokens(tree: Any) -> int:
+    """Output tokens the whole tree needs back: its JSON is returned in
+    full, at about one token per two characters, with room for the
+    sentences around it."""
+    try:
+        size = len(json.dumps(tree, ensure_ascii=False))
+    except (TypeError, ValueError):
+        size = 0
+    return max(DEFAULT_OUTPUT_TOKENS, min(MAX_OUTPUT_TOKENS, size // 2 + 2000))
+
+
+class _BoundProvider:
+    """What the vendored handler sends through: the provider and the
+    credentials of one load, whatever key, endpoint and model it asks for
+    from a later one, with the output limit of the call in flight."""
+
+    def __init__(self, handler, provider, credentials, name):
+        self._handler = handler
+        self._provider = provider
+        self._credentials = credentials
+        self._name = name
+
+    def _sent(self, amount):
+        """What the provider really sends for ``amount``: it may raise it to
+        its own least."""
+        return max(amount, getattr(self._provider, "MIN_MAX_TOKENS", 0))
+
+    def send_message(self, api_key, endpoint, model, messages, max_tokens=2000):
+        credentials = self._credentials
+        model = credentials.get("model")
+        ai_providers_web.reset_cut_off()
+
+        def send(amount):
+            return self._provider.send_message(
+                credentials.get("api_key"), credentials.get("api_endpoint"), model, messages,
+                max_tokens=amount)
+
+        try:
+            asked = output_tokens(self._name, model, self._handler.output_wanted)
+            result = send(asked)
+            for step in _FALLBACK_TOKENS:
+                if not refused_output_limit(result[1]):
+                    break
+                # The provider refused the output limit as too high, whatever
+                # the model's name says: ask again with the next smaller amount
+                # that worked for every model, unless that sends no less.
+                if self._sent(step) >= self._sent(asked):
+                    continue
+                asked = step
+                result = send(step)
+            return result
+        finally:
+            self._handler.last_reply_truncated = ai_providers_web.reply_was_cut_off()
+
+
 class WebAgentHandler(AIAgentHandler):
     """The vendored handler, with the editor's own results in its context.
 
@@ -195,7 +346,113 @@ class WebAgentHandler(AIAgentHandler):
     #: vendored handler's, byte for byte (ETA mode, cut sets unavailable).
     analysis_section = ""
 
+    #: Ids of the tree the model was shown that the handler's id rule
+    #: (letters, digits, underscore) refuses: ids from a loaded file, which has
+    #: no such rule. The model must be able to name them back.
+    known_ids = frozenset()
+
+    #: Output tokens the call in flight asks for before the model's own
+    #: ceiling is applied; set and cleared by :func:`with_output_limit`.
+    output_wanted = DEFAULT_OUTPUT_TOKENS
+
+    #: Whether the last reply ended at the output limit.
+    last_reply_truncated = False
+
+    #: ``(provider, endpoint)`` the last request went to. A conversation is
+    #: only ever sent on to the recipient it was held with.
+    _recipient_seen = None
+
+    def _get_provider(self):
+        """The provider the credentials file names *now*, bound to the key,
+        endpoint and model of that same load.
+
+        The file is shared with the desktop editor and with a second running
+        copy, so a cached provider can name a company other than the one the
+        settings dialog shows. Resolved for every request; a request that
+        goes to another recipient than the last one does not carry that
+        one's conversation."""
+        credentials, error = self.credential_manager.load_credentials()
+        if error:
+            raise RuntimeError(error)
+        name = credentials.get("provider", "OpenAI")
+        provider = AIProviderFactory.get_provider(name)
+        if provider is None:
+            raise RuntimeError(f"\u274c Unknown provider: {name}")
+        self.provider = provider
+        recipient = _recipient(credentials)
+        if self._recipient_seen is not None and recipient != self._recipient_seen:
+            self.conversation_history = []
+        self._recipient_seen = recipient
+        return _BoundProvider(self, provider, credentials, recipient[0] or str(name))
+
+    def send_message(self, user_message, include_fta_context=True):
+        """The vendored call. The flag of a reply that ended at the output
+        limit is cleared first, since :meth:`_parse_proposed_changes` reads it."""
+        self.last_reply_truncated = False
+        return super().send_message(user_message, include_fta_context)
+
     def set_fta_context(self, fta_data, mode="FTA", title=""):
+        self.known_ids = frozenset(
+            node_id for node_id in _nodes_by_id(fta_data) if not _NEW_ID.match(node_id))
+        self._set_context(fta_data, mode, title)
+
+    def _tokens(self):
+        """``{id: placeholder}`` for each known id, longest first, so an id
+        that contains another is replaced whole."""
+        ordered = sorted(self.known_ids, key=lambda i: (-len(i), i))
+        return {node_id: "fta_known_id_%d_" % number for number, node_id in enumerate(ordered)}
+
+    def verify_updated_fta_json(self, data):
+        """The handler's checks, with the ids of the document accepted as they
+        are and any other id outside the rule named in the answer."""
+        foreign = _foreign_id(data, self.known_ids)
+        if foreign is not None:
+            return False, ("Invalid node ID %r: the id of a new node may use only letters, "
+                           "digits and underscores." % foreign)
+        tokens = self._tokens()
+        if not tokens:
+            return super().verify_updated_fta_json(data)
+        shown = copy.deepcopy(data)
+        for entry in _id_holders(shown):
+            for key in ("id", "target_id"):
+                value = entry.get(key)
+                if isinstance(value, str) and value in tokens:
+                    entry[key] = tokens[value]
+        ok, message = super().verify_updated_fta_json(shown)
+        return ok, _replace_tokens(message, {t: i for i, t in tokens.items()})
+
+    def _parse_proposed_changes(self, response):
+        """The vendored parse, one suggestion at a time so that each has its
+        own text: the ids in its DATA are read as whole values, and a missing
+        description is taken from the text the model wrote, never from the
+        text with placeholders. The last suggestion of a reply that ended at
+        the output limit is left out, since it may be incomplete."""
+        if not isinstance(response, str):
+            return super()._parse_proposed_changes(response)
+        blocks = _suggestion_blocks(response)
+        if self.last_reply_truncated:
+            blocks = blocks[:-1]
+        tokens = self._tokens()
+        back = {token: node_id for node_id, token in tokens.items()}
+        changes = []
+        for block in blocks:
+            found = super()._parse_proposed_changes(
+                "SUGGESTION: " + (_swap_data_ids(block, tokens) if tokens else block))
+            if len(found) != 1:
+                continue
+            change = found[0]
+            change.data = _swap_ids(change.data, back)
+            said = _DESCRIPTION.search(block)
+            change.description = said.group(1).strip() if said else block[:100]
+            data = change.data
+            if (change.change_type == "add" and isinstance(data, dict)
+                    and "probability" not in data and data.get("type") in ("Gate", "Intermediate")):
+                # The value an added gate gets when it names none, shown on the card.
+                data["probability"] = 0.5
+            changes.append(change)
+        return changes
+
+    def _set_context(self, fta_data, mode, title):
         super().set_fta_context(fta_data, mode, title)
         if self.analysis_section:
             # The summary's first line calls the root's tree-walk value the
@@ -207,6 +464,109 @@ class WebAgentHandler(AIAgentHandler):
             self.current_fta_context = self.current_fta_context.replace(
                 "- Top-level Probability: ", "- Top-level Probability %s: " % label, 1
             ) + "\n\n" + self.analysis_section
+
+
+#: What the handler accepts as the id of a node the model adds.
+_NEW_ID = re.compile(r"^[a-zA-Z0-9_]+$")
+
+
+def _replace_tokens(value: Any, mapping: Dict[str, str]) -> Any:
+    """``value`` with every placeholder in its strings (nested lists and
+    dicts included) replaced by what ``mapping`` gives."""
+    if isinstance(value, str):
+        for token, original in mapping.items():
+            value = value.replace(token, original)
+        return value
+    if isinstance(value, list):
+        return [_replace_tokens(item, mapping) for item in value]
+    if isinstance(value, dict):
+        return {key: _replace_tokens(item, mapping) for key, item in value.items()}
+    return value
+
+
+#: Keys of a suggestion's DATA whose string value is a node id.
+_ID_KEYS = ("id", "target_id", "parent_id", "new_parent_id")
+
+_DATA_OBJECT = re.compile(r"DATA:\s*(?:```(?:json)?\s*)?(?=\{)", re.IGNORECASE)
+
+
+def _swap_ids(value: Any, mapping: Dict[str, str]) -> Any:
+    """``value`` with each id-valued key (:data:`_ID_KEYS`), at any depth,
+    set to what ``mapping`` gives for the whole id. Text and numbers are
+    never touched, whatever they contain."""
+    if isinstance(value, list):
+        return [_swap_ids(item, mapping) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: (mapping.get(item, item) if key in _ID_KEYS and isinstance(item, str)
+                  else _swap_ids(item, mapping))
+            for key, item in value.items()}
+    return value
+
+
+def _swap_data_ids(response: str, mapping: Dict[str, str]) -> str:
+    """``response`` with the ids in each ``DATA: {...}`` object replaced as
+    whole values: the object is read as JSON (so an id written with escapes
+    is the id it names), swapped, and written out again. An object that is
+    not JSON is left as it is."""
+    decoder = json.JSONDecoder()
+    parts: List[str] = []
+    position = 0
+    for found in _DATA_OBJECT.finditer(response):
+        if found.end() < position:
+            continue
+        try:
+            data, end = decoder.raw_decode(response, found.end())
+        except ValueError:
+            continue
+        parts.append(response[position:found.end()])
+        parts.append(json.dumps(_swap_ids(data, mapping)))
+        position = end
+    parts.append(response[position:])
+    return "".join(parts)
+
+
+#: How the vendored parse cuts a reply into suggestions: at each label, or
+#: when there is none, at each ACTION line.
+_LABELLED = re.compile(
+    r"(?i)(?:SUGGESTION|PROPOSAL|CHANGE)\s*:\s*(.+?)(?=(?:SUGGESTION|PROPOSAL|CHANGE)\s*:|$)", re.DOTALL)
+_UNLABELLED = re.compile(r"(?i)(ACTION:\s*(?:add|edit|delete|move).+?)(?=ACTION:|$)", re.DOTALL)
+_DESCRIPTION = re.compile(r"DESCRIPTION:\s*(.+?)(?=ACTION:|$)", re.DOTALL | re.IGNORECASE)
+
+
+def _suggestion_blocks(reply: str) -> List[str]:
+    """The text of each suggestion in ``reply``, as the vendored parse cuts it."""
+    return _LABELLED.findall(reply) or _UNLABELLED.findall(reply)
+
+
+def _id_holders(tree: Any) -> List[Dict[str, Any]]:
+    """Every node of ``tree`` and every link of every node, in document order
+    (the dicts that carry an ``id`` or a ``target_id``)."""
+    holders: List[Dict[str, Any]] = []
+    stack = [tree]
+    while stack:
+        current = stack.pop()
+        if not isinstance(current, dict):
+            continue
+        holders.append(current)
+        links = current.get("links")
+        if isinstance(links, list):
+            holders.extend(l for l in links if isinstance(l, dict))
+        children = current.get("children")
+        if isinstance(children, list):
+            stack.extend(reversed(children))
+    return holders
+
+
+def _foreign_id(tree: Any, known: Any) -> Optional[str]:
+    """The first node id or link target in ``tree`` that breaks the id rule
+    and is not one of the ``known`` ids of the open document."""
+    for entry in _id_holders(tree):
+        for key in ("id", "target_id"):
+            value = entry.get(key)
+            if isinstance(value, str) and not _NEW_ID.match(value) and value not in known:
+                return value
+    return None
 
 
 _handler: Optional[AIAgentHandler] = None
@@ -279,7 +639,7 @@ _active_lock = threading.Lock()
 
 
 class _CallSlot:
-    """The single slot, seen as the lock it used to be: ``locked()`` says
+    """The single slot, behaving like a lock: ``locked()`` says
     whether a call holds it."""
 
     @staticmethod
@@ -420,7 +780,7 @@ def cancel_ai_call(request_id: Optional[str] = None) -> bool:
     the process gets a **new handler** that holds what the old one held when
     the call began, and the worker is left with the old one, which nothing
     reads any more. The next call cannot race the abandoned one for the
-    conversation either: they no longer share it.
+    conversation either: they do not share it.
 
     ``request_id`` (when given) must be the id the call was started with:
     Stop in one tab does not abandon a request another tab has made since.
@@ -452,6 +812,8 @@ def cancel_ai_call(request_id: Optional[str] = None) -> bool:
                 fresh.pending_changes = [change for change in list(old.pending_changes)
                                          if id(change) in before]
                 fresh.on_message_callback = old.on_message_callback
+                fresh.answered_changes = getattr(old, "answered_changes", None)
+                fresh._recipient_seen = old._recipient_seen
                 _handler = fresh
     call.done.set()
     log.info("AI call %r was abandoned on request.", call.label)
@@ -771,6 +1133,9 @@ def list_models(provider_name: Any, endpoint: Any = None) -> Dict[str, Any]:
     }
 
 
+_PLACEHOLDER_ENDPOINT = re.compile(r"YOUR-(?:RESOURCE|DEPLOYMENT)", re.IGNORECASE)
+
+
 def test_and_save_credentials(
     provider_name: Any,
     api_key: str,
@@ -813,6 +1178,12 @@ def test_and_save_credentials(
         "model": resolved_model,
     }
 
+    if _PLACEHOLDER_ENDPOINT.search(resolved_endpoint):
+        # The Azure form's example address: nothing real lives there, and the
+        # request would carry the key to a name that is not the user's resource.
+        return False, ("The endpoint still contains the example text YOUR-RESOURCE or "
+                       "YOUR-DEPLOYMENT. Replace it with the address of your own resource "
+                       "and deployment."), resolved
     ok, message = run_ai_call(
         "test-connection",
         provider_test_connection,
@@ -832,8 +1203,10 @@ def test_and_save_credentials(
     )
     if not saved:
         return False, scrub(str(error or "Could not save credentials."), api_key), resolved
-    if previous != (canonical, resolved_endpoint):
+    if (previous != (canonical, resolved_endpoint)
+            or handler._recipient_seen not in (None, (canonical, resolved_endpoint))):
         handler.conversation_history = []
+    handler._recipient_seen = (canonical, resolved_endpoint)
 
     return True, message, resolved
 
@@ -924,6 +1297,23 @@ def changes_view(
             for change in changes or []]
 
 
+def mark_answered(handler: AIAgentHandler, indices: Any) -> None:
+    """Record that the user has dealt with these pending changes (applied them,
+    left them unticked on an applied card, or dismissed the card), so a reload
+    does not offer them again. Their indices stay; the list is not shortened."""
+    answered = getattr(handler, "answered_changes", None)
+    if answered is None:
+        answered = handler.answered_changes = weakref.WeakSet()
+    for index in indices:
+        if 0 <= index < len(handler.pending_changes):
+            answered.add(handler.pending_changes[index])
+
+
+def is_answered(handler: AIAgentHandler, change: AIProposedChange) -> bool:
+    answered = getattr(handler, "answered_changes", None)
+    return answered is not None and change in answered
+
+
 def pending_changes_view(handler: AIAgentHandler) -> List[Dict[str, Any]]:
     """The whole pending list, indices included."""
     return [
@@ -1001,10 +1391,14 @@ def _tree_walk_is_exact(tree: Any, analysis: Any) -> bool:
 def _incomplete_section(summary: Dict[str, Any], analysis: Any) -> str:
     """The section for a headline that is "incomplete": there is no top-event
     probability, and the tree-walk value is named as not valid for this tree."""
-    reason = _INCOMPLETE_REASON_TEXT["time" if summary.get("incompleteReason") == "time" else "error"]
-    lines = [ANALYSIS_HEADER,
-             "%s The cut sets could not be completed (%s), so there is no top-event "
-             "probability for this tree." % (ANALYSIS_NO_NUMBER, reason)]
+    if summary.get("incompleteReason") == "limits":
+        lines = [ANALYSIS_HEADER, "%s %s" % (ANALYSIS_NO_NUMBER, truncated_note(
+            "en", summary.get("truncatedBy"), summary.get("limits"), none_left=True))]
+    else:
+        reason = _INCOMPLETE_REASON_TEXT["time" if summary.get("incompleteReason") == "time" else "error"]
+        lines = [ANALYSIS_HEADER,
+                 "%s The cut sets could not be completed (%s), so there is no top-event "
+                 "probability for this tree." % (ANALYSIS_NO_NUMBER, reason)]
     walk = summary.get("treeWalk")
     lines.append("Tree walk: %s, not valid for this tree: it takes every branch as independent, "
                  "which is wrong for a tree with repeated events or XOR gates, and it is not "
@@ -1038,8 +1432,9 @@ def analysis_section(tree: Any, mode: Any = "FTA", analysis: Any = None) -> str:
     is not valid for this tree.
 
     Otherwise, in this order: the headline and its method, with one sentence
-    saying that an MCUB headline already counts each repeated event once; the
-    tree-walk value; the other bound; the repeated events; the top
+    saying that an MCUB headline already counts each repeated event once (only
+    when there are repeated events) and, for a tree with XOR gates, that it is
+    an upper value; the tree-walk value; the other bound; the repeated events; the top
     ``ANALYSIS_TOP_CUT_SETS`` minimal cut sets with probability and share;
     approximations and truncation; the mission time. Numbers have six
     significant figures. The same document always gives the same text.
@@ -1060,21 +1455,37 @@ def analysis_section(tree: Any, mode: Any = "FTA", analysis: Any = None) -> str:
         return ""
 
     lines = [ANALYSIS_HEADER]
+    # An exact tree walk whose limits left no cut set: the bounds of an empty list are no results.
+    bounds_gone = (summary.get("headlineMethod") == "treeWalk" and bool(summary.get("truncated"))
+                   and cut.get("total") == 0)
     headline, walk = _six(summary.get("headline")), _six(summary.get("treeWalk"))
     if summary.get("headlineMethod") == "mcub":
+        # The note is a sentence of its own and ends in its full stop.
+        tail = (", truncated: " + truncated_note("en", summary.get("truncatedBy"),
+                                                 summary.get("limits"))
+                if summary.get("truncated") else ".")
         lines.append("Top event probability (headline): %s by MCUB (min-cut upper bound "
-                     "over the minimal cut sets)." % headline)
-        lines.append("The headline already counts each repeated event once, so the double "
-                     "counting in the tree-walk value is corrected in it.")
+                     "over the minimal cut sets)%s" % (headline, tail))
+        if summary.get("repeatedEvents"):
+            lines.append("The headline already counts each repeated event once, so the double "
+                         "counting in the tree-walk value is corrected in it.")
+        if summary.get("nonCoherent"):
+            # With cut sets left out as well, the value is no bound in either direction.
+            cut_short = summary.get("truncated") or summary.get("capped")
+            lines.append("The tree has XOR gates and the cut sets treat an XOR as an OR, so the "
+                         "headline is %s." % ("not an exact value" if cut_short else
+                                              "an upper value for them, not an exact one"))
         lines.append("Tree walk: %s (every branch taken as independent; the 'Top-level "
                      "Probability' and every 'Calculated Probability' above are tree-walk "
                      "values)." % walk)
     else:
         lines.append("Top event probability (headline): %s by tree walk (no event is "
                      "repeated, so no branch is counted twice)." % headline)
-        lines.append("MCUB (min-cut upper bound) for comparison: %s." % _six(summary.get("mcub")))
-    lines.append("Rare-event approximation (sum of the cut sets): %s."
-                 % _six(summary.get("rareEvent")))
+        if not bounds_gone:
+            lines.append("MCUB (min-cut upper bound) for comparison: %s." % _six(summary.get("mcub")))
+    if not bounds_gone:
+        lines.append("Rare-event approximation (sum of the cut sets): %s."
+                     % _six(summary.get("rareEvent")))
 
     repeated = [e for e in summary.get("repeatedEvents") or [] if isinstance(e, dict)]
     if repeated:
@@ -1113,7 +1524,9 @@ def analysis_section(tree: Any, mode: Any = "FTA", analysis: Any = None) -> str:
     lines.append("Approximations: %s." % ("; ".join(notes) if notes else "none"))
 
     truncated_by = [str(b) for b in summary.get("truncatedBy") or []]
-    if summary.get("truncated"):
+    if summary.get("truncated") and bounds_gone:
+        lines.append(no_cut_set_note("en", summary.get("truncatedBy"), summary.get("limits")))
+    elif summary.get("truncated"):
         lines.append("Cut sets truncated by the document's limits (%s): the MCUB is from "
                      "the sets kept." % (", ".join(truncated_by) or "limit"))
     if summary.get("capped"):
@@ -1143,6 +1556,23 @@ def with_analysis(handler: AIAgentHandler, section: str, func: Callable[..., Any
             return func(*args, **kwargs)
         finally:
             handler.analysis_section = ""
+
+    return call
+
+
+def with_output_limit(handler: AIAgentHandler, tokens: int, func: Callable[..., Any]
+                      ) -> Callable[..., Any]:
+    """``func`` for :func:`run_ai_call`, asking the provider for ``tokens``
+    output tokens (before the model's own ceiling). Set on the worker, inside
+    the call slot, and cleared when the handler returns, like
+    :func:`with_analysis`."""
+
+    def call(*args: Any, **kwargs: Any) -> Any:
+        handler.output_wanted = tokens
+        try:
+            return func(*args, **kwargs)
+        finally:
+            handler.output_wanted = DEFAULT_OUTPUT_TOKENS
 
     return call
 
@@ -1218,11 +1648,53 @@ def _is_probability(value: Any) -> bool:
 _NODE_TYPES = ("Event", "Gate", "Intermediate")
 
 
+def _depth_problem(depth: int) -> Optional[str]:
+    """The refusal for a node that would sit ``depth`` levels below the top
+    event, past the editor's limit (the tree API refuses it the same way)."""
+    if depth > config.MAX_TREE_DEPTH:
+        return ("Not applied: a node can be at most %d levels below the root; this would "
+                "put one %d levels down." % (config.MAX_TREE_DEPTH, depth))
+    return None
+
+
+def _same_probability(first: Any, second: Any) -> bool:
+    a, b = _as_float(first), _as_float(second)
+    return a is not None and b is not None and math.isclose(a, b, rel_tol=1e-9, abs_tol=0.0)
+
+
+def _echoes_probability(change: AIProposedChange, document: Any) -> bool:
+    """True for an edit whose probability is the value the node already has:
+    a model that repeats a field it was not asked to change."""
+    if getattr(change, "change_type", None) != "edit" or document is None:
+        return False
+    data = change.data if isinstance(change.data, dict) else {}
+    if "probability" not in data:
+        return False
+    current = document.find_node_by_id(change.target_id)
+    return isinstance(current, dict) and _same_probability(data["probability"], current.get("probability"))
+
+
 def change_problem(change: AIProposedChange, document: Any = None) -> Optional[str]:
-    """Why a proposed add/edit must not be applied to ``document``, or None."""
+    """Why a proposed add/edit/move must not be applied to ``document``, or None."""
+    if change.change_type == "move" and document is not None:
+        data = change.data if isinstance(change.data, dict) else {}
+        parent = data.get("parent_id") or data.get("new_parent_id")
+        moved = document.find_node_by_id(change.target_id)
+        if parent and isinstance(moved, dict) and document.find_node_by_id(parent) is not None:
+            return _depth_problem(depth_of(document, str(parent)) + 1 + tree_height(moved))
+        return None
     if change.change_type not in ("add", "edit"):
         return None
     data = change.data if isinstance(change.data, dict) else {}
+    if change.change_type == "add":
+        if document is not None and document.find_node_by_id(change.target_id) is not None:
+            problem = _depth_problem(depth_of(document, str(change.target_id)) + 1)
+            if problem:
+                return problem
+    if (change.change_type == "edit" and data.get("id") not in (None, "")
+            and str(data["id"]) != str(change.target_id)):
+        return ("Not applied: the suggestion edits '%s' but its data names another node, '%s'. "
+                "Nothing was changed." % (change.target_id, data["id"]))
     if "probability" in data and not _is_probability(data["probability"]):
         return (
             "Not applied: the suggested probability %r is not a number between "
@@ -1241,7 +1713,8 @@ def change_problem(change: AIProposedChange, document: Any = None) -> Optional[s
     unsavable = _unsavable_text(data, _PLAIN_TEXT_KEYS)
     if unsavable:
         return "Not applied: the suggested %s contains text that cannot be saved." % unsavable[0]
-    if change.change_type == "edit" and "probability" in data and document is not None:
+    if (change.change_type == "edit" and "probability" in data and document is not None
+            and not _echoes_probability(change, document)):
         return derived_probability_reason(document.find_node_by_id(change.target_id), document)
     return None
 
@@ -1404,7 +1877,29 @@ def apply_change(handler: AIAgentHandler, core: Any, change: AIProposedChange
     links, problem = proposed_links(change, core)
     if problem:
         return False, problem, []
-    ok, message = handler.apply_change_to_fta(core, change)
+    if (change.change_type == "add" and isinstance(change.data, dict)
+            and "probability" not in change.data and change.data.get("type", "Event") == "Event"):
+        # The handler would give it 0.5: a number nobody chose, in a tool whose
+        # results are probabilities.
+        return False, ("Not applied: the suggested event has no probability. Ask the "
+                       "assistant for one, or add the event yourself."), []
+    echoed = (_echoes_probability(change, core)
+              and derived_probability_reason(core.find_node_by_id(change.target_id), core) is not None)
+    if echoed:
+        # Repeating the value the node has is not an edit of it, and must not
+        # be written over a value the engine derives (house event, model).
+        change = copy.copy(change)
+        change.data = {k: v for k, v in change.data.items() if k != "probability"}
+    if echoed and not change.data:
+        # Nothing but the repeated value: there is no field left for the
+        # handler (it refuses an edit without data), and nothing to write.
+        owner = core.find_node_by_id(change.target_id)
+        label = owner.get("name") if isinstance(owner, dict) else change.target_id
+        if links is None:
+            return True, "✓ '%s' already has that probability; nothing to change" % label, []
+        ok, message = True, "✓ Updated '%s'" % label
+    else:
+        ok, message = handler.apply_change_to_fta(core, change)
     if links is not None:
         node = core.find_node_by_id(_link_owner(change))
         links_only = (not ok and change.change_type == "edit" and node is not None
@@ -1460,7 +1955,7 @@ def derived_probability_reason(node: Any, document: Any) -> Optional[str]:
     return None
 
 
-def update_problem(tree: Any) -> Optional[str]:
+def update_problem(tree: Any, old_tree: Any = None) -> Optional[str]:
     """The first thing in an AI-written tree that ``verify_updated_fta_json``
     lets through and the tree API would refuse, or None.
 
@@ -1469,11 +1964,22 @@ def update_problem(tree: Any) -> Optional[str]:
     the node for the diagnostics. The 1.7 keys go through the validators
     ``PATCH /api/nodes`` uses: the model is never shown them, so any it writes
     are invented, and ``houseState: "yes"`` would silently count as false.
+    With ``old_tree`` (the document being replaced), a link the rewrite adds to
+    the node itself or to an id that is not in the new tree is refused; links
+    the document already had are left alone.
     """
+    ids = set(_nodes_by_id(tree))
+    before = {i: _link_set(n) for i, n in _nodes_by_id(old_tree).items()}
     stack = [(tree, 0)] if isinstance(tree, dict) else []
     while stack:
         node, depth = stack.pop()
         node_id = node.get("id")
+        for target, _relation in sorted(_link_set(node) - before.get(str(node_id), frozenset())):
+            # A link the rewrite adds (one the document already had stays).
+            if target == str(node_id):
+                return "Invalid link for node %s: it links to itself" % node_id
+            if target not in ids:
+                return "Invalid link for node %s: '%s' does not exist" % (node_id, target)
         if depth > config.MAX_TREE_DEPTH:
             return ("Tree too deep at node %s: it is more than %d levels below the top "
                     "event, the most the editor supports" % (node_id, config.MAX_TREE_DEPTH))
@@ -1548,17 +2054,37 @@ def _as_float(value: Any) -> Optional[float]:
         return None
 
 
-def update_summary(before: Any, after: Any) -> Dict[str, List[Dict[str, Any]]]:
+def _parents_by_id(tree: Any) -> Dict[str, Optional[str]]:
+    """id -> id of its parent (None for the top event), first node of an id."""
+    parents: Dict[str, Optional[str]] = {}
+    stack: List[Tuple[Any, Optional[str]]] = [(tree, None)] if isinstance(tree, dict) else []
+    while stack:
+        current, parent = stack.pop()
+        parents.setdefault(str(current.get("id")), parent)
+        stack.extend(reversed([(c, str(current.get("id"))) for c in current.get("children") or []
+                               if isinstance(c, dict)]))
+    return parents
+
+
+def _link_set(node: Dict[str, Any]) -> frozenset:
+    return frozenset(key for key in map(_link_key, node.get("links") or []) if key is not None)
+
+
+def update_summary(before: Any, after: Any, mode: Any = "FTA") -> Dict[str, List[Dict[str, Any]]]:
     """What a full-tree AI update did to the document, by node id.
 
     ``added`` and ``removed`` are ``{id, name}``; ``changed`` lists the nodes
-    present in both whose ``name``, ``probability`` (of a leaf -- a gate's own
-    value is ignored by the engine), ``gate`` (``gateType`` or ``logicGate`` of a
-    node with children) or ``quant`` differ, with those ``fields``. Compare
+    present in both that differ in ``name``, ``type``, ``notes``, ``parent``
+    (the node moved), ``links`` (the set of target and relation), ``probability``
+    (of a leaf -- a gate's own value is ignored by the engine -- and, in an
+    event tree, of a branch too), ``gate`` (``gateType`` or ``logicGate`` of a
+    node with children) or ``quant``, with those ``fields``. Compare
     recalculated trees: a probability the engine derives (a rate model the
     update kept) is then not reported as changed, because it is not.
     """
     old, new = _nodes_by_id(before), _nodes_by_id(after)
+    old_parent, new_parent = _parents_by_id(before), _parents_by_id(after)
+    event_tree = canonical_mode(mode) == "ETA"
 
     def gate(node: Dict[str, Any]) -> str:
         return str(node.get("gateType") or node.get("logicGate") or "OR").strip().upper()
@@ -1571,7 +2097,16 @@ def update_summary(before: Any, after: Any) -> Dict[str, List[Dict[str, Any]]]:
         fields = []
         if was.get("name") != node.get("name"):
             fields.append("name")
-        if not (node.get("children") or []) and _as_float(was.get("probability")) != _as_float(node.get("probability")):
+        if (was.get("type") or "") != (node.get("type") or ""):
+            fields.append("type")
+        if (was.get("notes") or "") != (node.get("notes") or ""):
+            fields.append("notes")
+        if old_parent.get(node_id) != new_parent.get(node_id):
+            fields.append("parent")
+        if _link_set(was) != _link_set(node):
+            fields.append("links")
+        if ((event_tree or not (node.get("children") or []))
+                and _as_float(was.get("probability")) != _as_float(node.get("probability"))):
             fields.append("probability")
         if (node.get("children") or was.get("children")) and gate(was) != gate(node):
             fields.append("gate")

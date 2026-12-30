@@ -1,7 +1,7 @@
-"""F2A BRIEF criterion 9 (UI-18, FN-64), browser catalog side: ``static/js/i18n/ccf.js``.
+"""Browser catalog side: ``static/js/i18n/ccf.js``.
 
 The alpha keys of DESIGN 6 exist in en and ja with the same placeholders, differ between the
-languages, read exactly as the design says, carry none of the FN-64 words, use ``{n}``,
+languages, read exactly as the design says, carry none of the forbidden compliance words, use ``{n}``,
 ``{count}``, ``{k}``, ``{sum}`` (never ``{m}``) and the Japanese term "アルファファクター". The two
 sentences that the report repeats (``ccf.assume.alpha``, ``ccf.label.subset``) are the same text
 in ``ccf_text.py``.
@@ -73,7 +73,7 @@ def test_the_placeholders_of_the_count_texts_are_n_count_k_and_sum():
 
 
 def test_one_japanese_term_alpha_factor_in_the_new_strings():
-    """O9, text reviewer 2026-11-02: "アルファファクター" (parallel to F2's "ベータファクター"),
+    """One Japanese term: "アルファファクター" (parallel to the beta factor's "ベータファクター"),
     never "α ファクター" or "α モデル"."""
     _en, ja = catalog()
     for key in M.CATALOG_EXACT:

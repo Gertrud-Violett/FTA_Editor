@@ -104,6 +104,9 @@ datas = (
     + _tree(_require(CORE), "core")
     # Sample tree offered by the file dialog.
     + _tree(_require(FTA_WEB / "examples"), "examples")
+    # The licence text: BSD-2-Clause asks that a binary redistribution
+    # reproduces it.
+    + [(str(_require(REPO_ROOT / "LICENSE")), ".")]
 )
 
 _require(FTA_WEB / "static" / "vendor" / "viz-js" / "viz.js")
@@ -147,8 +150,9 @@ hiddenimports = [
     "tree_ops",
     "fsbrowser",
     "ai_bridge",
+    "ai_providers_web",
     "app",
-    # 1.7 analysis modules (engine is reached through state, the rest through
+    # Analysis modules (engine is reached through state, the rest through
     # the blueprints and cli; all named so no try/except import is left to a
     # static scan's guess).
     "engine",
@@ -171,17 +175,17 @@ hiddenimports = [
     # dialog (PowerShell on Windows: tkinter stays excluded below).
     "recovery",
     "folder_picker",
-    # 1.9 common-cause failure groups: routes.ccf is loaded by name like the other
+    # Common-cause failure groups: routes.ccf is loaded by name like the other
     # blueprints; the others are imported under try/except pairs, and strict_input
     # (the strict JSON reader) is reached only through them.
     "ccf",
     "ccf_schema",
     "ccf_text",
     "strict_input",
-    # 1.9 grid of basic events: routes.grid is loaded by name; grid_schema is
+    # Grid of basic events: routes.grid is loaded by name; grid_schema is
     # imported under a try/except pair.
     "grid_schema",
-    # F4 what-if: routes.whatif is loaded by name; whatif and whatif_schema are
+    # What-if: routes.whatif is loaded by name; whatif and whatif_schema are
     # imported under try/except pairs.
     "whatif",
     "whatif_schema",
@@ -245,12 +249,12 @@ hiddenimports.extend(_present)
 # NOTHING -- the build reports it as bundled, the bundle ships without the
 # package at all, and at runtime the provider's ``except ImportError`` reports
 # "package not installed". That is a silent, build-time-invisible loss of one
-# of the three AI providers; it was caught only by exercising each provider
-# against the frozen binary. Divergence D11 migrated the Gemini provider from
+# of the three AI providers; only running each provider from the frozen binary
+# shows it. Divergence D11 migrated the Gemini provider from
 # google.generativeai to google.genai, which lives under the same google
-# namespace and pulls in google.auth alongside it -- both listed below, found
-# by actually importing google.genai and inspecting sys.modules rather than
-# assumed from the package name.
+# namespace and pulls in google.auth alongside it -- both listed below; the
+# list comes from importing google.genai and inspecting sys.modules, not from
+# the package name.
 #
 # collect_all() walks the real package directory, so it picks up the submodules,
 # their data files, and any compiled extensions underneath.
@@ -394,7 +398,7 @@ a = Analysis(  # noqa: F821  (PyInstaller global)
 # fta_web's own Gemini provider (core/ai_providers.py GeminiProvider) talks to
 # generativelanguage directly through google.genai as of divergence D11, which
 # does not depend on google-api-python-client at all -- these documents are
-# not bundled anymore when only google-genai is installed. This filter earns
+# not bundled when only google-genai is installed. This filter earns
 # its keep when a build machine also has the *desktop* app's dependencies
 # installed (the `desktop` extra's google-generativeai, still needed because
 # desktop/src/ai_providers.py is frozen), which does pull in the discovery client

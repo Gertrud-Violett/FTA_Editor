@@ -1,11 +1,11 @@
-"""F2A BRIEF criterion 2 (FN-42): the staggered alpha model.
+"""The staggered alpha model.
 
     Q_k = alpha_k / C(m-1, k-1) * Q_t          (S1 Eq. 5.6 p. 40)
 
 Reference cases (SPEC 7.4, Q_t = 1e-3), copied into ``_alpha_models``:
 
 ====  ==============================  ==============================================
-R5    m = 2, alpha (0.9, 0.1)         Q_2 = 1e-4, equal to R1 (exact)
+R5    m = 2, alpha (0.9, 0.1)         Q_2 = 1e-4, equal to the beta reference case R1 (exact)
 R7    m = 3, alpha (0.955, 0.034,     CCF part 3 Q_2 + Q_3 = 6.2e-5 (exact)
       0.011) (S3 p. 7-16)
 R8    same, 2-of-3                    7 cut sets; rare-event 6.4736075e-5 (exact)
@@ -110,10 +110,10 @@ def test_r10h_minus_r10_is_three_q2_squared():
 
 
 # ------------------------------------------------------------------ system level, m = 4
-# S1 Tables 5-4 and 5-5 have the m = 4 rows swapped (SPEC 7.3: source error not to copy), so the
+# S1 Tables 5-4 and 5-5 have the m = 4 rows swapped (a source error not to copy), so the
 # m = 4 system results are derived here from Eq. 5.6 and the Case formulas of S1 Table 5-2 p. 49
 # (Case 8 and Case 9), never from Table 5-4. Group of four independent basic events,
-# staggered, alpha (0.95, 0.03, 0.01, 0.01), Q_t = 1e-3 (DESIGN 8 (b)):
+# staggered, alpha (0.95, 0.03, 0.01, 0.01), Q_t = 1e-3:
 #   Q_1 = 0.95e-3 = 9.5e-4,  Q_2 = 0.03/3 * 1e-3 = 1e-5,  Q_3 = 0.01/3 * 1e-3 = 3.3333333e-6,
 #   Q_4 = 0.01 * 1e-3 = 1e-5   (C(3,k-1) = 1, 3, 3, 1).
 
@@ -171,7 +171,7 @@ def test_m_equals_2_with_alpha_one_minus_beta_and_beta_is_the_beta_model(beta, s
     alpha_result = M.compute(tree, [M.agroup(alpha=alpha, testing=ST)])
     beta_result = M.compute(tree, [M.bgroup(beta=beta)])
     assert [g["id"] for g in alpha_result["ccf"]["applied"]] == ["g1"]   # the alpha group is applied
-    # the pair event reaches the cut sets, except for beta = 0 where its q = 0 drops out (F2 R3)
+    # the pair event reaches the cut sets, except for beta = 0 where its q = 0 drops out
     has_pair = any(e["id"] == "ccf:g1:A+B" for cs in alpha_result["cutSets"] for e in cs["events"])
     assert has_pair or beta == 0
     a, b = normalised(alpha_result), normalised(beta_result)
@@ -183,7 +183,7 @@ def test_m_equals_2_with_alpha_one_minus_beta_and_beta_is_the_beta_model(beta, s
 
 
 def test_the_alpha_event_id_of_a_pair_is_the_member_pair_and_the_beta_id_is_unchanged():
-    """A beta file still reproduces F2: id ``ccf:<groupId>``, R1 numbers."""
+    """A beta file still reproduces the beta-factor results: id ``ccf:<groupId>``, R1 numbers."""
     beta_result = M.compute(M.and_tree(["A", "B"]), [M.bgroup(beta=0.1)])
     assert sorted(M.cut_set_ids(beta_result)) == [["A", "B"], ["ccf:g1"]]
     assert beta_result["rareEvent"] == pytest.approx(M.R5_RARE, rel=M.REL12, abs=0.0)   # R1: 1.0081e-4
@@ -192,7 +192,7 @@ def test_the_alpha_event_id_of_a_pair_is_the_member_pair_and_the_beta_id_is_unch
     assert sorted(M.cut_set_ids(alpha_result)) == [["A", "B"], ["ccf:g1:A+B"]]
 
 
-# ------------------------------------------------------------------ normalisation (FN-43)
+# ------------------------------------------------------------------ normalisation
 
 
 def test_staggered_normalisation_divides_each_alpha_by_the_sum():

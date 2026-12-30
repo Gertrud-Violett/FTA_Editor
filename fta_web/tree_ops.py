@@ -14,7 +14,30 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from werkzeug.routing import BaseConverter
+
 ROOT_ID = "root"
+
+
+class _IdConverter(BaseConverter):
+    """A URL part that is a whole node or group id. Unlike ``path`` it may
+    start with '/', and it never lets the router merge repeated slashes: the
+    client percent-encodes the id's '/' and the server decodes it before
+    routing, so an id such as ``/x`` reaches the router as ``//x``."""
+    regex = ".+?"
+    part_isolating = False
+    weight = 200
+
+
+ID_CONVERTER = "anyid"
+
+
+def register_id_converter(blueprint) -> None:
+    """Make ``<anyid:name>`` usable in ``blueprint``'s routes. Call it before
+    the first route is declared; it takes effect on whatever app registers the
+    blueprint."""
+    blueprint.record_once(lambda state: state.app.url_map.converters.setdefault(
+        ID_CONVERTER, _IdConverter))
 
 
 def _children(node: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:

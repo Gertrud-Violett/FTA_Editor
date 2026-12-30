@@ -53,8 +53,8 @@ import { renderMarkdown } from './markdown.js';
 
 /**
  * Translate through the shell's table (main.js owns STRINGS and the EN/JA
- * toggle). No English literal belongs in this file: Japanese is a later phase
- * and a literal here would be work for it.
+ * toggle). No English literal belongs in this file: a literal here would not
+ * follow the language switch.
  */
 function t(key, vars) {
   const shell = window.ftaShell;
@@ -117,7 +117,7 @@ function isEta() {
 /**
  * The catalog key for the mode: `key + '.eta'` in ETA mode where the catalog
  * has one, else `key`. "Analyze FTA" and "this fault tree" on an event tree
- * were simply wrong.
+ * would be wrong.
  */
 function modeKey(key) {
   if (!isEta()) return key;
@@ -133,10 +133,8 @@ const AI_ERROR_PREFIX = 'AI Error:';
 /**
  * Pull a list out of a response without betting on one field name.
  *
- * The backend is being written in parallel against the same contract; a list
- * that arrives as `changes` in one revision and `suggestions` in the next would
- * otherwise silently render as "no suggestions", which is the one failure mode
- * a user cannot see. Named keys first, then any array-valued field.
+ * A list under a name this page does not know would silently render as "no
+ * suggestions", which is the one failure a user cannot see. Named keys first, then any array-valued field.
  */
 function listFrom(payload, names) {
   if (!payload || typeof payload !== 'object') return [];
@@ -170,8 +168,8 @@ function firstString(source, names) {
 
 /**
  * How many changes POST /api/ai/changes/apply applied. `applied` is the list
- * of applied records -- Number() of a one-record list is NaN, which once made
- * a batch with rejections read "Applied 3 of 3". A bare count is accepted
+ * of applied records -- Number() of a one-record list is NaN, and a batch
+ * with rejections would read "Applied 3 of 3". A bare count is accepted
  * too; only a response with neither falls back to the number requested.
  */
 function appliedCount(result, requested) {
@@ -291,8 +289,8 @@ export function initChat(host) {
   });
 
   const busyText = el('span', { class: 'chat__busy-text' });
-  // Stop gives the panel back while the provider is still thinking. It was
-  // wait-or-reload: up to two minutes with every button disabled.
+  // Stop gives the panel back while the provider is still thinking; without it
+  // the choice is wait or reload: up to two minutes with every button disabled.
   const stopBtn = el('button', {
     type: 'button',
     class: 'btn chat__stop',
@@ -565,9 +563,8 @@ export function initChat(host) {
    * shouts: not being set up is a state, not a mistake.
    */
   /**
-   * "No provider is set up yet", once. Each press of a button added the line
-   * again, so three presses left three of them; now the one line is moved to
-   * the end of the log instead.
+   * "No provider is set up yet", once. A press of a button does not add the
+   * line again; the one line is moved to the end of the log instead.
    */
   function sayNotConfigured() {
     if (notConfiguredRow && notConfiguredRow.isConnected) {
@@ -681,8 +678,8 @@ export function initChat(host) {
 
   /**
    * A change's data as lines a person can read: "probability: 0.01 → 0.05"
-   * for a field of an existing node, "name: Pump fails" for a new one. The
-   * card used to offer the raw JSON and nothing else.
+   * for a field of an existing node, "name: Pump fails" for a new one,
+   * rather than the raw JSON.
    */
   function fieldLines(change, target) {
     const data = change && change.data;
@@ -823,6 +820,8 @@ export function initChat(host) {
     dismissBtn.addEventListener('click', () => {
       retireChanges(handle, t('ai.changes.dismissed'));
       if (openChanges === handle) openChanges = null;
+      // So a reload does not offer the same card again.
+      api.post('/ai/changes/dismiss', { indices: handle.rows.map((row) => row.index) }).catch(() => {});
     });
 
     openChanges = handle;
@@ -856,6 +855,7 @@ export function initChat(host) {
       return;
     }
     const indices = handle.rows.filter((row) => row.box.checked).map((row) => row.index);
+    const unticked = handle.rows.filter((row) => !row.box.checked).map((row) => row.index);
     if (!indices.length) {
       handle.status.textContent = t('ai.changes.none');
       return;
@@ -865,7 +865,7 @@ export function initChat(host) {
     setBusy(true, t('ai.changes.applying'));
     handle.status.textContent = t('ai.changes.applying');
     try {
-      const result = await api.post('/ai/changes/apply', { indices: indices });
+      const result = await api.post('/ai/changes/apply', { indices: indices, unticked: unticked });
       if (destroyed) return;
       const applied = appliedCount(result, indices.length);
       await refreshDocument(result);
@@ -875,14 +875,14 @@ export function initChat(host) {
       // "Applied" must not claim more than was done. A suggestion is applied
       // whole or not at all: each rejected one is named with the server's
       // reason, and an applied one names the fields a suggestion never
-      // changes (children, 1.7 keys) if it carried any.
+      // changes (children, advanced keys) if it carried any.
       for (const record of result && Array.isArray(result.applied) ? result.applied : []) {
         if (record && Array.isArray(record.ignored) && record.ignored.length) {
           say('system', 'ai.changes.ignoredOne', { title: changeTitle(record, 0), fields: record.ignored.join(', ') });
         }
       }
-      // One line each, with the server's reason (showRejected). The same
-      // records used to follow as a block of raw JSON.
+      // One line each, with the server's reason (showRejected), not a block
+      // of raw JSON.
       if (result && Array.isArray(result.rejected) && result.rejected.length) {
         showRejected(result.rejected);
       }
@@ -922,8 +922,8 @@ export function initChat(host) {
   /**
    * The answer to a preview request: what the rewrite adds, changes and
    * removes, by name, with Apply and Discard. The tree is untouched until
-   * Apply. One click on Update FTA used to replace the whole tree, and the
-   * summary came after the fact.
+   * Apply. One click on Update FTA does not replace the whole tree with the
+   * summary only after the fact.
    */
   function renderUpdatePreview(result) {
     const summary = (result && result.updateSummary) || {};
@@ -948,6 +948,24 @@ export function initChat(host) {
         class: 'chat-changes__item chat-update__line',
         dataset: { kind: key },
         text: t(label, { n: summary[key].length, names: previewNames(summary[key]) }),
+      }));
+    }
+    // What changed in each node, not only that it did: a rewrite of links or
+    // notes alone has no name to show otherwise.
+    const changedNodes = Array.isArray(summary.changed) ? summary.changed.slice(0, PREVIEW_NAMES) : [];
+    for (const entry of changedNodes) {
+      const fields = (Array.isArray(entry && entry.fields) ? entry.fields : [])
+        .map((field) => {
+          const known = 'ai.update.field.' + field;
+          const label = t(known);
+          return label === known ? field : label;
+        })
+        .join(', ');
+      if (!fields) continue;
+      list.appendChild(el('li', {
+        class: 'chat-changes__item chat-update__fields',
+        dataset: { node: String(entry.id) },
+        text: t('ai.update.fieldsLine', { name: String(entry.name || entry.id), fields: fields }),
       }));
     }
     const status = el('p', { class: 'chat-changes__status', role: 'status', 'aria-live': 'polite' });
@@ -1053,9 +1071,9 @@ export function initChat(host) {
   /**
    * Stop waiting, and tell the editor to abandon the request. The request
    * cannot be withdrawn from the provider, but the editor drops its answer
-   * and frees its one AI slot at once, so the next request is accepted. Up
-   * to 1.8.0 nothing was sent, and the slot stayed taken until the provider
-   * answered: a new request was refused as busy for up to two minutes.
+   * and frees its one AI slot at once, so the next request is accepted; otherwise the slot would stay taken until
+   * the provider answered, and a new request be refused as busy for up to two
+   * minutes.
    *
    * The panel is given back first and does not wait for the editor's answer.
    * If the editor could not be told (it has stopped, or the connection is
@@ -1089,6 +1107,7 @@ export function initChat(host) {
     }
     if (reply) addMessage('assistant', reply, { reply: true });
     else say('assistant', 'ai.msg.emptyReply');
+    if (payload && payload.replyTruncated === true) say('system', 'ai.chat.truncated');
     return true;
   }
 
@@ -1214,8 +1233,8 @@ export function initChat(host) {
   /**
    * After a reload: the conversation the server still holds, painted again,
    * with the suggestions and the Update FTA preview that still wait for an
-   * answer. The log lived only in the page, so F5 emptied it while the
-   * assistant went on remembering every turn.
+   * answer. The log lives only in the page, so F5 would empty it while the
+   * assistant goes on remembering every turn.
    */
   async function restore() {
     let saved;
@@ -1260,7 +1279,7 @@ export function initChat(host) {
     if (configured !== lastConfigured) {
       lastConfigured = configured;
       showInvitation(configured === false);
-      // Set up since: the "no provider yet" line no longer applies.
+      // Once set up, the "no provider yet" line does not apply.
       if (configured !== false && notConfiguredRow) {
         notConfiguredRow.remove();
         notConfiguredRow = null;

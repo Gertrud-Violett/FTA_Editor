@@ -350,6 +350,10 @@ download the diagram under the document's name (`pump.json` gives
 - With **Colour diagram by FV** on (Importance tab), the file has the same
   colours and the legend under the diagram. The selection outline is never
   in the file.
+- A very large diagram is saved as a PNG at a lower scale than usual, so the
+  file stays within what the browser can draw. If even the smallest picture
+  is refused, a message says the diagram is too large for PNG: export it as
+  **SVG** instead, which has no size limit.
 
 > If the diagram looks right in the browser but wrong in an exported PNG, see
 > [CJK_RENDERING.md](CJK_RENDERING.md): a native Graphviz install renders the
@@ -402,7 +406,7 @@ The AI Assistant provides intelligent analysis and suggestions for your fault tr
    - **Provider**: OpenAI, Microsoft Copilot, Anthropic Claude or Google Gemini
    - **API Key**: The provider's API key
    - **Model**: Pick one of the suggestions (for example gpt-4o) or type any model name. Once a key is saved, **Reload** asks the provider which models it can use (OpenAI, Anthropic and Gemini; Microsoft Copilot always shows the built-in list). OpenAI's reasoning models (o-series, GPT-5) work too.
-   - **API Endpoint**: filled in from the provider, `https://api.openai.com/v1` for OpenAI. In the web app it sits under *Advanced*; change it only for a proxy or an OpenAI-compatible gateway such as [GitHub Models](MULTI_PROVIDER_SETUP.md#4-github-models-through-the-openai-provider). Microsoft Copilot is the exception: its endpoint is your own Azure resource, so the field is shown in the main form (see [Microsoft Copilot setup](MICROSOFT_COPILOT_SETUP.md)).
+   - **API Endpoint**: filled in from the provider, `https://api.openai.com/v1` for OpenAI. In the web app it sits under *Advanced*; change it only for a proxy or a gateway. It is used for every provider: the key and the tree go to that address, and for Anthropic Claude and Google Gemini it replaces the provider's own host (a Gemini address may end in `/v1beta`). For OpenAI it can be an OpenAI-compatible gateway such as [GitHub Models](MULTI_PROVIDER_SETUP.md#4-github-models-through-the-openai-provider). Microsoft Copilot is the exception: its endpoint is your own Azure resource, so the field is shown in the main form (see [Microsoft Copilot setup](MICROSOFT_COPILOT_SETUP.md)).
 3. Click **Test & Save** to verify and store credentials. Saving a different provider or endpoint starts a new conversation, so the new one is never sent the old conversation; a new key for the same provider and endpoint keeps it.
 
 > **Security**: Credentials are stored locally at `~/.fta_editor/ai_credentials.json`, never in the repository.
@@ -441,7 +445,7 @@ is shown as text, and links are made for http, https and mailto only.
 
 **Quick Actions**:
 - **Analyze FTA**: Posts analysis and suggestions to chat only (no changes applied).
-- **Update FTA**: The AI is asked to rewrite the whole tree, keeping the existing nodes and adding to them. In the web app the button asks first, because the tree is sent to the AI provider. The answer does not change anything: a card in the chat, **Proposed update (not applied yet)**, lists the nodes the rewrite would add, change and remove (the first twelve of each by name). **Apply update** replaces the tree with the AI's version in one step, and one Ctrl+Z undoes it. **Discard** drops it. If you edit the tree before you press Apply, the update is refused and nothing is changed: run Update FTA again. Detailed error logs are shown if the AI output is invalid. (The desktop app applies the update at once.)
+- **Update FTA**: The AI is asked to rewrite the whole tree, keeping the existing nodes and adding to them. In the web app the button asks first, because the tree is sent to the AI provider. The answer does not change anything: a card in the chat, **Proposed update (not applied yet)**, lists the nodes the rewrite would add, change and remove (the first twelve of each by name), and for a node that only changed, which of its fields did (name, type, notes, links, probability, gate, quantification, or that it moved). The AI is asked for as many output tokens as the tree needs, within what the chosen model allows; if its answer is cut off at that limit, nothing is changed and the chat says so, so choose a model with a larger output limit. A chat reply that is cut off the same way shows a notice, and its last suggestion is left out, because the reply was cut off and that suggestion may be incomplete. A suggestion card you applied or dismissed does not come back when the page is reloaded. **Apply update** replaces the tree with the AI's version in one step, and one Ctrl+Z undoes it. **Discard** drops it. If you edit the tree before you press Apply, the update is refused and nothing is changed: run Update FTA again. Detailed error logs are shown if the AI output is invalid. (The desktop app applies the update at once.)
 - **Clear Chat**: Reset conversation history
 
 **What the AI is told about the numbers**: with every request the AI gets the
@@ -778,6 +782,22 @@ hour**. T, τ and MTTR are stored in **hours**. The UI converts for display:
 
 Notes for reliability engineers:
 
+- **Changing the model.** An uncertainty median or mean belongs to the main
+  value of the model (q for fixed, λ for the others). When a change of model
+  moves the main value between q and λ, the stored centre is removed and the
+  spread (distribution and error factor) is kept; a change between the rate,
+  standby and repairable models keeps it. A centre sent in the same request is
+  kept.
+- **Changing the value only.** A stored median or mean stays as it is when
+  you change q or λ and keep the model (by hand, by a grid paste or through the
+  API). Monte Carlo then samples around the old centre, not the new value. When
+  the value lies outside the 5 to 95 % range of its distribution (the stored median
+  divided and multiplied by the error factor), Validation reports
+  `UNC_CENTRE_OUTSIDE_RANGE` and the Monte Carlo run lists the same event as a
+  warning (`MC_CENTRE_OUTSIDE_RANGE`); the numbers do not change. Only a stored
+  median is compared with the value: a stored mean that no longer fits gives no
+  warning. Clear or re-enter the median or mean in the Quantification tab after
+  such a change.
 - **Mission time.** A rate event with no own T uses the document's mission
   time (default 8760 h, i.e. one year). Changing the mission time requantifies
   every such event and is one undo step. An own T that is not a valid number
@@ -887,8 +907,21 @@ repeated events correctly because they are Boolean.
   notes when Priority-AND gates were treated as AND in the cut sets.
 - Otherwise it is the **tree walk**.
 - The headline is computed with cheaper limits (at most 2,000 cut sets and a
-  2 s budget). If the cut sets cannot be computed at all, it falls back to
-  the tree walk.
+  2 s budget). If the cut sets cannot be computed at all (time, an error), an
+  MCUB headline shows **no number**: the top bar says **incomplete** and the
+  tree-walk value is shown only as a separate, labelled figure, because on such
+  a tree the tree walk can be wrong in either direction.
+- When the document's own limits (max order, max count, cutoff) dropped cut
+  sets from an MCUB headline, the number carries the mark **MCUB, truncated**
+  (**MCUB、打ち切り** in Japanese), in Basic mode too, with the sentence *Cut
+  sets were left out by the document's limits (...). The true value can be
+  higher.* When the limits dropped **every** cut set there is no number: the
+  headline reads **n/a (incomplete)** with *Every cut set was left out by the
+  document's limits (...), so there is no top-event value. Raise the limits.*
+  A tree-walk headline is exact and is never marked. The mark appears in the
+  top bar, the diagram's top box and caption, Node Details, the tree row,
+  What-if, the report, the Excel and XML exports, the CLI and the text given to
+  the AI.
 - In advanced mode a subtle **≈** marker after an MCUB headline says it was
   computed from fewer sets. Its tooltip says why: *Quick estimate (summary
   capped at 2000 cut sets / 2 s)* means only the headline's own limits cut
@@ -901,7 +934,9 @@ repeated events correctly because they are Boolean.
   ([The top box](#the-top-box-headline-and-tree-walk)).
 - It refreshes from `GET /api/analysis/summary` about 400 ms after each edit
   to the tree, the analysis settings or the mode. A slower, outdated answer is
-  discarded. If the request fails, the headline quietly shows the tree walk.
+  discarded. If the request fails, the headline shows a dash with *the
+  top-event probability could not be checked*, and the tree-walk value only
+  with the label *not confirmed*.
 - In **ETA mode** the headline shows the root's calculated value and no
   badge.
 
@@ -909,19 +944,28 @@ repeated events correctly because they are Boolean.
 (default 5,000) and *cutoff probability* (default 1e-15). Truncation by
 order or cutoff only drops sets, so a truncated MCUB or rare-event value reads
 below the full analysis, though it can still be above the exact value. This is
-usually negligible because the dropped sets are the least probable ones.
+not always negligible: a dropped set can carry most of the probability, which is why
+the number is marked **MCUB, truncated** (or reads **n/a (incomplete)** when nothing is left).
 Truncation by count keeps the most probable sets at each gate and is an
 approximation: it usually reads low too, but on a tree with repeated events, a
 shared CCF event included, it can read high. When a result is
 truncated, the Cut Sets tab shows a *Truncated* badge, and the report and the
-CLI show it too.
+CLI show it too. When the headline is an MCUB, the truncation also marks the
+headline itself (**MCUB, truncated**), and when it left no cut set at all the
+headline has no number (**n/a (incomplete)**), as described under *The
+headline* above. Raise the limits in the Cut Sets tab and click **Save as
+document defaults** to get a number.
 
 The document's defaults live in the `analysis.cutsets` block (see the API
 reference). The Cut Sets tab can override them for one run, and its **Save as
 document defaults** button changes them. The Validation tab and `validate`
 expand the cut sets with the document's limits (2 s budget) and report
-`CUTSETS_TRUNCATED` when they truncate. If that expansion runs out of time,
-nothing is reported about truncation.
+`CUTSETS_TRUNCATED` when they truncate. If that expansion runs out of time or
+fails, the check reports `CUTSETS_TRUNCATED` with the reason (`time` or
+`error`), because the cut sets could not be checked. Truncated cut sets mark the
+headline **MCUB, truncated**, unless the tree walk is exact (no repeated event,
+no XOR gate, no applied CCF group): that headline is the tree walk and is never
+marked.
 
 ### Minimal cut sets
 
@@ -942,8 +986,8 @@ How to read them:
   off; changes elsewhere barely move the result.
 - **Redundant trains** show up as order-2 or higher cut sets. If the trains
   share a cause (a common supply, maintenance crew or environment), model
-  that cause explicitly as a shared (linked) event. Common-cause groups
-  (β-factor) are not built in yet.
+  that cause explicitly as a shared (linked) event, or put the redundant
+  events in a [CCF group](#ccf-groups-beta-factor-and-alpha-factor).
 - A house event that is ON is the constant TRUE and disappears from the cut
   sets; one that is OFF removes every cut set it is in.
 - A k-out-of-n gate whose expansion would exceed 20,000 combinations is
@@ -986,7 +1030,10 @@ Practical guidance:
 - An event with q = 0, or one whose cut sets were all truncated away, does
   not appear in the table.
 - **Colour diagram by FV** turns the ranking into a picture: the darkest
-  events carry the most risk.
+  events carry the most risk. A member of an applied common-cause group takes
+  the largest FV of the rows it stands in, so the members of a group that
+  dominates the top event are dark, not only their independent parts. The
+  same colouring is used by the report's coloured diagram.
 
 ### Uncertainty (Monte Carlo)
 
@@ -1029,7 +1076,8 @@ Settings and limits:
   document value, up to 1,000,000.
 - **Seed**: the same seed with the same tree gives identical results. If you
   leave it blank, a seed is drawn and **reported**, so any run can be
-  repeated exactly.
+  repeated exactly, also when the document stores a seed: the field starts
+  with that seed, and clearing it asks for an independent run.
 - **Time limit**: default 30 s; at most 60 s in the tab and API. If the limit
   is hit, the samples completed so far are returned and the result is marked
   **partial**. Samples are processed in fixed chunks, so a partial result is
@@ -1109,10 +1157,12 @@ with the headline's own method (see
   values**: a set that would pass the cutoff only after the factor is not in
   the what-if number.
 - The **tree walk**, when that is the headline's method.
-- **No number**, when the headline is incomplete. That happens when a CCF
-  group is applied and the cut sets could not be completed (time, an error, or
-  the headline's own cap of 2,000 sets). The tab then says so and shows the
-  event's own numbers only.
+- **No number**, when the headline is incomplete. That happens when the cut
+  sets of an MCUB headline could not be completed (time, an error), when a CCF
+  group is applied and the headline's own cap of 2,000 sets cut them short, or
+  when the document's limits dropped every cut set. The tab then says so and
+  shows the event's own numbers only. When the limits dropped some cut sets and
+  left some, the number carries the mark **MCUB, truncated**.
 
 The ratio shows a dash when the baseline is 0 and the what-if value is not.
 
@@ -1292,10 +1342,11 @@ tab, the DOCX report and `cli validate`. Each code has a fixed severity.
 | `PARENT_PROBABILITY_IGNORED` | warning | A gate's own probability is neither 1.0 nor its calculated value, and it is ignored. | Clear it (set it to 1.0), or make the node a leaf. |
 | `STANDBY_LARGE_LT` | warning | Standby λτ > 0.2, where λτ/2 is inaccurate. | Shorten τ, or use the rate model. |
 | `RATE_IMPLAUSIBLE` | warning | A rate, standby or repairable event has λ above 1e-2 /h (an MTBF under 100 h), or a rate event's q is 0.999 or more. This is almost always a unit mix-up, for example FIT or per-year values entered (or imported) as per hour. `params: {lambda, unit, q, model}`. | Check the unit: 1 FIT = 1e-9 /h, 1 /y = 1/8760 /h. Re-enter λ, or re-import with the right λ unit. |
+| `UNC_CENTRE_OUTSIDE_RANGE` | warning | An event's value lies outside the 5 to 95 % range of its stored lognormal median, so Monte Carlo samples around another centre than the value. | Clear or re-enter the median or mean. |
 | `NONCOHERENT_XOR` | warning | The tree has XOR gate(s), so cut-set results are approximate. | Use OR if both events can happen together. |
 | `CUTSETS_TRUNCATED` | warning | The cut sets, expanded with the document's limits, were truncated, so values from the cut sets can read low or high. Shown in the Validation tab, `validate` and the DOCX report. | In the Cut Sets tab, raise the limits and click **Save as document defaults**. |
 | `ETA_BRANCH_SUM` | warning | ETA only: the children's probabilities do not sum to 1 (±1e-6). | Adjust the branch probabilities. |
-| `LOAD_REPAIR` | warning | The file was repaired on load: a duplicate id renamed, the top id changed, an invalid analysis setting reset, a stale gate type dropped, a repeated link dropped (it was counted twice), text that cannot be saved (an unpaired surrogate, half of an emoji) replaced with U+FFFD, or an advanced gate name written into the old AND/OR field promoted to that gate. Or an AI edit left a stale gate type that was dropped, or wrote an advanced gate name into the AND/OR field. | Check the node, and save to keep the repair. |
+| `LOAD_REPAIR` | warning | The file was repaired on load: a duplicate id renamed, the top id changed, an invalid analysis setting reset, a stale gate type dropped, a repeated link dropped (it was counted twice), text that cannot be saved (an unpaired surrogate, half of an emoji) replaced with U+FFFD, or an advanced gate name written into the old AND/OR field promoted to that gate. Also: an event other than the top event that had the id `root` renamed, a house event state written as 1, 0, "true" or "false" read as on or off (any other value counts as off and is named), an unknown probability model read as a fixed probability, a link relation that is neither AND nor OR read as OR, an event kind with spaces or in another case read as the kind (an unknown kind on an event without children is named: it is computed as a basic event), a gate type that is not a gate type (named on a node with children: the gate is read from its AND/OR field), and a CCF group without a usable id shown under a new id for this session and not applied. Or an AI edit left a stale gate type that was dropped, or wrote an advanced gate name into the AND/OR field. | Check the node, and save to keep the repair. |
 | `LINKS_REMOVED` | warning | Deleting a node (by hand or by the AI assistant) removed links or transfer targets (`transferTo`) that pointed to it. | Re-add the link or transfer target if the dependency still exists. |
 | `UNDEVELOPED_EVENT` | info | The leaf is marked undeveloped. | Nothing needed, or develop it later. |
 | `PAND_APPROX` | info | A Priority-AND gate is evaluated as AND × 1/n!. | Nothing needed; note the approximation in your report. |
@@ -1412,7 +1463,9 @@ An empty cell leaves that value unchanged. A line break at the end of the
 clipboard is ignored, and Excel's quoting of cells with tabs or line breaks is
 read (such a cell is kept in a text column and refused in a number column).
 In the ID column a value equal to the row's id is ignored. In the q column of
-a model other than `fixed`, a value equal to the shown q is ignored.
+a model other than `fixed`, a value equal to the shown q is ignored, and so is
+a value equal to the q the row itself computes (a row may change the model or
+λ and carry the new q).
 
 **The summary.** Beside the grid, **Last paste** gives the number of rows
 applied and lists every refused row with its row number on the clipboard, the
@@ -1422,7 +1475,7 @@ that row is applied; the other rows are applied. Typical reasons:
 | Message | Meaning |
 |---|---|
 | id does not match this row | The pasted id differs from the id of the event in that row. |
-| q is computed from the model | q was pasted onto an event whose model is not `fixed`, with a value other than the shown q. |
+| q is computed from the model | q was pasted onto an event whose model is not `fixed`, with a value that is neither the shown q nor the q the row's own model and values give. |
 | *column* is not used by the model of this row | For example a λ for a `fixed` event. |
 | A value the field does not accept | The same reason the field would give, for example a probability above 1. |
 | Extra cells or rows | Cells right of the last visible column and rows below the last visible row are refused; no event is created. |
@@ -1461,12 +1514,20 @@ FMEA row id on each node so the two analyses stay linked.
    - *Parent*: the node the new events go under. It defaults to the selected
      node. If the parent is a leaf, it becomes an OR gate. It cannot be a
      transfer gate.
-   - *λ unit*: `/h`, `/y` or `FIT`. It is suggested from the λ header, for
-     example `λ (FIT)`, `故障率 [/年]` or `rate per hour`. When the header does
-     not name a unit, it is suggested from the size of the values: a median
-     of 1 or more suggests FIT, a median from 1e-3 up to 1 suggests `/y`,
-     anything smaller `/h`. λ is converted and stored per hour. If FIT values
-     are imported as `/h` anyway, Validation reports `RATE_IMPLAUSIBLE`.
+   - *λ unit*: `/h`, `/y`, `FIT` or `FPMH` (failures per million hours,
+     1e-6 /h). The unit is never guessed. It is preselected, with the note
+     "read from the header", only when the λ header is made of known words and exactly
+     one known unit, for example `λ (FIT)`, `λ (FPMH)`, `Failures per million hours`,
+     `λ (1E-06/h)`, `故障率 (100万時間あたり)` or `故障率 [/年]`. A header with anything
+     else in it, such as a number, a note, a date or a component's name
+     (`λ (1/h) x10^-6`, `10万時間`, `Pump A/B failure rate (FIT)`), gives no unit.
+     Then the picker shows *Choose the unit*, Import stays disabled while a λ
+     column is mapped, and a line says why. The unit follows the column you map as λ:
+     picking another column applies the same rule to its header, unless you have
+     already chosen a unit for that column. λ is converted and stored per hour. If
+     FIT values are imported as `/h` anyway, Validation reports `RATE_IMPLAUSIBLE`.
+     The unit warning under the picker reads the largest value as the import does
+     (a quoted `2,500` in a comma-delimited CSV is 2500).
    - *Update existing rows*: see the rules below.
    - *Occurrence table*: the editable map from occurrence rank to
      probability.
@@ -1496,8 +1557,11 @@ Import rules:
   3. Otherwise, a new event stays at 1.0 and is marked **undeveloped**, and an
      existing node's numbers are left alone.
 
-  Re-importing merges into an existing `quant`, so your T and uncertainty
-  survive.
+  Re-importing merges into an existing `quant`, so your T and the spread of
+  your uncertainty (distribution, error factor, bounds) survive. A stored
+  uncertainty median or mean belongs to the main value (q, or λ for the rate
+  models); when a row replaces that value, the centre is removed so Monte Carlo
+  does not sample the old value, and the result lists those events.
 - **Number formats.** A decimal comma (`1,5`) and European grouping
   (`1.200,5` is 1200.5) are read. In a comma-delimited CSV, where a comma
   cannot be the decimal mark of an unquoted number, `1,200` and `12,345.6` are
@@ -1533,7 +1597,7 @@ the diagram.
 ### Report (DOCX) and Excel sheets
 
 The **Report** tab generates a Word document. This needs `python-docx`
-(`uv sync --extra report`, which is included in `--extra all` and in the
+(`uv sync --inexact --extra report`, which is included in `--extra all` and in the
 standalone build). Without it, the tab shows the install command and the API
 returns `503 EXPORT_UNAVAILABLE`.
 
@@ -1554,7 +1618,11 @@ Sections (tick the ones you want; the choice is remembered):
 | Traceability | Every node that has trace data |
 
 Choose the language (English or Japanese). In Japanese, the report uses
-Meiryo for East-Asian text.
+Meiryo for East-Asian text, and the Validation section gives each issue's
+severity and message in Japanese. A section whose computation failed says
+"This section could not be computed" with the reason; "not available in this
+build" is kept for a part the program does not contain. The file's own
+properties carry the analysis title and "FTA Editor" as the author.
 
 **The report diagram** is the PNG of the diagram as your browser shows it, so
 it has the true symbols in the symbols style. When no browser image is sent,
@@ -1594,8 +1662,19 @@ notes that it is the value the Events sheet shows for the top event.
 shows its MCUB instead of its tree-walk value, because the tree walk cannot see
 the shared CCF event. When the cut sets are incomplete, the cell reads
 `n/a (CCF)` and has a comment that says why. A member itself keeps its `Q_t`.
+A leaf that links to a member shows the same gate value.
+
+**Truncated headline.** When the document's limits dropped cut sets from an MCUB
+headline, the Analysis sheet's headline row reads `MCUB, truncated` and its note
+names the limits; when they dropped every cut set the row says there is no
+top-event value and why.
 
 **Export events CSV** builds the same per-event table as a CSV in the browser.
+With CCF groups applied it writes the gate value too: a gate above a CCF member, and a
+leaf that links to one, get the MCUB in the calculated-probability column and the note
+`MCUB including CCF`, or the text `n/a (CCF)` there when the cut sets are incomplete. While
+the summary for the tree on screen is still on its way or could not be checked, those cells hold the tree-walk
+value with a note that it is not the gate value.
 
 #### CSV from the browser
 
@@ -1604,7 +1683,7 @@ Cut Sets and Traceability tabs — is meant to be opened in a spreadsheet, so a
 text cell that a spreadsheet would run as a formula (one starting with `=`,
 `+`, `-`, `@`, a tab or a carriage return, such as `+24V supply fails` or
 `=HYPERLINK(…)`) gets a leading apostrophe. Numbers are never prefixed, so
-probability and rate columns stay numeric. The CLI's `--csv` is the raw data
+probability and rate columns stay numeric (the one exception is the text `n/a (CCF)` in a gate's calculated-probability cell). The CLI's `--csv` is the raw data
 for scripts and is not changed this way.
 
 ### The top box: headline and tree walk
@@ -1942,10 +2021,11 @@ the Validation issues still show.
   text is in its tooltip.
 - **Headline.** With a group applied the top-event value is the min-cut upper bound
   and reads **MCUB, includes CCF (n groups)** (one group: *1 group*). When the cut
-  sets cannot be completed (time, an error, or the summary's own cap) it reads
+  sets cannot be completed (time, an error, the summary's own cap, or the
+  document's limits dropping every one) it reads
   **incomplete, CCF not included** and shows no number; the tree-walk value, which
   has no CCF in it, appears only under the label *tree walk, without CCF; cut sets
-  cut short (time)* (or *error*, *summary cap*). When a group is left out the note
+  cut short (time)* (or *error*, *summary cap*, *document limits*). When a group is left out the note
   **n CCF groups not applied** appears beside it, in Basic and Advanced mode.
 - **Details.** The Details panel of a member keeps showing `Q_t` as the probability.
   A block under the **Calculated probability** line adds **CCF group**, **Q_t
@@ -2095,7 +2175,7 @@ uv run python fta_web/run.py <command> FILE... [options]
 | `quantify` | The headline (and its method), tree walk, MCUB and rare-event value, plus q and the calculated value per basic event |
 | `cutsets` | The minimal cut sets, ranked |
 | `importance` | FV, Birnbaum, RAW, RRW and the cut-set count per event, sorted by FV |
-| `mc` | Monte Carlo: point estimate, mean, median, p05, p95, std, requested and completed samples, seed and method |
+| `mc` | Monte Carlo: point estimate, mean, median, p05, p95, std, requested and completed samples, seed and method. Where the document's limits leave no cut set to sample, the statistics are null (dashes in the text, empty in CSV) and the histogram is empty |
 | `validate` | The Validation issues and their counts |
 | `report` | The DOCX report (needs `python-docx`) |
 
@@ -2103,7 +2183,7 @@ Options:
 
 | Option | Commands | Meaning |
 |---|---|---|
-| `--json` / `--csv` | all | Machine-readable output instead of a text table (mutually exclusive). With several files, `--json` gives a list. `--json` is strict JSON: a value that is not a finite number (a NaN probability in the file, say) is written as `null`. `--csv` is the raw data for scripts: text is written exactly as it is, not guarded for spreadsheets, so a name such as `=HYPERLINK(…)` stays a formula if you open the file in Excel. |
+| `--json` / `--csv` | all | Machine-readable output instead of a text table (mutually exclusive). With several files, `--json` gives a list. `--json` is strict JSON: a value that is not a finite number (a NaN probability in the file, say) is written as `null`. `--csv` is the raw data for scripts: text is written exactly as it is, not guarded for spreadsheets, so a name such as `=HYPERLINK(…)` stays a formula if you open the file in Excel. `quantify --csv` holds the basic events only, with no top-event row; a file that has no top-event value is reported on standard error and by the exit code, in every format. |
 | `--out PATH` | all | Write to PATH instead of stdout. With several files, give a directory; each file then gets `<stem>.<command>.<ext>`. A path that exists as a directory or ends in `/` or `\` is a directory. `report` defaults to `<stem>_report.docx` beside the input; for `report`, any `--out` that does not end in `.docx` is a directory. An output that would overwrite an input file, or that two inputs would both write, is a usage error (exit 2), and nothing is written. An output that cannot be written fails that file (exit 1). |
 | `--sig-figs N` | all | Significant figures in text tables, 1–6, default 3. JSON and CSV carry full precision. |
 | `--mission-time H` | all | Override the document's mission time, in hours. |
@@ -2137,7 +2217,7 @@ stopping the run (`--json` then escapes every non-ASCII character).
 | Code | Meaning |
 |---|---|
 | 0 | OK |
-| 1 | Validation errors (or warnings with `--strict`), an analysis failed (for example an ETA file given to `cutsets`, or a voting gate that is too large), or an output file could not be written |
+| 1 | Validation errors (or warnings with `--strict`), an analysis failed (for example an ETA file given to `cutsets`, a voting gate that is too large, or a tree deeper than the editor's 200 levels, which is reported as "too deep" for that file while the other files still run), `quantify` found no top-event value (the headline is `incomplete`: the cut sets failed or ran out of time, or the document's limits dropped every one), or an output file could not be written. A headline marked `MCUB, truncated` is a number and exits 0 |
 | 2 | Usage error (bad option or value, or `--out` would overwrite an input file or one output twice) |
 | 3 | An input file could not be read |
 
@@ -2288,6 +2368,15 @@ In the web app, the Excel, XML and DOCX exports leave out the characters XML
 cannot hold, such as control characters pasted from PowerPoint or Word; the
 whitespace-like ones (PowerPoint's soft line break) become a space. The
 analysis itself is not changed.
+
+In the web app, the root's `calculatedProbability` is the tree-walk number only
+while the headline is the tree walk. When the headline is an MCUB, the root's
+attribute is text such as `0.0684 (MCUB)`, `0.0684 (MCUB, truncated)` or
+`0.0684 (MCUB, capped)`, and `n/a (incomplete)` where there is no number. A gate
+above a member of an applied CCF group, and a leaf that links to a member, reads
+`<number> (MCUB, CCF)` or `n/a (CCF)`. A script that reads the attribute as a
+number must handle these. Every other gate keeps its tree-walk value, and so
+does every basic event without a link.
 
 ## Keyboard Shortcuts
 
@@ -2441,7 +2530,7 @@ A: Check that probabilities are set > 0. In FTA mode, check logic gates.
 A: Ensure openpyxl is installed: `pip install openpyxl`
 
 **Q: "Generate report" is disabled or says python-docx is missing**
-A: Run `uv sync --extra report` (or `pip install python-docx`) and restart the editor.
+A: Run `uv sync --inexact --extra report` (or `pip install python-docx`) and restart the editor.
 
 **Q: I only see the Details and Validation tabs**
 A: Switch on **Advanced** in the top bar. See [Basic and Advanced mode](#basic-and-advanced-mode).

@@ -88,7 +88,7 @@ _excel_export_cache: Any = _EXCEL_UNPROBED
 _PROVIDER_SDKS = {
     "OpenAI": "openai",
     "Anthropic Claude": "anthropic",
-    "Google Gemini": "google.genai",  # divergence D11: migrated off google.generativeai
+    "Google Gemini": "google.genai",
 }
 
 _provider_sdk_cache: Any = None
@@ -112,14 +112,11 @@ def _probe_provider_sdks() -> Dict[str, bool]:
 
     This one **really imports**, unlike the ``dot`` and openpyxl probes which
     use ``find_spec``. ``find_spec`` answers "is there something on the path
-    called this", which is not the same question. In a PyInstaller build of
-    ``google.generativeai`` (the package this provider used before divergence
-    D11) -- a PEP 420 namespace package -- ``find_spec`` reported it present
-    while the import itself raised, so a find_spec-based probe told the UI the
-    provider was available and the user then hit "package not installed" on
-    Test & Save. ``google.genai``, the replacement, lives under the same
-    ``google`` namespace, so the same failure mode is assumed possible here
-    too until proven otherwise on a real frozen build. A capability indicator
+    called this", which is not the same question. ``google`` is a PEP 420
+    namespace package: in a PyInstaller build ``find_spec`` can report a
+    package under it as present while the import itself raises. The UI would
+    then offer the provider and the user would meet "package not installed" on
+    Test & Save. A capability indicator
     that lies is worse than no indicator: it is the one thing the user checks
     before believing a failure is their fault.
 
@@ -375,8 +372,8 @@ class AppState:
         carries the tree.
 
         The editor can be open in two browser tabs, and each holds its own
-        copy of the document. A tab that was in the background while the
-        other one edited showed the old tree and still said "Saved". It now
+        copy of the document. A tab in the background does not see what the
+        other one edits and would go on saying "Saved" over an old tree, so it
         asks ``GET /api/revision`` when it gets the focus back and reads the
         document again when its own number is behind.
 

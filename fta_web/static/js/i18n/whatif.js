@@ -1,5 +1,5 @@
 /**
- * i18n/whatif.js -- strings for the What-if tab (F4): the banner, the Reset buttons, the
+ * i18n/whatif.js -- strings for the What-if tab: the banner, the Reset buttons, the
  * slider and its field, the table headers, the clamp, group, cutoff and incomplete notes and
  * the states. Unit labels (/h, /y, FIT), the tick labels under the slider, the multiplication
  * sign and the chip text are written in the tab itself. Reused from other catalogs, not

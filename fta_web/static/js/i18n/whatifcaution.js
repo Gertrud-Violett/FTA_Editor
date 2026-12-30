@@ -1,5 +1,5 @@
 /**
- * i18n/whatifcaution.js -- strings for the caution line of the What-if tab (feature FR, task X3):
+ * i18n/whatifcaution.js -- strings for the caution line of the What-if tab:
  * one short text per caution (a CCF group not applied at baseline, a CCF member at probability 1,
  * a CCF member above the high-q limit, a scaled standby event with a large lambda-tau, cut sets
  * limited by max order or max count), the suffix "(and N more)" and the word of the badge. The limit in the texts is filled

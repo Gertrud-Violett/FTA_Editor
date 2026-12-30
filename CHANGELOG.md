@@ -7,60 +7,165 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.9.3] - 2026-12-11
+## [1.9.3] - 2026-12-24
 
-Fixes from an independent review of 1.9.2. If you use voting gates together
-with repeated events, read the first item.
+Fixes from an independent review of 1.9.2. Some of them concern results that
+could be wrong without any warning. If you use voting gates together with
+repeated events, or imported failure rates from a spreadsheet, read the first
+two items and check those results again.
 
 ### Fixed
 
 - **A top-event probability that could be far too low, without a warning.**
   When the cut sets could not be computed (a voting gate that expands to more
-  than 20,000 combinations, the time budget, a tree deeper than about 250
-  levels), the headline fell back to the tree walk even for a tree with
-  repeated events or XOR gates, where the tree walk is not valid. In the
+  than 20,000 combinations, the time budget), the headline fell back to the
+  tree walk even for a tree with repeated events or XOR gates, where the tree walk is not valid. In the
   reviewed example the exact value is 1.0e-2 and 1.2e-4 was shown. Such a tree
-  now shows "incomplete" with the reason in the top bar, the diagram's top
-  box, Validation (`CUTSETS_TRUNCATED`), the Word report, the Excel export,
-  what-if and the command line. A tree without repeated events and XOR gates
-  keeps the tree walk, which is exact there. Results that earlier
-  releases gave for trees of this kind should be checked again.
-- The same holds while a result is not there yet: the top bar and the Node
-  Details of the top event no longer show a bare tree-walk number before the
-  first answer, while an edit is being recalculated or after a failed
-  request. They show a dash, a note and the tree-walk value labelled "not
-  confirmed". The AI context says that there is no top-event probability
-  instead of passing the tree-walk number on.
-- One rule now decides whether the top event may show a plain tree-walk
-  number: only when the tree on screen needs no cut sets (no repeated events,
-  links, transfers, XOR or applied CCF group), or when the confirmed answer
-  for this very tree says that the tree walk is the top-event probability.
-  In every other state, also for the moment after an edit, after another
-  file is opened or after the last CCF group is removed, the top bar says
-  "updating" and the Node Details and the tree row show no bare number.
-  A confirmed answer from the server always wins over the page's own
-  reading of the tree.
-- "Export events CSV" on the Report tab has a new last column,
-  `calculatedProbabilityNote`. It marks the top event's calculated
-  probability as the tree-walk value whenever the top-event probability is
-  something else. The other columns and their order are unchanged.
-- The diagram's top box shows "n/a (incomplete)" instead of the tree walk
-  when the summary fails on a tree that may need cut sets.
-- The top event's row in the tree panel marks its value as the tree-walk
-  value whenever the top-event probability is something else, with a tooltip
-  that says where the top-event probability is shown.
-- A timeout on a tree whose tree walk is exact is no longer marked as a
-  capped estimate, and a tree too deep to summarise no longer breaks the
-  diagram's top label.
-- When the summary's own cap cuts the cut sets short, the diagram's top box
-  now shows the MCUB estimate marked "(MCUB, capped)", as the top bar does,
-  instead of the unlabelled tree walk.
-- The diagram picture for "Render image" and for the Word report is taken
-  only after a value just typed in Details has been saved and the diagram has
-  been redrawn. Before, a click without Enter first could give a picture of
-  the old tree beside new tables. If the diagram cannot be brought up to date
-  within 15 seconds, no stale picture is used: Render image shows an error,
-  and the report says that its diagram was drawn by the server.
+  now shows no number and is marked incomplete, with the reason, in the top
+  bar, the diagram's top box, Validation (`CUTSETS_TRUNCATED`), the Word report, the Excel
+  export, what-if and the command line. A tree without repeated events and
+  XOR gates keeps the tree walk, which is exact there. Check again any result
+  that an earlier release gave for a tree of this kind.
+- **FMEA import could store failure rates in the wrong unit.** The unit of the
+  rate column was guessed from the header and from the size of the values, so
+  a header with a scale (`10^-6/h`, `per day`, `x10^-6 per hour` and so on)
+  could be read as plain per hour or per year, and every rate of the import
+  was then off by that scale. Now a unit is filled in only when the header is
+  made of known words and holds exactly one known unit (`/h`, `/y`, FIT, and
+  the new failures per million hours, FPMH). Otherwise you choose the unit
+  and Import waits until you do. If you imported rates from a file whose
+  header had a scale, check the stored rates.
+- **Stored uncertainty could be applied to the wrong number.** Changing an
+  event's model between a probability and a rate, or replacing its value in an
+  FMEA re-import, kept the stored median or mean, so Monte Carlo sampled the
+  old number in the new unit. The stored centre is now removed, and the
+  import result says so.
+- **A top-event number could appear before it was confirmed.** The top bar
+  and the Node Details of the top event showed a bare tree-walk number before
+  the first answer, while an edit was being recalculated, or after a failed
+  request. Now the tree walk is shown as a plain number only when the tree
+  needs no cut sets (no repeated events, links, transfers, XOR or applied
+  common-cause group) or when the answer for this very tree says it is the
+  top-event probability. Otherwise you see "updating", or a dash with the
+  tree-walk value labelled "not confirmed". The AI context says that there is
+  no top-event probability instead of passing the number on.
+- **A bare 0 where no cut set was left.** When the document's limits drop
+  every cut set, the value now reads "n/a (incomplete)" with the limits named,
+  not 0. When they drop some, it reads "MCUB, truncated" and says the true
+  value can be higher. This holds in the top bar, Details, the diagram,
+  What-if, Cut Sets, Importance, Uncertainty, the command line, the Word
+  report, Excel and the AI text. Importance and Uncertainty no longer print
+  zeros or a "sets kept" warning when none is kept, and a kept cut set whose
+  probability is 0 is no longer reported as "every cut set was left out".
+- **Grid and Add dialog read some text as other numbers.** Text with
+  superscript, subscript or circled digits (for example 0.05 with a footnote
+  mark) was read as other digits. It is refused now, and the FMEA import
+  reports such a row as invalid. A λ typed in the Grid stays in the unit it
+  was typed in even if the header unit changes before the save is sent. A
+  pasted q that the row's own model computes is accepted, and a quote mark that
+  is not closed no longer swallows the following cells.
+- **Files with odd content were read differently from what their writer
+  meant.** Events without an id no longer take the id of a later event or one
+  that a link names, so links and transfers keep pointing at the right
+  event. A node called `root` no longer collides with the top event. House
+  states written as 1, 0, "true" or "false", event kinds with spaces or other
+  case, and links written ` AND ` are read as meant. Unknown models, link
+  relations, event kinds and gate types are named in a load notice, in English
+  and Japanese. Text that cannot be saved (an unpaired surrogate) is repaired
+  and no longer makes Save fail. Numbers beyond the float range in an
+  uncertainty distribution no longer break the Monte Carlo run.
+- **Common-cause groups.** A group may keep a member that the tree lost
+  while the others are taken out; members that could not be told apart stay
+  ambiguous after saving and opening. The diagram and Word report colour the
+  members of a group by the common-cause event's FV. A group without a usable
+  id can be shown, refused and deleted. A double click on Create group makes
+  one group, quick changes of members are all kept, and Save and the exports
+  wait for group edits.
+- **AI assistant.** When a reply is cut off at the output limit, the chat
+  says so and the last suggestion of that reply is left out, because it may
+  be incomplete; Update FTA answers with a clear message instead of invalid
+  JSON. Suggestions that would silently change a derived number, add an event
+  without a probability, rename a node through a wrong id or bury a deep
+  subtree are refused. The Update FTA preview shows every kind of change per
+  node. Answered cards stay answered after a reload and Dismiss reaches the
+  server. The endpoint typed in the settings is used for every provider,
+  each request resolves its provider again, and switching provider or address
+  starts a new conversation instead of sending the old one to the new
+  recipient. The Azure example address is refused. Ids such as `P-101`, `1.1`
+  or Japanese ids work in suggestions, and a very small probability can be
+  edited. A card's text never shows a placeholder or an escape sequence.
+- **Details panel lost or mangled typing.** An entry typed while an earlier
+  save was still running is kept, also when it is the stored value typed back.
+  A refused entry (probability, vote count) stays in its box with its error,
+  also after another field saves or after Undo, and a message names the
+  field, value and node when you have already left it. An untouched box no
+  longer sends a save. The page asks before closing while the first save is
+  on its way. A language switch relabels the open panel.
+- **Other fields that changed what you typed.** Clicking into a grid cell,
+  the data-source field, or the CCF Name or Source field and leaving it
+  without typing no longer changes the stored text or marks the document
+  changed. The mission-time field follows a unit change and keeps the caret.
+  Quick changes of mode, title and date all reach the server.
+- **Value outside its range.** The Validation tab, the Word report and the
+  command line warn when a value lies outside its stored distribution, and
+  print the digits that decided it. The Uncertainty tab says when another
+  event fixes the result at 0.
+- **Reports and exports.**
+  - The diagram picture for "Render image" and the Word report is taken only
+    after a value just typed has been saved and the diagram redrawn; if that
+    takes longer than 15 seconds, Render image shows an error and the report
+    says its diagram was drawn by the server.
+  - A top event that is only the MCUB, or whose CCF gate value is unknown,
+    is marked in the events CSV, the Excel sheets, the XML export and the
+    Word report; the Word report in Japanese is Japanese in its Validation
+    table, and a section that failed says so with the reason.
+  - A backslash in a name is drawn as written and a node id that is a DOT
+    keyword is quoted. SVG and PNG exports include the edit just typed and a
+    very large diagram gives a PNG at a lower scale or a clear message.
+  - A tree that is too deep fails that file on the command line and the batch
+    goes on. A timeout on a tree whose tree walk is exact is no longer marked
+    as a capped estimate.
+- **Files and start-up.** A file that another program holds locked is
+  reported as unreadable, in Japanese too, not as "not an analysis". A failed
+  write of the recovery copy keeps the last good copy and is tried again
+  while the document is unsaved. A save onto a read-only file leaves no
+  hidden temporary copy. Starting a second copy on a fixed port that is taken
+  stops with a message, and `--port 80` works. The editor's debug mode stays
+  off whatever `FLASK_DEBUG` says. The Word report install command keeps the
+  other packages, and the build ships the licence.
+- Smaller fixes: the Uncertainty tab no longer brings back zero statistics
+  after the limits change; the first run no longer shows the "press Run"
+  hint; Traceability coverage no longer reads 100% while a node has no
+  requirement; a node id starting with a slash works in the API; the tree and
+  rename no longer misbehave during a redraw or a drag.
+
+### Changed
+
+- **FMEA import API.** `lambdaUnit` (`h`, `y`, `FIT` or `FPMH`) is now
+  required when the mapping has a rate column; it used to default to per
+  hour. Without it the answer is `400 INVALID_FIELD` with
+  `reason: "lambda_unit_missing"`. The preview's `suggestedLambdaUnit` is
+  replaced by `columnUnit` (a unit per column, only when the header makes it
+  certain), and `columnMax` is new. A re-import lists the events whose stored
+  uncertainty centre it removed in `uncertaintyReset`.
+- **Events CSV** (Report tab) has a new last column,
+  `calculatedProbabilityNote`. The other columns are unchanged.
+- **Summary and Monte Carlo results.** When no cut set is within the limits
+  and the tree walk is not valid for the tree, the summary sends `null` for the MCUB and rare-event values, and `mc` has
+  `null` statistics and an empty histogram (`{edges: [], counts: [], logBins:
+  false}`). The uncertainty answer has `cutsetsKept`. Command line `quantify`
+  prints the truncation note and exits 1 when there is no top-event value.
+- **AI API.** `POST /api/ai/chat` and `/api/ai/analyze` return
+  `replyTruncated`. `POST /api/ai/changes/dismiss` is new, and `apply` takes
+  `unticked`. The update summary lists the changed fields of each node.
+- The XML export writes marked text in `calculatedProbability` of the root
+  and the gates when the value is the MCUB or incomplete.
+- Starting on a taken fixed port is an error exit, not a second server.
+
+### Known limits
+
+- A stored uncertainty mean that lies outside its range gets no warning; only
+  a stored median is compared with the range.
 
 ### Security
 

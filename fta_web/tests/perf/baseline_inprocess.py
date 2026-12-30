@@ -1,4 +1,4 @@
-"""In-process 1.8.1 baselines (SPEC section 4, "Measurement conditions").
+"""In-process 1.8.1 baselines (the measurement conditions are below).
 
 PERF-2   engine.summary on perf_ccf_301_nogroups.json
 PERF-5   engine.summary on perf_alpha_301_nogroups.json
@@ -13,9 +13,9 @@ Run it with the release worktree's own environment, from that worktree::
 
     cd <release worktree>
     uv run --frozen --extra all --extra test python <this file> \
-        --repo . --fixtures <f-0>/fta_web/tests/fixtures --out <result.json>
+        --repo . --fixtures <feature-worktree>/fta_web/tests/fixtures --out <result.json>
 
-Nothing here imports the F0 branch's product code, and nothing is asserted:
+Nothing here imports the feature branch's product code, and nothing is asserted:
 it only measures and records every run.
 """
 import argparse

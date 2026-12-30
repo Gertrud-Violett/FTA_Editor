@@ -1,5 +1,5 @@
 /**
- * tabs/grid.js -- the Grid tab (F3): every basic event in one table.
+ * tabs/grid.js -- the Grid tab: every basic event in one table.
  *
  * One row per basic event (the same rows, in the same order, as the Quantification
  * tab's table) and the columns id, name, model, λ, T, τ, μ, q, source, tags. The
@@ -26,7 +26,7 @@
  *   summary of the last paste beside the table when the pane is wide and under the
  *   toolbar when it is narrow (see the stylesheet below).
  *
- * PASTE (FN-47, FN-50, FN-51)
+ * PASTE
  *   A paste on a cell fills from the selected cell rightwards over the visible columns
  *   and downwards over the displayed rows (grid_paste.js decides the mapping; the cells
  *   are read by the readers below, which call the fields' own parsers). One
@@ -312,7 +312,7 @@ export function mount(panel, ctx) {
   let pasting = 0; // pastes queued or running
   let lastPaste = null; // {applied, refused} | {error: {code, key, vars}} | null
   let messageState = null; // {key, vars, code} shown on the message line
-  const openJobs = new Set(); // pastes waiting on the chain (DESIGN 5.1: the revision bookkeeping)
+  const openJobs = new Set(); // pastes waiting on the chain (the revision bookkeeping)
 
   // ---- DOM (rebuilt when the ETA notice gives way to the table) -----------------------------
   let layout;
@@ -950,7 +950,6 @@ export function mount(panel, ctx) {
     const td = cellOf(nodeId, col);
     if (!rec || !td || !isEditable(rec, col)) return false;
     setSelected(nodeId, col);
-    const startText = text === undefined ? editorText(rec, col) : text;
     let input;
     if (col === 'model') {
       input = el('select', null, MODELS.map((m) => el('option', { value: m, text: modelName(m) })));
@@ -958,12 +957,16 @@ export function mount(panel, ctx) {
     } else {
       input = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false' });
       if (NUMERIC.includes(col)) input.setAttribute('inputmode', 'decimal');
-      input.value = startText;
+      input.value = editorText(rec, col);
     }
+    // What the control holds for the stored value is the baseline: a single-line input drops line
+    // breaks, and a leave without typing must not count as an edit of those.
+    const original = input.value;
+    if (col !== 'model' && text !== undefined) input.value = text;
     input.className = 'grid-input';
     setTid(input, 'grid-input');
     input.setAttribute('aria-label', t('grid.editLabel', { column: colLabel(col), name: rec.node.name || rec.id }));
-    editor = { nodeId, col, td, input, original: editorText(rec, col), shown: td.textContent, errorEl: null, errorRow: null };
+    editor = { nodeId, col, td, input, original, shown: td.textContent, errorEl: null, errorRow: null };
     td.classList.add('is-editing');
     td.removeAttribute('title');
     td.textContent = '';
@@ -971,7 +974,11 @@ export function mount(panel, ctx) {
     input.addEventListener('keydown', onEditorKey);
     input.addEventListener('blur', onEditorBlur);
     input.addEventListener('input', onEditorInput);
-    if (col === 'model') input.addEventListener('change', onEditorChange);
+    if (col === 'model') {
+      input.addEventListener('keydown', onModelKey);
+      input.addEventListener('pointerdown', onModelPointer);
+      input.addEventListener('change', onEditorChange);
+    }
     input.focus();
     if (input.select && col !== 'model') input.select();
     if (error) showEditorError(error);
@@ -1116,15 +1123,23 @@ export function mount(panel, ctx) {
 
   /** One PATCH per edit (one undo step), in the order typed. */
   function send(nodeId, col, value, typed) {
+    // Built now: a λ typed in the unit of the moment must not be read in a unit chosen while an earlier write runs.
+    const body = buildPatch(col, value);
+    const sentUnit = lambdaUnit;
     return queue(async () => {
       try {
-        const res = await ctx.api.patch('/nodes/' + encodeURIComponent(nodeId), buildPatch(col, value));
+        const res = await ctx.api.patch('/nodes/' + encodeURIComponent(nodeId), body);
         noteOwnWrite(res);
         ctx.store.applyMutation(res);
         if (!editor) revealSelected();
       } catch (err) {
         const message = err && err.message ? err.message : String(err);
-        if (!openEditor(nodeId, col, { text: typed, error: message })) {
+        // A panel that is not shown cannot keep the editor open for the refusal: it is reported instead.
+        // A refused λ is typed again in the unit now shown, so Enter on it stores what was typed first.
+        const again = col === 'lambda' && value !== null && sentUnit !== lambdaUnit
+          ? String(Number((value / LAMBDA_UNITS[sentUnit] * LAMBDA_UNITS[lambdaUnit]).toPrecision(12)))
+          : typed;
+        if (!active || !openEditor(nodeId, col, { text: again, error: message })) {
           reportError(ctx, new Error(t('grid.err.save', { error: message })));
         }
       }
@@ -1163,7 +1178,27 @@ export function mount(panel, ctx) {
     commitEditor();
   }
 
+  /** Keys that move the choice of a closed list (arrows, Home, End, Page keys, type-ahead letters; Space opens the list). */
+  function movesChoice(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return false;
+    return /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/.test(event.key) || (event.key.length === 1 && event.key !== ' ');
+  }
+
+  function onModelKey(event) {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (editor) editor.keyChoice = movesChoice(event);
+  }
+
+  function onModelPointer() {
+    if (editor) editor.keyChoice = false;
+  }
+
+  /**
+   * A choice made with the pointer is saved at once. One made with the keyboard on the closed list only
+   * moves the choice: Enter or leaving the cell saves it and Escape cancels it, as in every other cell.
+   */
   function onEditorChange() {
+    if (editor && editor.keyChoice) return;
     if (commitEditor()) focusSelected();
   }
 
@@ -1199,7 +1234,7 @@ export function mount(panel, ctx) {
     else if (rect.bottom > box.bottom) scrollEl.scrollTop += rect.bottom - box.bottom;
   }
 
-  /** The readers of the pasted cells: the fields' own parsers (FN-46); λ is divided by the header unit (FN-51). */
+  /** The readers of the pasted cells: the fields' own parsers; λ is divided by the header unit. */
   function buildReaders() {
     const asText = (text) => ({ ok: true, value: text });
     const number = (col, factor) => (text) => {
@@ -1355,7 +1390,7 @@ export function mount(panel, ctx) {
 
   /**
    * An answer to one of the grid's own writes (an edit or a paste): a paste still waiting must
-   * have seen exactly this revision come from it (DESIGN 5.1). Any other revision is a change
+   * have seen exactly this revision come from it. Any other revision is a change
    * the grid has not drawn, so that paste is marked foreign and is sent with the revision it was
    * built on, which the server answers with 409.
    */

@@ -1,5 +1,5 @@
 """
-FMEA spreadsheet import (1.7, workstream C).
+FMEA spreadsheet import.
 
 Three plain functions, no Flask and no AppState, so they are testable on a
 bare dict tree and reusable from the CLI:
@@ -15,12 +15,12 @@ bare dict tree and reusable from the CLI:
     ``{field: column}`` for the import fields (see :data:`FIELDS`), guessed
     from English and Japanese header keywords. A column is used at most once.
 
-``suggest_lambda_unit(column, values=None, delimiter=None)``
-    ``FIT``/``y``/``h`` for the λ column: the unit its header names, else
-    guessed from the magnitude of its values (median >= 1: FIT; 1e-3..1: /y).
+``header_lambda_unit(column)``
+    ``h``/``y``/``FIT``/``FPMH`` when the λ header spells exactly one unit and
+    nothing that could scale the value, else None. A unit is never guessed.
 
 ``apply_import(tree, rows, mapping, parent_id, occurrence_table, source_label,
-update=True, lambda_unit="h", columns=None, row_numbers=None, delimiter=None)``
+update=True, lambda_unit=None, columns=None, row_numbers=None, delimiter=None)``
     Mutates ``tree`` (the root node dict) and returns
     ``{created: [ids], updated: [ids], unchanged: [ids], skipped: [{row,
     fmeaId, reason, field, value, message}], notInSheet: [{id, name,
@@ -50,7 +50,9 @@ Import rules
   (or whichever of the two is present, else the key).
 * **Quantification**, in order of preference:
   1. a λ column -> ``quant = {model: rate, lambda}`` with λ converted to per
-     hour (``lambda_unit`` ``h``; ``y`` divides by 8760; ``FIT`` is 1e-9/h);
+     hour (``lambda_unit`` ``h``; ``y`` divides by 8760; ``FIT`` is 1e-9/h;
+     ``FPMH`` is failures per million hours, 1e-6/h); the unit is required
+     when a λ column is mapped and is never assumed (``lambda_unit_missing``);
   2. an occurrence rank -> ``quant.model = fixed`` and ``probability =
      occurrence_table[str(rank)]``;
   3. neither -> a new event keeps probability 1.0 and is marked
@@ -79,7 +81,6 @@ import datetime as _dt
 import io
 import math
 import re
-import statistics
 import unicodedata
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -104,8 +105,9 @@ FIELDS = (
 )
 
 #: unit -> divisor giving per-hour (divided, not multiplied by 1e-9, so
-#: 1000 FIT is exactly 1e-06 rather than 1.0000000000000002e-06).
-LAMBDA_UNITS = {"h": 1.0, "y": 8760.0, "FIT": 1e9}
+#: 1000 FIT is exactly 1e-06 rather than 1.0000000000000002e-06). FPMH is
+#: failures per million hours.
+LAMBDA_UNITS = {"h": 1.0, "y": 8760.0, "FIT": 1e9, "FPMH": 1e6}
 
 #: The encodings a CSV is read in (see :func:`_decode`: UTF-16/32 only with a
 #: byte-order mark; cp932 first for text with kana, else only when cp1252
@@ -270,7 +272,11 @@ def _read_csv(path: Path) -> Dict[str, Any]:
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=CSV_DELIMITERS)
         delimiter = dialect.delimiter
-        reader = csv.reader(io.StringIO(text, newline=""), dialect)
+        # The sniffer reports doublequote=False when no doubled quote is in its
+        # sample or its pattern cannot match one around the delimiter; a doubled
+        # quote is how every spreadsheet escapes a quote inside a quoted cell,
+        # so it is always read as one, or the row splits at the comma inside it.
+        reader = csv.reader(io.StringIO(text, newline=""), dialect, doublequote=True)
     except csv.Error:
         # The sniffer wants the same count on ~90 % of the lines, so a short
         # or ragged file (trailing ';' on the data rows, empty trailing
@@ -309,8 +315,8 @@ def _read_xlsx(path: Path, sheet: Optional[str]) -> Dict[str, Any]:
         raise FmeaImportError("'%s' is not a readable .xlsx workbook." % path.name,
                               "unreadable") from exc
     try:
-        # Worksheets only: a chart sheet has no cells (and, as the first
-        # sheet, was the default -- AttributeError, a 500 on preview).
+        # Worksheets only: a chart sheet has no cells and
+        # cannot be read as a table.
         names = [ws.title for ws in book.worksheets]
         if not names:
             raise FmeaImportError("'%s' has no sheets." % path.name, "no_sheets")
@@ -481,68 +487,145 @@ def suggest_mapping(columns: Sequence[Any]) -> Dict[str, str]:
     return {field: mapping[field] for field in FIELDS if field in mapping}
 
 
-_UNIT_YEAR = re.compile(r"/\s*(y|yr|year)\b|per[ -]?year|/年|年")
-_UNIT_HOUR = re.compile(r"/\s*(h|hr|hour)\b|per[ -]?hour|/時|時間")
+#: Superscript signs and digits, read as ``^`` plus the plain characters before NFKC
+#: would fold ``10⁹`` into ``109``.
+_SUPERSCRIPT_RUN = re.compile("[\u2070\u00b9\u00b2\u00b3\u2074-\u2079\u207a\u207b]+")
+_SUPERSCRIPT_CHARS = str.maketrans({
+    "\u2070": "0", "\u00b9": "1", "\u00b2": "2", "\u00b3": "3", "\u2074": "4",
+    "\u2075": "5", "\u2076": "6", "\u2077": "7", "\u2078": "8", "\u2079": "9",
+    "\u207a": "+", "\u207b": "-",
+})
+_DASHES = str.maketrans({"\u2212": "-", "\u2010": "-", "\u2011": "-", "\u2012": "-",
+                         "\u2013": "-", "\u2014": "-", "\ufe63": "-"})
 
-#: A median λ at or above this is almost certainly FIT (1 FIT = 1e-9/h: a
-#: per-hour rate of 1 means an MTBF of one hour).
-FIT_MEDIAN_THRESHOLD = 1.0
-#: ... and at or above this (but below 1) most likely per year: 1e-3..1 /y is
-#: the normal component range, while 1e-3..1 /h is an MTBF of 1 h..1000 h.
-YEAR_MEDIAN_THRESHOLD = 1e-3
+
+def _clean_header(column: Any) -> str:
+    """The header with superscripts read as ``^n``, NFKC, lower case, underscores as
+    spaces, and thousands separators, spaces and brackets around an exponent removed."""
+    text = _SUPERSCRIPT_RUN.sub(
+        lambda m: "^" + m.group(0).translate(_SUPERSCRIPT_CHARS), str(column or ""))
+    text = unicodedata.normalize("NFKC", text).lower().translate(_DASHES).replace("_", " ")
+    text = text.replace("**", "^")
+    text = re.sub(r"\^\s*[\{\(\[]\s*([+-]?)\s*(\d+)\s*[\}\)\]]", r"^\1\2", text)
+    previous = None
+    while previous != text:
+        previous = text
+        text = re.sub(r"(?<=\d)[, ](?=\d{3}(?!\d))", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+#: A number as ``%g`` writes it, so that ``10^-6``, ``1E-06``, ``1.0e-6`` and ``0.000001``
+#: are one spelling.
+_NUMBER = re.compile(r"10\^([+-]?\d+)|(?<![\d.^])(\d+(?:\.\d+)?)(?:e([+-]?\d+))?")
+
+
+def _canonical(text: str) -> str:
+    """``text`` without spaces and with every number written the same way."""
+    def number(m: "re.Match[str]") -> str:
+        if m.group(1) is not None:
+            return "%g" % float("1e" + m.group(1))
+        return "%g" % float(m.group(2) + "e" + (m.group(3) or "0"))
+    return _NUMBER.sub(number, re.sub(r"\s+", "", text))
+
+
+_QUALIFIERS = ("operating", "operation", "flight", "device", "device-", "unit-", "part",
+               "\u904b\u8ee2", "\u7a3c\u50cd", "\u4f5c\u52d5", "\u98db\u884c")
+_HOURS = ("h", "hr", "hrs", "hour", "hours", "\u6642\u9593", "\u6642") + tuple(
+    q + t for q in _QUALIFIERS for t in ("hour", "hours", "\u6642\u9593"))
+_PER = ("\u3042\u305f\u308a", "\u5f53\u305f\u308a", "\u5f53\u308a")
+_YEARS = ("y", "yr", "yrs", "year", "years", "a", "annum", "\u5e74")
+_LEAD = ("", "1", "failures", "failure", "fails", "fail.", "\u6545\u969c", "\u6545\u969c\u6570",
+         "\u6545\u969c\u4ef6\u6570", "\u4ef6", "\u56de")
+_SIGNS = ("", "x", "\u00d7", "*", "\u00b7")
+#: Failures per this many hours: the number as ``%g`` writes it, or as a word.
+_COUNTS = {"FPMH": ("1e+06", "million", "100\u4e07", "\u767e\u4e07"),
+           "FIT": ("1e+09", "billion", "10\u5104", "\u5341\u5104")}
+_SCALES = {"FPMH": "1e-06", "FIT": "1e-09"}
+
+
+def _unit_spellings() -> Dict[str, str]:
+    """Every complete spelling of a unit, canonical, mapped to ``h``, ``y``, ``FPMH`` or
+    ``FIT``: a rate per one time unit, that rate times 1e-6 or 1e-9 (the scale before or
+    after the base, with a multiplication sign or none), failures per a million or a
+    billion hours, and the names FPMH and FIT."""
+    spellings: Dict[str, str] = {}
+
+    def per_one(tokens: Sequence[str]) -> List[str]:
+        forms = []
+        for t in tokens:
+            forms += [t + "^-1", "\u6bce" + t]
+            forms += [one + t + per for one in ("", "1") for per in _PER]
+            forms += [lead + sep + t for lead in _LEAD for sep in ("/", "per")]
+        return forms
+
+    for unit, tokens in (("h", _HOURS), ("y", _YEARS)):
+        for form in per_one(tokens):
+            spellings[form] = unit
+    for unit, scale in _SCALES.items():
+        for form in per_one(_HOURS):
+            for sign in _SIGNS:
+                for joined in (sign + scale + form, scale + sign + form, form + sign + scale):
+                    spellings[joined] = unit
+    for unit, counts in _COUNTS.items():
+        for count in counts:
+            for t in _HOURS:
+                spellings[count + t] = unit
+                for per in _PER:
+                    spellings[count + t + per] = unit
+                for lead in _LEAD:
+                    for sep in ("/", "per"):
+                        spellings[lead + sep + count + t] = unit
+    for name in ("fpmh",):
+        spellings[name] = "FPMH"
+    for name in ("fit", "fits", "failuresintime", "failureintime"):
+        spellings[name] = "FIT"
+        for each in ("device", "part", "unit", "component", "item", "piece", "\u500b"):
+            spellings[name + "/" + each] = spellings[name + "per" + each] = "FIT"
+    return spellings
+
+
+_SPELLINGS: Dict[str, str] = {}
+_BRACKET = re.compile(r"\(([^()]*)\)|\[([^\[\]]*)\]")
+#: The words a failure-rate header may hold beside its unit. None of them changes the size
+#: of a value; any other word, and any digit, leaves the unit to the user.
+_PLAIN_WORD = (
+    r"(?:(?:\u03bb|lambda)(?: ?(?:du|dd|sd|su)|[bpsd])?|failure|hazard|rates?|values?|units?|in|of|the"
+    r"|total|base|basic|predicted|estimated|component|item|part|device|system|ausfallrate"
+    r"|\u6545\u969c\u7387|\u6545\u969c|\u5024|\u5358\u4f4d|\u90e8\u54c1|\u6a5f\u5668|\u306e)(?![a-z])")
+_NAME = re.compile(r"^(?:%s[\s:=,;-]*)+" % _PLAIN_WORD)
+_NAME_AFTER = re.compile(r"(?:\s+%s)+$" % _PLAIN_WORD)
+_ONLY_PLAIN = re.compile(r"(?:%s|[\s:=,;/()\[\]-])*" % _PLAIN_WORD)
+
+
+def _unit_of(text: str) -> Optional[str]:
+    """The unit ``text`` spells completely, else None."""
+    if not _SPELLINGS:
+        _SPELLINGS.update(_unit_spellings())
+    return _SPELLINGS.get(_canonical(text))
+
+
+def _without_name(text: str) -> str:
+    return _NAME_AFTER.sub("", _NAME.sub("", text.strip()))
 
 
 def header_lambda_unit(column: Any) -> Optional[str]:
-    """``FIT``/``y``/``h`` when the λ header names its unit (``λ (FIT)``,
-    ``故障率 [/年]``, ``rate per hour``), else None."""
-    text = _norm(column)
-    if _word("fit").search(text):
-        return "FIT"
-    if _UNIT_YEAR.search(text):
-        return "y"
-    if _UNIT_HOUR.search(text):
-        return "h"
-    return None
+    """``h``, ``y``, ``FIT`` or ``FPMH`` when the λ header is made of known words and
+    exactly one known unit, else None: the unit is never guessed.
 
-
-def suggest_lambda_unit(column: Any, values: Optional[Iterable[Any]] = None,
-                        delimiter: Optional[str] = None) -> str:
-    """``FIT``/``y``/``h`` for a λ column.
-
-    A unit named in the header wins. Otherwise the magnitude of the column's
-    values decides: a median of 1 or more is FIT, 1e-3 up to 1 is per year,
-    anything smaller per hour. Importing FIT values as per-hour rates makes
-    every such event certain (q = 1), so guessing from the numbers is much
-    safer than always defaulting to ``/h``. ``delimiter`` is the table's
-    (``read_table``): values are read as :func:`apply_import` reads them.
-    """
-    unit = header_lambda_unit(column)
-    if unit is not None:
-        return unit
-    numbers = []
-    for value in values or ():
-        try:
-            number = _number(value, delimiter == ",")
-        except (TypeError, ValueError):
-            continue
-        if number is not None and number >= 0:
-            numbers.append(number)
-    if numbers:
-        median = statistics.median(numbers)
-        if median >= FIT_MEDIAN_THRESHOLD:
-            return "FIT"
-        if median >= YEAR_MEDIAN_THRESHOLD:
-            return "y"
-    return "h"
-
-
-def column_values(table: Dict[str, Any], column: Any) -> List[Any]:
-    """Every row's cell in ``column`` (a header of ``table``)."""
-    columns = list(table.get("columns") or [])
-    if column not in columns:
-        return []
-    index = columns.index(column)
-    return [row[index] if index < len(row) else None for row in table.get("rows") or []]
+    The unit is the text of a bracket (``λ (10^-6/h)``) or, when no bracket holds one,
+    what is left of the header without the column's name (``failure rate 1E-6 per hour``).
+    A header with anything else in it is not read, because a note, a number or an unknown
+    word can change what the values mean."""
+    text = _clean_header(column).translate({0x3010: "[", 0x3011: "]"})
+    units, rest = set(), text
+    for m in reversed(list(_BRACKET.finditer(text))):
+        unit = _unit_of(_without_name(m.group(1) or m.group(2) or ""))
+        if unit:
+            units.add(unit)
+            rest = rest[:m.start()] + " " + rest[m.end():]
+    if not units:
+        return _unit_of(_without_name(text))
+    return units.pop() if len(units) == 1 and _ONLY_PLAIN.fullmatch(rest) else None
 
 
 # ---- value parsing ---------------------------------------------------------------
@@ -566,7 +649,7 @@ def _text(value: Any) -> str:
 
 
 #: '1.200,5', '-12.345.678,9e-3': dots grouping thousands before a decimal
-#: comma (European number formats). Read as 1.2005 before, with the commas
+#: comma (European number formats). Read as 1.2005 by a plain float parse, with the commas
 #: simply dropped -- a FIT value 1000 times too small.
 _EU_GROUPED = re.compile(r"[+-]?\d{1,3}(?:\.\d{3})+,\d+(?:[eE][+-]?\d+)?$")
 
@@ -578,9 +661,18 @@ _EU_GROUPED = re.compile(r"[+-]?\d{1,3}(?:\.\d{3})+,\d+(?:[eE][+-]?\d+)?$")
 _COMMA_GROUPED = re.compile(r"[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$")
 
 
+#: Superscript, subscript, circled and other enclosed digits. NFKC would turn
+#: them into ordinary digits and so into a different number; full-width digits
+#: are meant to be read and are not listed.
+_MARKED_DIGITS = re.compile(
+    "[\u00b2\u00b3\u00b9\u2070-\u209f\u2460-\u24ff\u2776-\u2793"
+    "\u3251-\u325f\u32b1-\u32bf\U0001f100-\U0001f10a]")
+
+
 def _number(value: Any, comma_groups: bool = False) -> Optional[float]:
     """A float from a cell, tolerating '1,5', '1.200,5' and '1.2E-06' (and
-    '1,200' as 1200 with ``comma_groups``). None when blank."""
+    '1,200' as 1200 with ``comma_groups``). None when blank. Text holding
+    superscript, subscript or circled digits is refused (ValueError)."""
     if value is None or value == "":
         return None
     if isinstance(value, bool):
@@ -588,6 +680,8 @@ def _number(value: Any, comma_groups: bool = False) -> Optional[float]:
     if isinstance(value, (int, float)):
         number = float(value)
     else:
+        if _MARKED_DIGITS.search(str(value)):
+            raise ValueError(value)
         text = unicodedata.normalize("NFKC", str(value)).strip().replace(" ", "")
         if not text:
             return None
@@ -616,6 +710,26 @@ def _rank(value: Any, field: str, comma_groups: bool = False) -> Optional[int]:
         raise _RowError("invalidRank", field, value,
                         "'%s' must be an integer rank from 1 to 10." % field)
     return int(number)
+
+
+def column_maxima(table: Dict[str, Any]) -> Dict[str, float]:
+    """``{column: largest positive number}`` for each column of ``table``, with
+    every cell read as :func:`apply_import` reads it (a quoted '1,200' of a
+    comma-delimited file is 1200). Columns without such a number are left out."""
+    comma_groups = table.get("delimiter") == ","
+    found: Dict[str, float] = {}
+    for index, column in enumerate(table.get("columns") or []):
+        best = None
+        for row in table.get("rows") or []:
+            try:
+                number = _number(row[index] if index < len(row) else None, comma_groups)
+            except (TypeError, ValueError):
+                continue
+            if number is not None and number > 0 and (best is None or number > best):
+                best = number
+        if best is not None:
+            found[str(column)] = best
+    return found
 
 
 def _parse_row(get, lambda_divisor: float, comma_groups: bool = False) -> Dict[str, Any]:
@@ -757,7 +871,10 @@ def _fmea_block(values: Dict[str, Any], key: str, source: str, mapped: Iterable[
 
 def _apply_values(node: Dict[str, Any], values: Dict[str, Any], key: str,
                   table: Dict[str, Any], source: str, created: bool,
-                  mapped: Iterable[str] = FIELDS) -> None:
+                  mapped: Iterable[str] = FIELDS) -> bool:
+    """Apply one row to ``node``. True when the row removed the node's
+    uncertainty centre (``unc.median`` / ``unc.mean``): it is a value of the
+    main parameter the row replaced, so keeping it would sample the old value."""
     mapped = set(mapped)
     node["fmea"] = _fmea_block(values, key, source, mapped,
                                None if created else node.get("fmea"))
@@ -767,7 +884,8 @@ def _apply_values(node: Dict[str, Any], values: Dict[str, Any], key: str,
         node["name"] = _node_name(node["fmea"].get("item"), node["fmea"].get("mode"), key)
 
     if not _quantifiable(node):
-        return
+        return False
+    centre_dropped = False
     quant_patch: Optional[Dict[str, Any]] = None
     probability: Optional[float] = None
     if values["lambda"] is not None:
@@ -781,7 +899,20 @@ def _apply_values(node: Dict[str, Any], values: Dict[str, Any], key: str,
 
     if quant_patch is not None:
         validated = node_schema.validate_quant(quant_patch) or {}
-        node["quant"] = node_schema.merge_partial(node.get("quant"), validated)
+        old_quant = node.get("quant")
+        old_value = (old_quant.get("lambda") if isinstance(old_quant, dict)
+                     else None) if probability is None else node.get("probability")
+        node["quant"] = node_schema.merge_quant(old_quant, validated)
+        had_centre = any(isinstance(old_quant, dict) and isinstance(old_quant.get("unc"), dict)
+                         and old_quant["unc"].get(k) is not None for k in node_schema.UNC_CENTRES)
+        centre_dropped = had_centre and not any(
+            (node["quant"].get("unc") or {}).get(k) is not None for k in node_schema.UNC_CENTRES)
+        new_value = validated.get("lambda") if probability is None else probability
+        if not created and had_centre and not centre_dropped and old_value != new_value:
+            node_schema.drop_uncertainty_centre(node["quant"])
+            if not node["quant"]:
+                node.pop("quant")
+            centre_dropped = True
         if probability is not None:
             node["probability"] = probability
         if str(node.get("eventKind") or "") == "undeveloped":
@@ -789,6 +920,7 @@ def _apply_values(node: Dict[str, Any], values: Dict[str, Any], key: str,
     elif created:
         node["probability"] = 1.0
         node["eventKind"] = "undeveloped"
+    return centre_dropped
 
 
 def _prepare_parent(parent: Dict[str, Any]) -> None:
@@ -809,7 +941,7 @@ def apply_import(
     occurrence_table: Optional[Dict[str, Any]],
     source_label: str = "",
     update: bool = True,
-    lambda_unit: str = "h",
+    lambda_unit: Optional[str] = None,
     columns: Optional[Sequence[str]] = None,
     row_numbers: Optional[Sequence[int]] = None,
     delimiter: Optional[str] = None,
@@ -824,8 +956,8 @@ def apply_import(
     """
     if not isinstance(tree, dict):
         raise FmeaImportError("There is no tree to import into.", "no_tree")
-    if lambda_unit not in LAMBDA_UNITS:
-        raise FmeaImportError("'lambdaUnit' must be one of h, y, FIT.", "lambda_unit",
+    if lambda_unit is not None and lambda_unit not in LAMBDA_UNITS:
+        raise FmeaImportError("'lambdaUnit' must be one of h, y, FIT, FPMH.", "lambda_unit",
                               field="lambdaUnit")
     mapping = {
         str(field): str(column)
@@ -856,10 +988,15 @@ def apply_import(
         if isinstance(fmea, dict) and fmea.get("id") not in (None, ""):
             by_key.setdefault(str(fmea["id"]), node)
 
-    factor = LAMBDA_UNITS[lambda_unit]
+    if "lambda" in mapping and lambda_unit is None:
+        raise FmeaImportError("Choose the unit of the λ column ('lambdaUnit': h, y, FIT or "
+                              "FPMH); it is not assumed.", "lambda_unit_missing",
+                              field="lambdaUnit")
+    factor = LAMBDA_UNITS[lambda_unit] if lambda_unit else 1.0
     comma_groups = delimiter == ","
     table = occurrence_table or {}
-    result: Dict[str, Any] = {"created": [], "updated": [], "unchanged": [], "skipped": []}
+    result: Dict[str, Any] = {"created": [], "updated": [], "unchanged": [], "skipped": [],
+                              "uncertaintyReset": []}
     seen = set()
 
     # New ids: next_child_id for the first (the desktop rule), then the same
@@ -946,8 +1083,9 @@ def apply_import(
                 })
                 continue
             before = repr(sorted((k, repr(v)) for k, v in existing.items() if k != "children"))
-            _apply_values(existing, values, key, table, source_label, created=False,
-                          mapped=mapping)
+            if _apply_values(existing, values, key, table, source_label, created=False,
+                             mapped=mapping):
+                result["uncertaintyReset"].append(str(existing.get("id")))
             after = repr(sorted((k, repr(v)) for k, v in existing.items() if k != "children"))
             bucket = "updated" if before != after else "unchanged"
             result[bucket].append(str(existing.get("id")))
@@ -1002,8 +1140,7 @@ __all__ = [
     "openpyxl_available",
     "read_table",
     "rows_as_dicts",
-    "column_values",
+    "column_maxima",
     "header_lambda_unit",
-    "suggest_lambda_unit",
     "suggest_mapping",
 ]

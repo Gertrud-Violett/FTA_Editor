@@ -1,5 +1,5 @@
 /**
- * tabs/trace.js -- the Traceability tab (1.7, workstream C).
+ * tabs/trace.js -- the Traceability tab.
  *
  * One table row per node (pre-order): id, name, and the six `trace` fields
  * (requirementId, testRef, owner, status, evidence, tags), edited in place.
@@ -221,7 +221,14 @@ export function mount(panel, ctx) {
     const approved = records.filter((r) => r.status === 'approved').length;
     const share = total ? (req / total) * 100 : 0;
     // One decimal below 10 % so a single traced node in a big tree is not "0%".
-    const pct = total ? (share > 0 && share < 10 ? share.toFixed(1) : String(Math.round(share))) + '%' : '—';
+    // 100% only when every node has a requirement: a share of 99.5 or more with one
+    // missing is cut down (not rounded up) to one decimal below 100.
+    let pct = '—';
+    if (total) {
+      if (share > 0 && share < 10) pct = share.toFixed(1) + '%';
+      else if (req < total && share >= 99.5) pct = Math.min(99.9, Math.floor(share * 10) / 10).toFixed(1) + '%';
+      else pct = String(Math.round(share)) + '%';
+    }
     summary.textContent = t('trace.coverage', { req, approved, total, pct });
     shown.textContent = t('trace.shown', { n: visible.length, total });
   }
@@ -321,9 +328,13 @@ export function mount(panel, ctx) {
     let original;
     if (field === 'status') {
       original = rec.status;
+      // A status the app does not know (from another tool) gets its own option, so
+      // leaving the cell untouched does not read as a change to "not set".
+      const unknown = original && !TRACE_STATUS.includes(original) ? [el('option', { value: original, text: original })] : [];
       input = el('select', { class: 'trace-cell-select' }, [
         el('option', { value: '', text: t('trace.status.unset') }),
         ...TRACE_STATUS.map((s) => el('option', { value: s, text: t('trace.status.' + s) })),
+        ...unknown,
       ]);
       input.value = original;
     } else {
@@ -336,6 +347,9 @@ export function mount(panel, ctx) {
         placeholder: field === 'tags' ? t('trace.tagsPlaceholder') : null,
       });
       input.value = original;
+      // The comparison baseline is what the control holds: a single-line input
+      // drops line breaks, and that alone is not an edit.
+      original = input.value;
     }
     input.setAttribute('aria-label', td.getAttribute('aria-label') || field);
     editor = { td, id: nodeId, field, original, input };

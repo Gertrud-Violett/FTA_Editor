@@ -1,4 +1,4 @@
-// Final-review fixes (feature FR, task X4), in a real browser.
+// Browser checks of the What-if screenshots and the cross-tab fixes.
 //   node s_finalfix.js <url> <label> <root>
 //
 // Case ccf_undo   The marks of a selected CCF group follow its member list through Undo and Redo.
@@ -14,7 +14,7 @@
 // Case ccf_collapse  With a group selected the user closes G2 (no member's ancestor) and G1 (the members' branch); a rename and a
 //                 beta edit (no change of the member list) must leave both closed. (Only the member's own branch reopens
 //                 on the current tree: revealAll opens ancestors of the marked ids, never another branch.)
-// Case whatif_shots  Two evidence shots of the What-if tab (F4-ui-1 advice), default pane 1100 x 800, light theme:
+// Case whatif_shots  Two evidence shots of the What-if tab, default pane 1100 x 800, light theme:
 //                 finalfix-whatif-nofactors (no factor set) and finalfix-whatif-afterreset (a factor, then Reset all). They
 //                 are not decoration: the states they show are asserted (banner absent, data-factors 0, the what-if top
 //                 event equal to the baseline and to the headline, the picker focused after Reset all).

@@ -1,0 +1,511 @@
+Failure rate of pump 2 (1/h)|h
+λ MIL-HDBK-217F FPMH|FPMH
+FIT (60% UCL)|FIT
+故障率 λ [1/時間] @25℃|h
+Failure rate|none
+Failure rate λ (1/h)|h
+Failure rate λ [h-1]|h
+λ [h^-1]|h
+λ [h⁻¹]|h
+λ (hr⁻¹)|h
+λ in 1/h|h
+λ, 1/h|h
+λ_1/h|h
+lambda_per_hour|h
+lambda_h|none
+lambda_FIT|FIT
+lambda_fpmh|FPMH
+FailureRate_FIT|FIT
+failure_rate_per_year|y
+λ (/h) Telcordia SR-332|h
+λ (/h) [MIL-HDBK-217F]|h
+λ (/h) IEC 61508|h
+λ (/h) IEC 61508-2:2010|h
+λ (/h), IEC/TR 62380|h
+λ FIT (IEC/TR 62380)|FIT
+λ FIT (IEC TR 62380)|FIT
+λ FIT ISO 26262|FIT
+λ FIT SN 29500|FIT
+λ (FIT) @ 55°C|FIT
+λ (FIT) at 55 °C|FIT
+λ (FIT, 55℃)|FIT
+λ (FIT) 90% CL|FIT
+λ (FIT) 60 % confidence|FIT
+λ (FIT per device)|FIT
+λ (FIT/device)|FIT
+λ (FIT/part)|FIT
+λ (FIT/Mbit)|unsup
+λ [FIT/unit]|FIT
+Failure rate/unit (FIT)|FIT
+Failure rate/part (1/h)|h
+Failure rate per item (1/h)|h
+Failure rate per component (/h)|h
+Failure rate per unit [FIT]|FIT
+Failure rate / Ausfallrate (1/h)|h
+Failure rate/故障率 (FIT)|FIT
+故障率/Failure rate (FIT)|FIT
+故障率/λ (/h)|h
+λ/故障率 (1/h)|h
+Failure rate (FIT) / note|FIT
+Failure rate (FIT) w/ derating|FIT
+Failure rate (FIT) and/or estimate|FIT
+Failure rate (1/h) incl. start-up|h
+Failure rate (1/h) from operations data|h
+Failure rate (1/h) after 2 years|h
+Failure rate (1/h, year 1)|h
+Failure rate (FIT, 2023 data)|FIT
+Failure rate (FIT) FY2023|FIT
+Failure rate 2023 (1/h)|h
+Failure rate (1/h) 2023/04|h
+Failure rate (1/h) 12/2023|h
+Failure rate (1/h) 2023-04-01|h
+Failure rate (FIT) rev.3|FIT
+Failure rate (FIT) v1.2|FIT
+Failure rate (FIT) Rev 2/3|FIT
+Failure rate v2 [/h]|h
+Failure rate #2 (/h)|h
+Failure rate, valve V-101 (/h)|h
+Failure rate, valve 10-2 (/h)|h
+Failure rate E2 (/h)|h
+Failure rate Unit E-101 (/h)|h
+Failure rate P-6 (/h)|h
+Failure rate of motor M1 per hour|h
+Failure rate of 2 pumps (1/h)|h
+Failure rate 24/7 operation (1/h)|h
+Failure rate 24 V (1/h)|h
+Failure rate (1/h) x 2|unsup
+Failure rate 1oo2 (1/h)|h
+Failure rate (1/h) 2oo3|h
+Failure rate (1/h) (8760 h/year)|h
+Failure rate (1/h) T=8760h|h
+Failure rate [1/h] (mission 10 years)|h
+Failure rate (per operating hour)|h
+Failure rate per flight hour|h
+Failure rate (/FH)|h
+Failure rate (/flight hour)|h
+Failure rate per million flight hours|FPMH
+Failures per million operating hours|FPMH
+Failures per million device hours|FPMH
+Failures per million unit-hours|FPMH
+Failures per 10^6 operating hours|FPMH
+Failures per 10⁶ part hours|FPMH
+failures per hour of operation|h
+failures/hour|h
+failures/year|y
+failures/yr/unit|y
+events/year|y
+occurrences per year|y
+Frequency (/year)|y
+Frequency (per yr)|y
+λ (per annum)|y
+λ [a^-1]|y
+λ [a⁻¹]|y
+λ [1/a]|y
+Annual failure rate|y
+Annual failure rate (AFR)|y
+AFR (%/year)|unsup
+λ (%/year)|unsup
+λ (%/1000 h)|unsup
+λ (% per 1000 hours)|unsup
+λ (% / yr)|unsup
+Hourly failure rate|h
+λ per hr|h
+λ per h|h
+λ [per hour]|h
+λ (hour)|h
+λ (hours)|h
+λ (failures/h)|h
+λ (failures / hour)|h
+λ (fail./h)|h
+λ (f/h)|h
+λ (1/hour)|h
+λ (1/Hour)|h
+λ (1/Hr)|h
+λ (1/hrs)|h
+λ (1 / h)|h
+λ (h)|h
+λ [H]|h
+λ (1/h)×10^-6|FPMH
+λ (×10^-6 1/h)|FPMH
+λ (x 1E-6 /h)|FPMH
+λ x10-6 /h|FPMH
+λ (10-6/h)|FPMH
+λ (10-9 /h)|FIT
+λ [10^-6 h^-1]|FPMH
+λ [10⁻⁶ h⁻¹]|FPMH
+λ [10⁻⁹ h⁻¹]|FIT
+λ [10^-6·h^-1]|FPMH
+λ [10⁻⁶/h]|FPMH
+λ (10^-6 / hr)|FPMH
+λ (10^-6 per hour)|FPMH
+λ (1e-6 per hour)|FPMH
+λ (1e-6/hr) source: NPRD-2016|FPMH
+λ (FPMH) NPRD-95|FPMH
+λ (FPMH, GB 40C)|FPMH
+λ F/10^6 hrs|FPMH
+λ F/10⁶h|FPMH
+λ (failures/10^6 hours)|FPMH
+λ (failures/million hours)|FPMH
+λ (failures per 1,000,000 hours)|FPMH
+λ (Fails per Million Hours)|FPMH
+FMH|FPMH
+Failures in Time|FIT
+Failures in time (10^9 h)|FIT
+Failure rate (FIT = 1e-9/h)|FIT
+Failure rate (FIT, 10^-9/h)|FIT
+Failure rate (FIT; failures per 10^9 h)|FIT
+Failure rate (FIT = failures per billion device-hours)|FIT
+Failure rate [FIT] (1 FIT = 1e-9/h)|FIT
+Failure rate FIT (per 1e9 device hours)|FIT
+Failure rate (1/h) (1 FIT = 1e-9/h)|h
+Failure rate [1/h] = FIT*1e-9|h
+Failure rate (kFIT)|unsup
+Failure rate (mFIT)|unsup
+Failure rate (MFIT)|unsup
+Failure rate (10 FIT)|unsup
+Failure rate (x100 FIT)|unsup
+Failure rate (1000 FIT)|unsup
+Failure rate (10^3 FIT)|unsup
+Failure rate (10^-6 FIT)|unsup
+Failure rate (FIT x 10^-9)|FIT
+Failure rate (/kh)|unsup
+Failure rate (per khr)|unsup
+Failure rate (/1000h)|unsup
+Failure rate (per 1000 hrs)|unsup
+Failure rate (per 1k hours)|unsup
+Failure rate (per 1K hours)|unsup
+Failure rate (per thousand hours)|unsup
+Failure rate (per hundred hours)|unsup
+Failure rate (per hundred thousand hours)|unsup
+Failure rate (per ten million hours)|unsup
+Failure rate (per 1M hours)|FPMH
+Failure rate (per 10M hours)|unsup
+Failure rate (per 100M hours)|unsup
+Failure rate (/Mh)|FPMH
+Failure rate (per MM hours)|unsup
+Failure rate (per mission)|unsup
+Failure rate (per 10 hour mission)|unsup
+Failure rate (per quarter)|unsup
+Failure rate (/shift)|unsup
+Failure rate (d^-1)|unsup
+Failure rate [s^-1]|unsup
+Failure rate [s⁻¹]|unsup
+Failure rate [min⁻¹]|unsup
+Failure rate [1/s]|unsup
+Failure rate [1/d]|unsup
+Failure rate [1/day]|unsup
+Failure rate [1/month]|unsup
+Failure rate daily|unsup
+Failure rate monthly|unsup
+Monthly failure rate|unsup
+Failure rate weekly|unsup
+Failure rate (ppm)|unsup
+Failure rate (ppm/h)|FPMH
+Failure rate (ppb/h)|FIT
+Failure rate (ppm/year)|unsup
+Failure rate (dpm)|unsup
+Failure rate (%)|unsup
+Failure rate (per 1.0E+06 h)|FPMH
+Failure rate (10e6 h)|unsup
+Failure rate (2×10^-6/h)|unsup
+Failure rate (5e-7/h)|unsup
+Failure rate (10^-6...10^-9 /h)|unsup
+Failure rate (10^-4/year)|unsup
+Failure rate (1E-3/yr)|unsup
+Failure rate (µ/h)|unsup
+Failure rate (μh^-1)|unsup
+Failure rate (n/h)|unsup
+MTBF-based λ (1/h)|h
+λ = 1/MTBF (h)|unsup
+λ=1/MTBF (1/h)|h
+λ = 1/MTTF [1/h]|h
+λDU (1/h)|h
+λ_DU [1/h]|h
+λDU [FIT]|FIT
+λD (FIT)|FIT
+λS (FIT)|FIT
+λ1 (1/h)|h
+λ₁ (1/h)|h
+λ¹ (1/h)|h
+λ (1/h)¹|h
+λ (1/h)²|h
+λ (FIT)¹|FIT
+λ (FIT)³|FIT
+λ (FIT) *1|FIT
+λ (FIT) *)|FIT
+λ (FIT) (Note 3)|FIT
+λ (1/h) (Note 3)|h
+λ (1/h) (see Table 5/6)|h
+λ (1/h) Table 4-2|h
+λ (1/h) (p. 10-6)|h
+λ (1/h) sec 10-9|h
+λ (1/h) Ref [6]|h
+λ (1/h) Ref. 10|h
+λ (per hour) in service|h
+λ (per hour) at 100% load|h
+λ (per hour) at 1000 rpm|h
+λ (per hour) min|h
+λ (per hour) max|h
+λ min (1/h)|h
+λ (1/h) min|h
+λ (1/h) mean/max|h
+λ (FIT) min/max|FIT
+λ (FIT) typ/max|FIT
+λ (FIT) mean/median|FIT
+λ (FIT) N/A allowed|FIT
+λ (FIT) on demand items|FIT
+λ (FIT) call center|FIT
+Hazard rate (1/h)|h
+Hazard rate h(t)|none
+Hazard rate h(t) [1/h]|h
+h(t) [FIT]|FIT
+Failure rate λ(t) [1/h]|h
+Failure rate, exponential (1/h)|h
+Failure rate, 1/h, E-type fuse|h
+Pump A/B failure rate (1/h)|h
+Pump A/B failure rate (FIT)|FIT
+I/O card failure rate (FIT)|FIT
+I/O module λ [1/h]|h
+A/D converter λ (1/h)|h
+Input/Output λ (1/h)|h
+On/Off valve λ (1/h)|h
+Open/short λ (1/h)|h
+DC/DC λ (FIT)|FIT
+AC/DC converter failure rate (/h)|h
+Failure rate Y (1/h)|h
+Line Y failure rate|none
+故障率|none
+故障率λ|none
+故障率（λ）|none
+故障率（FIT）|FIT
+故障率（ＦＩＴ）|FIT
+故障率［ＦＩＴ］|FIT
+故障率 (ＦＩＴ/個)|FIT
+故障率（１／ｈ）|h
+故障率［１／時間］|h
+故障率 [/h]|h
+故障率 (h⁻¹)|h
+故障率 [h-1]|h
+故障率 (毎時)|h
+故障率 (１時間当たり)|h
+故障率 (1時間当り)|h
+故障率 (時間当たり)|h
+故障率 [回/h]|h
+故障率 [回/時間]|h
+故障率 (件/時間)|h
+故障率 (件/時)|h
+故障率 (件/年)|y
+故障率 (回/年)|y
+故障率 (件／年)|y
+故障率 (1/年)|y
+故障率 (年あたり)|y
+故障率 (年間)|y
+年間故障率|y
+故障率 (毎年)|y
+年間故障率 (2023年度)|y
+故障率 2023年度 (FIT)|FIT
+故障率 2023年 (1/h)|h
+故障率（2023年4月版）[FIT]|FIT
+故障率 (FIT) 2023年実績|FIT
+故障率 (FIT) 出典：JIS C 5003|FIT
+故障率 (/h) 出典: MIL-HDBK-217F|h
+故障率 (1/h) 備考2|h
+故障率 (1/h) ※1|h
+故障率 (1/h)※2|h
+故障率 [FIT]（60％信頼水準）|FIT
+故障率（FIT、信頼水準60%）|FIT
+故障率 ポンプ2 (1/h)|h
+ポンプ2号機 故障率 (1/h)|h
+ポンプA/B 故障率 (1/h)|h
+入力/出力 故障率 (FIT)|FIT
+動作時故障率 (1/h)|h
+作動時故障率 (1/h)|h
+起動時故障率 (1/h)|h
+故障率 (作動時間あたり)|h
+故障率 (1/作動時間)|h
+故障率 (飛行時間あたり)|h
+故障率 (運転時間当たり)|h
+故障率 (稼働時間当たり)|h
+故障率 (/稼働時間)|h
+故障率 (100万飛行時間あたり)|FPMH
+故障率 (100万運転時間あたり)|FPMH
+故障率 (10^-6/時間)|FPMH
+故障率 (10^-6/h)|FPMH
+故障率 (×10^-6/h)|FPMH
+故障率 (×10⁻⁶ 1/h)|FPMH
+故障率 (×10^-9/h)|FIT
+故障率（×１０－６／ｈ）|FPMH
+故障率（１０－９／ｈ）|FIT
+故障率（10のマイナス6乗/h）|FPMH
+故障率（10の-6乗/h）|FPMH
+故障率（10の-9乗/時）|FIT
+故障率 (件/100万時間)|FPMH
+故障率 (件/百万時間)|FPMH
+故障率 (回/10^6時間)|FPMH
+故障率 (回/10^6h)|FPMH
+故障率 (1/10^6時間)|FPMH
+故障率 (10^9時間当たり)|FIT
+故障率 (10億時間当たりの故障数)|FIT
+故障率 (100万時間当たりの故障件数)|FPMH
+故障率 (百万台・時間あたり)|FPMH
+故障率 (ppm/h)|FPMH
+故障率 (%/1000h)|unsup
+故障率 (％/千時間)|unsup
+故障率 (%/10^3h)|unsup
+故障率 (千時間あたり)|unsup
+故障率 (1000h当たり)|unsup
+故障率 (一万時間あたり)|unsup
+故障率 (一億時間あたり)|unsup
+故障率 (一千万時間あたり)|unsup
+故障率 (千万時間あたり)|unsup
+故障率 (十万時間あたり)|unsup
+故障率 (二百万時間あたり)|unsup
+故障率 (五百万時間あたり)|unsup
+故障率 (一時間あたり)|h
+故障率 (一年あたり)|y
+故障率 (１日あたり)|unsup
+故障率 (日あたり)|unsup
+故障率 (毎日)|unsup
+故障率 (毎分)|unsup
+故障率 (毎秒)|unsup
+故障率 (毎月)|unsup
+月間故障率|unsup
+月間故障率 (%)|unsup
+故障率 (1ヶ月あたり)|unsup
+故障率 (ヶ月)|unsup
+故障率 (か月あたり)|unsup
+故障率 (1/ヶ月)|unsup
+故障率 (1/月)|unsup
+故障率 (回数あたり)|unsup
+故障率 (要求あたり)|unsup
+故障率 (デマンドあたり)|unsup
+故障率 (10^-6/回)|unsup
+故障率 (10^-6/デマンド)|unsup
+故障率 (10^-6/台)|unsup
+故障率 (1/h) 分類A|h
+故障率 部分故障 (1/h)|h
+故障率 (1/h) 3月分|h
+故障率 (1/h) 4/1時点|h
+故障率 (1/h) 10年保証|h
+故障率 (1/h) (使用期間10年)|h
+故障率 (FIT) 寿命10年|FIT
+故障率 λ (T=8760時間)|none
+λ (10^-6 per hour)|FPMH
+λ (10⁻⁶ per hour)|FPMH
+λ (1E-06 per hour)|FPMH
+λ (x10^-6 per hour)|FPMH
+λ (10^-9 per hour)|FIT
+λ (1e-9 per hour)|FIT
+λ (10⁻⁹ per hr)|FIT
+Failure rate 1E-6 per hour|FPMH
+Failure rate (10^-6 failures per hour)|FPMH
+Failure rate (10^-6 failures/hour)|FPMH
+Failure rate (10^-6 failures/h)|FPMH
+Failure rate (10^-6 f/h)|FPMH
+Failure rate (1e-6 fails/hr)|FPMH
+Failure rate (million hours)|FPMH
+Failure rate (per million hrs)|FPMH
+Failure rate (per million h)|FPMH
+Failure rate (per billion device-hours)|FIT
+Failure rate (per billion device hours)|FIT
+FIT (failures per 10^9 hours)|FIT
+FIT (failures/10^9 h)|FIT
+FIT (failures per 10⁹ device hours)|FIT
+FIT (10⁻⁹/h)|FIT
+FIT (1/10^9 h)|FIT
+FPMH (failures per million hours)|FPMH
+FPMH (failures per 10^6 h)|FPMH
+FPMH (10^-6/h)|FPMH
+Failure rate (1/h) x10^-6|FPMH
+Failure rate (10^-6) per hour|FPMH
+λ (/100万 h)|FPMH
+λ (/100万hr)|FPMH
+故障率 (10^-6 /時)|FPMH
+故障率 (1E-6/時間)|FPMH
+故障率 (10^-6・h^-1)|FPMH
+故障率 (故障数/10^6時間)|FPMH
+故障率 (故障数/10^9時間)|FIT
+故障率 (故障件数/100万時間)|FPMH
+故障率 (故障数/時間)|h
+故障率 (件/10^9h)|FIT
+故障率 (/10^6hr)|FPMH
+故障率 (100万h当り)|FPMH
+故障率 (100万時間に1回)|FPMH
+故障率 (100万時間当たり回数)|FPMH
+故障率 (1時間に対する割合)|h
+故障率 (三百万時間あたり)|unsup
+故障率 (3百万時間あたり)|unsup
+故障率 (2.5百万時間あたり)|unsup
+故障率 (200万時間あたり)|unsup
+故障率 (二十億時間あたり)|unsup
+故障率 (10^-6/年)|unsup
+故障率 (10^-6/年間)|unsup
+Failure rate (/month)|unsup
+Failure rate (/mo)|unsup
+Failure rate (/min)|unsup
+Failure rate (/s)|unsup
+Failure rate (/sec)|unsup
+Failure rate (/d)|unsup
+Failure rate (10^-6 /d)|unsup
+Failure rate (10^-6 daily)|unsup
+Failure rate (10^-6 monthly)|unsup
+Failure rate (10^-6 weekly)|unsup
+Failure rate (10^-6, annual)|unsup
+Failure rate (10^-6 yearly)|unsup
+Failure rate (10^-6 a^-1)|unsup
+Failure rate (10⁻⁶ a⁻¹)|unsup
+Failure rate (10^-6 yr^-1)|unsup
+Failure rate (10^-6 d^-1)|unsup
+Failure rate (10^-6 s^-1)|unsup
+Failure rate (10⁻⁶ s⁻¹)|unsup
+Failure rate (10⁻⁹ s⁻¹)|unsup
+Failure rate (10^-6 min^-1)|unsup
+Failure rate (10⁻⁶·a⁻¹)|unsup
+Failure rate (10⁻⁶・年⁻¹)|unsup
+故障率 (10^-6, 毎日)|unsup
+故障率 (10^-6 毎月)|unsup
+故障率 (×10⁻⁶) 月間|unsup
+故障率 (10⁻⁶/ヶ月)|unsup
+故障率 (100万台あたり)|unsup
+故障率 (100万個あたり)|unsup
+故障率 (百万個あたり)|unsup
+故障率 (百万台あたり)|unsup
+Failure rate (per million units)|unsup
+Failure rate (per million opportunities)|unsup
+Failure rate (per million)|FPMH
+Failure probability on demand (10^-6)|unsup
+10^-6 PFD failure rate|unsup
+λ (x10^-6/h)|FPMH
+λ (x10⁻⁶/h)|FPMH
+λ (x 10^-6/h)|FPMH
+λ (x10-6/h)|FPMH
+λ x10^-6 /h|FPMH
+λ (X10^-6/h)|FPMH
+λ (*10^-6/h)|FPMH
+λ (x10^-9/h)|FIT
+λ (x10⁻⁹/h)|FIT
+λ (x10^-6)|FPMH
+λ (x10⁻⁹)|FIT
+λ (/h x10⁻⁶)|FPMH
+λ (x10^-6/year)|unsup
+λ (x10^-5/h)|unsup
+故障率 (x10^-6/h)|FPMH
+故障率 (x10⁻⁶/時間)|FPMH
+故障率（ｘ１０＾－６／ｈ）|FPMH
+故障率 (x10^-9/時間)|FIT
+Failure rate [x1E-6/h]|FPMH
+Failure rate x1e-6/h|FPMH
+Failure rate_10^-6/h|FPMH
+failure_rate_10^-6/h|FPMH
+lambda_1e-6/h|FPMH
+lambda_1e-6_per_h|FPMH
+lambda_10e-6/h|unsup
+故障率10^-6/h|FPMH
+故障率1e-6/h|FPMH
+故障率10⁻⁶/時間|FPMH
+故障率100万時間あたり|FPMH
+λ10^-6/h|FPMH
+λ10⁻⁶/h|FPMH
+λ1E-6/h|FPMH
+λ1e-6/h|FPMH
+件数10^6時間あたり 故障率|FPMH

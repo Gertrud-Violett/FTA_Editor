@@ -1,5 +1,5 @@
 """Unit tests of the CCF group assessment, membership helpers and the 1.8.1
-save oracle (F2 T1 review item and T2).
+save oracle.
 
 The acceptance tests in ``acceptance/ccf`` judge the feature end to end; these
 check the pieces on their own, so a failure points at the piece.
@@ -17,8 +17,8 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 #: SHA-256 of the bytes ``WebCore.save_to_json`` writes after opening each
 #: example, taken from a save made by the 1.8.1 release commit
 #: (c6d09f5b0d5363fc037f63d3ec7cf1c91186a798, detached worktree) and found equal
-#: to the save of this branch on 2026-10-28. A document without a group must
-#: save byte for byte as 1.8.1 did (FN-18, FN-28). If an example file is
+#: to the save of this branch. A document without a group must
+#: save byte for byte as 1.8.1 did. If an example file is
 #: edited on purpose, redo the hashes from a 1.8.1 worktree, never from this code.
 #: The core writes in text mode, so Windows ends lines with CR LF and Linux with
 #: LF. The hashes below are of the LF form: the test turns CR LF into LF before it
@@ -139,7 +139,7 @@ def test_listing_returns_stored_values_names_and_status():
     assert [n["id"] for n in block["notApplied"]] == ["g1", "g2"] and block["applied"] == []
 
 
-# ---- membership (FN-38) ------------------------------------------------------------
+# ---- membership ------------------------------------------------------------
 
 
 class _Core:

@@ -1,4 +1,4 @@
-"""Fixtures of the F4 (What-if sliders) acceptance tests.
+"""Fixtures of the What-if (sliders) acceptance tests.
 
 Everything is local to this directory: the fixtures below are visible to the tests
 beside this file only. ``fta_web.whatif`` is imported by the tests that need it,
@@ -67,7 +67,7 @@ def api(client, tmp_path):
 
 @pytest.fixture
 def r1(api):
-    """The R1 document is open (A, B under an AND, beta group g1)."""
+    """The R1 document is open (R1 of ``whatif_support``: A, B under an AND, beta group g1)."""
     api.open_doc(W.r1_doc())
     return api
 

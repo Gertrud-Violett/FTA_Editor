@@ -1,10 +1,10 @@
 """
 The English and Japanese UI catalogs must stay in lockstep.
 
-`STRINGS.en` and `STRINGS.ja` live in `fta_web/static/js/main.js`. During
-P2-P5 the English side grew by ~165 keys and the Japanese side did not, so
-switching to Japanese produced a half-English UI and nobody noticed until P6.
-This test is the guard that would have caught it at each phase.
+`STRINGS.en` and `STRINGS.ja` live in `fta_web/static/js/main.js`. If
+the English side grows by many keys and the Japanese side does not,
+switching to Japanese gives a half-English UI and nobody notices.
+This test is the guard that catches it.
 
 It parses the catalog with a regex rather than executing JS -- good enough for
 flat `'key': 'value'` entries, which is all the catalog uses.
@@ -30,8 +30,8 @@ _PLACEHOLDER = re.compile(r"\{[A-Za-z0-9_]+\}")
 #: Values that are legitimately identical in both languages -- brand names,
 #: shell commands, gate symbols. A key here may have en == ja without failing.
 _IDENTICAL_OK = {
-    "ccf.label.event",  # "CCF: {name}" reads the same in both languages (F2)
-    "details.ccfNa",    # "n/a (CCF)" matches the caption, diagram and Excel in both languages (F2)
+    "ccf.label.event",  # "CCF: {name}" reads the same in both languages
+    "details.ccfNa",    # "n/a (CCF)" matches the caption, diagram and Excel in both languages
     "btn.excel",   # "Excel" is "Excel"
     "btn.json",    # file-format names, unchanged in Japanese engineering use
     "btn.xml",

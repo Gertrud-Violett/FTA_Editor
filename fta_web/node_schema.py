@@ -37,6 +37,7 @@ for a sub-key, meaning "remove it" (see :func:`merge_partial`).
 from __future__ import annotations
 
 import copy
+import json
 import math
 import re
 from typing import Any, Dict, List, Optional
@@ -54,6 +55,8 @@ EVENT_KINDS = ("basic", "house", "undeveloped", "conditioning")
 QUANT_MODELS = ("fixed", "rate", "standby", "repairable")
 TRACE_STATUS = ("draft", "reviewed", "approved")
 UNC_DISTS = ("none", "lognormal")
+#: The two keys of ``quant.unc`` that hold a value of the event's main parameter.
+UNC_CENTRES = ("median", "mean")
 
 #: gateType -> the AND/OR the legacy ``logicGate`` field carries.
 _PROJECTION = {
@@ -473,6 +476,51 @@ def merge_partial(existing: Any, patch: Optional[Dict[str, Any]]) -> Dict[str, A
     return result
 
 
+def _is_fixed(quant: Any) -> bool:
+    model = quant.get("model") if isinstance(quant, dict) else None
+    return str(model or "fixed").strip().lower() == "fixed"
+
+
+def merge_quant(existing: Any, patch: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """:func:`merge_partial` for a ``quant`` object, plus one rule.
+
+    ``unc.median`` and ``unc.mean`` are values of the event's main parameter: q
+    for the fixed model, λ for the others. When the patch moves the event
+    between the fixed model and a λ model the stored centre is a value of the
+    other parameter (a q read as a rate per hour, or the reverse), so it is
+    dropped unless the same patch sets one; ``unc.dist`` and ``unc.ef`` stay and
+    an empty centre means the point value.
+    """
+    merged = merge_partial(existing, patch)
+    if _is_fixed(existing) == _is_fixed(merged):
+        return merged
+    unc = merged.get("unc")
+    if not isinstance(unc, dict):
+        return merged
+    given = (patch or {}).get("unc")
+    given = given if isinstance(given, dict) else {}
+    for key in UNC_CENTRES:
+        if given.get(key) is None:
+            unc.pop(key, None)
+    if not unc:
+        merged.pop("unc", None)
+    return merged
+
+
+def drop_uncertainty_centre(quant: Any) -> bool:
+    """Remove ``unc.median`` and ``unc.mean`` from ``quant`` in place; True when one was there."""
+    unc = quant.get("unc") if isinstance(quant, dict) else None
+    if not isinstance(unc, dict):
+        return False
+    found = False
+    for key in UNC_CENTRES:
+        if unc.pop(key, None) is not None:
+            found = True
+    if not unc:
+        quant.pop("unc", None)
+    return found
+
+
 # ---- AI full-tree update merge-back -------------------------------------------------
 
 #: What an AI full-tree rewrite is not asked to reproduce and usually drops.
@@ -659,6 +707,36 @@ def _scrub(value: Any, path: str, changed: List[str], skip: Optional[str] = None
     return value
 
 
+def repair_unsavable_groups(groups: Any) -> List[Dict[str, Any]]:
+    """Replace every unpaired surrogate in the raw ``ccfGroups`` value of a
+    file (every entry, whatever it is, and every key and text in it) with
+    U+FFFD, in place. Returns load warnings (``kind: "invalid_text"``), one per
+    group, ``fields`` listing the dotted keys repaired.
+
+    It runs before the groups are read, so that a member id, a group id and the
+    ids of the tree are all spelled the way the repaired tree spells them.
+    """
+    warnings: List[Dict[str, Any]] = []
+    if not isinstance(groups, list):
+        return warnings
+    for position, group in enumerate(groups):
+        label = _LONE_SURROGATE.sub("\ufffd", group["id"]) if isinstance(group, dict) \
+            and isinstance(group.get("id"), str) and group["id"] else position
+        changed: List[str] = []
+        groups[position] = _scrub(group, "ccfGroups.%s" % label, changed)
+        if changed:
+            fields = list(dict.fromkeys(changed))
+            warnings.append({
+                "kind": "invalid_text",
+                "old_id": None,
+                "new_id": None,
+                "fields": fields,
+                "message": "A CCF group held text that cannot be saved (an unpaired "
+                           "surrogate); it was replaced with U+FFFD in %s." % ", ".join(fields),
+            })
+    return warnings
+
+
 def repair_unsavable_text(core: Any) -> List[Dict[str, Any]]:
     """Replace every unpaired surrogate in a loaded document with U+FFFD.
 
@@ -715,6 +793,283 @@ def repair_unsavable_text(core: Any) -> List[Dict[str, Any]]:
     _scrub(getattr(core, "last_load_warnings", None), "", [])
     if ids_changed:
         core._dedupe_node_ids(tree, warnings)
+    return warnings
+
+
+# ---- reading a file written by hand or by another program -------------------------------------
+
+#: The id the loader gives the top event. The frozen core keeps the same literal.
+TOP_ID = "root"
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _child_nodes(node: Dict[str, Any]) -> List[Dict[str, Any]]:
+    children = node.get("children")
+    return [c for c in children if isinstance(c, dict)] if isinstance(children, list) else []
+
+
+def prepare_raw_tree(root: Any) -> None:
+    """Settle what the core would otherwise guess, in the raw tree and before
+    the core reads it.
+
+    * An event without an id gets ``<parent id>_<position>`` from the core,
+      without looking at the ids the file itself gives. It would take the id of
+      a later event, and every link to that event would then point at the
+      wrong node. Here every id the file states is reserved first, and an
+      event without one takes the first free ``<parent id>_<n>`` from its
+      position on, and so does an id that a link or a transfer names although
+      no node has it. The number 0 is an id like any other.
+    * A node that states a ``gateType`` and no ``logicGate`` is that gate; the
+      core would fill the empty field with OR and the stale-gate check would
+      then drop an AND gate the file stated.
+    """
+    if not isinstance(root, dict):
+        return
+    taken = set()
+    stack = [root]
+    seen = set()
+    while stack:
+        node = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        raw = node.get("id")
+        if _is_number(raw) and not raw:
+            node["id"] = raw = str(raw)
+        if raw:
+            taken.add(str(raw))
+        # A name that a link or a transfer uses is not free either, whether or
+        # not a node has it: an id taken from it would be linked to by mistake.
+        if node.get("transferTo"):
+            taken.add(str(node["transferTo"]))
+        for link in node.get("links") or []:
+            if isinstance(link, dict) and link.get("target_id") not in (None, ""):
+                taken.add(str(link["target_id"]))
+        stack.extend(_child_nodes(node))
+
+    stack = [(root, TOP_ID, 0)]
+    seen = set()
+    while stack:
+        node, parent_id, position = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        if not node.get("id"):
+            number = position
+            while "%s_%d" % (parent_id, number) in taken:
+                number += 1
+            node["id"] = "%s_%d" % (parent_id, number)
+            taken.add(node["id"])
+        gate_type = node.get("gateType")
+        if (isinstance(gate_type, str) and gate_type.strip().upper() in GATE_TYPES
+                and not str(node.get("logicGate") or "").strip()):
+            node["logicGate"] = project_logic_gate(gate_type)
+        children = node.get("children")
+        if isinstance(children, list):
+            for index in range(len(children) - 1, -1, -1):
+                if isinstance(children[index], dict):
+                    stack.append((children[index], str(node["id"]), index))
+
+
+def reserve_top_id(root: Any, warnings: List[Dict[str, Any]]) -> None:
+    """Free the id ``root`` for the top event.
+
+    The loader renames the top event to ``root``. When another event of the
+    file already has that id, the first one (in tree order, the one every link
+    to ``root`` resolved to) is renamed first and the links and transfers to it
+    follow. Without that the links would be read as links to the top event: a
+    cycle, or a gate that is no longer the one the file described. Appends one
+    ``reserved_id`` load warning.
+    """
+    if not isinstance(root, dict) or str(root.get("id")) == TOP_ID:
+        return
+    holder = None
+    taken = set()
+    stack = [root]
+    seen = set()
+    while stack:
+        node = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        taken.add(str(node.get("id")))
+        if holder is None and node is not root and str(node.get("id")) == TOP_ID:
+            holder = node
+        stack.extend(reversed(_child_nodes(node)))
+    if holder is None:
+        return
+    new_id = "root_event"
+    number = 2
+    while new_id in taken:
+        new_id = "root_event%d" % number
+        number += 1
+    holder["id"] = new_id
+    followed = 0
+    for node in _all_nodes(root):
+        for link in node.get("links") or []:
+            if isinstance(link, dict) and str(link.get("target_id")) == TOP_ID:
+                link["target_id"] = new_id
+                followed += 1
+        if node.get("transferTo") is not None and str(node.get("transferTo")) == TOP_ID:
+            node["transferTo"] = new_id
+            followed += 1
+    warnings.append({
+        "kind": "reserved_id",
+        "old_id": TOP_ID,
+        "new_id": new_id,
+        "name": holder.get("name"),
+        "followed": followed,
+        "message": "Node %r (%s) was renamed to %r when the file was opened, because %r is "
+                   "the top event's id; %d link(s) and transfer(s) to it follow."
+                   % (TOP_ID, holder.get("name"), new_id, TOP_ID, followed),
+    })
+
+
+def _all_nodes(root: Any):
+    stack = [root] if isinstance(root, dict) else []
+    seen = set()
+    while stack:
+        node = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        yield node
+        stack.extend(reversed(_child_nodes(node)))
+
+
+def _house_reading(value: Any) -> Optional[bool]:
+    """True or False when ``value`` plainly says on or off, else None."""
+    if _is_number(value):
+        return {1: True, 0: False}.get(value)
+    if isinstance(value, str):
+        return {"1": True, "true": True, "0": False, "false": False}.get(value.strip().lower())
+    return None
+
+
+def _written(value: Any) -> str:
+    """``value`` the way the file writes it (``null``, ``"TRUE"``, ``[1]``), for a notice."""
+    try:
+        text = json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError):
+        text = str(value)
+    return text if len(text) <= 60 else text[:57] + "..."
+
+
+def _is_event_leaf(node: Dict[str, Any]) -> bool:
+    """A node the engine computes from its own fields: no children, not a transfer."""
+    return not node.get("children") and str(node.get("gateType") or "").strip().upper() != "TRANSFER"
+
+
+def repair_loaded_values(tree: Any) -> List[Dict[str, Any]]:
+    """Read the values of a loaded tree the way their writer meant them, and
+    name every one that cannot be read. Mutates ``tree``; returns load warnings.
+    A notice is given only for what the engine really does with the node: a
+    house state on an event with children, a probability model on a gate, an
+    event kind on a gate or a transfer, or a gate type on a plain event has no
+    effect and is not commented.
+
+    * ``eventKind``: a known kind with spaces or in another case becomes the
+      plain kind (a notice only when spaces were removed, ``event_kind_repaired``,
+      because the engine reads the kind without trimming it); any other value is
+      named on an event without children (``event_kind_unknown``) -- the engine
+      computes it as a basic one.
+    * ``gateType`` that is not one of the gate types: named on a node with
+      children (``gate_type_unknown``) -- the gate is read from its ``logicGate``.
+    * ``quant.unc.dist`` that is ``none`` or ``lognormal`` with spaces or in
+      another case becomes the plain name, as every reader of it expects.
+    * ``houseState`` of a house event: 1, 0, "true" and "false" (in any case
+      and spacing) become a real boolean (``house_state_repaired``); any other
+      value is left and named (``house_state_invalid``) -- the engine counts
+      only a real ``true`` as on, so it would be off without a word.
+    * ``quant.model`` of an event: a known model in another case or with spaces
+      is normalised; an unknown one is named (``quant_model_unknown``) -- it is
+      computed as a fixed probability.
+    * a link ``relation`` with spaces around AND or OR is normalised; any other
+      one is named (``link_relation_invalid``) and read as OR.
+
+    Values are shown as the file writes them (``null``, ``"TRUE"``).
+    """
+    warnings: List[Dict[str, Any]] = []
+
+    def warn(kind: str, node: Dict[str, Any], text: str, **extra: Any) -> None:
+        node_id = str(node.get("id"))
+        warnings.append(dict({
+            "kind": kind, "old_id": node_id, "new_id": node_id,
+            "name": node.get("name"),
+            "message": "Node %r: %s" % (node_id, text),
+        }, **extra))
+
+    for node in _all_nodes(tree):
+        kind = node.get("eventKind")
+        if kind not in (None, ""):
+            plain = kind.strip().lower() if isinstance(kind, str) else None
+            if plain in EVENT_KINDS:
+                if plain != kind:
+                    node["eventKind"] = plain
+                    if kind.strip() != kind:
+                        warn("event_kind_repaired", node,
+                             "eventKind %s was read as %s." % (_written(kind), _written(plain)),
+                             value=_written(kind), event_kind=_written(plain))
+            elif _is_event_leaf(node):
+                warn("event_kind_unknown", node,
+                     "eventKind %s is not one of %s; the event is computed as a basic event."
+                     % (_written(kind), ", ".join(EVENT_KINDS)), event_kind=_written(kind))
+
+        gate_type = node.get("gateType")
+        if (not _is_event_leaf(node) and gate_type not in (None, "")
+                and not (isinstance(gate_type, str) and not gate_type.strip())):
+            if not isinstance(gate_type, str) or gate_type.strip().upper() not in GATE_TYPES:
+                warn("gate_type_unknown", node,
+                     "gateType %s is not one of %s; the gate is read from its logicGate (AND, else OR)."
+                     % (_written(gate_type), ", ".join(GATE_TYPES)), gate_type=_written(gate_type))
+
+        leaf = _is_event_leaf(node)
+        if leaf and "houseState" in node and str(node.get("eventKind") or "").lower() == "house":
+            value = node["houseState"]
+            if not isinstance(value, bool):
+                state = _house_reading(value)
+                if state is None:
+                    warn("house_state_invalid", node,
+                         "houseState %s is neither true nor false; the event counts as off."
+                         % _written(value), value=_written(value))
+                else:
+                    node["houseState"] = state
+                    warn("house_state_repaired", node,
+                         "houseState %s was read as %s." % (_written(value), str(state).lower()),
+                         value=_written(value), state=state)
+
+        quant = node.get("quant")
+        unc = quant.get("unc") if isinstance(quant, dict) else None
+        if isinstance(unc, dict) and isinstance(unc.get("dist"), str):
+            plain_dist = unc["dist"].strip().lower()
+            if plain_dist in UNC_DISTS:
+                unc["dist"] = plain_dist
+        if isinstance(quant, dict) and quant.get("model") not in (None, ""):
+            model = quant["model"]
+            text = model.strip().lower() if isinstance(model, str) else None
+            if text in QUANT_MODELS:
+                quant["model"] = text
+            elif leaf:
+                warn("quant_model_unknown", node,
+                     "quant.model %s is not one of %s; the event is computed as fixed."
+                     % (_written(model), ", ".join(QUANT_MODELS)), model=_written(model))
+
+        for link in node.get("links") or []:
+            relation = link.get("relation") if isinstance(link, dict) else None
+            if relation is None or relation == "":
+                continue
+            shown = relation.strip().upper() if isinstance(relation, str) else None
+            if shown in ("AND", "OR"):
+                link["relation"] = shown
+            else:
+                if not isinstance(relation, str):
+                    link["relation"] = "OR"
+                warn("link_relation_invalid", node,
+                     "link relation %s is neither AND nor OR; it is read as OR." % _written(relation),
+                     relation=_written(relation), target_id=str(link.get("target_id")))
     return warnings
 
 

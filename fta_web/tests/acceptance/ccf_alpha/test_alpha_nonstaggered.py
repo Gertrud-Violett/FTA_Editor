@@ -1,4 +1,4 @@
-"""F2A BRIEF criterion 1 (FN-41): the non-staggered alpha model.
+"""The non-staggered alpha model.
 
     Q_k = k / C(m-1, k-1) * (alpha_k / alpha_t) * Q_t,   alpha_t = sum k * alpha_k
     (S1 Eq. 5.7-5.9 p. 41; S2 Eq. C.23-C.24 pp. C-10/C-11)
@@ -77,7 +77,7 @@ def test_r9_triple_group_probabilities():
     for q2 in pairs:
         assert M.near(q2, *M.R9_Q2), q2                     # 3.2196970e-5
     assert M.near(triples[0], *M.R9_Q3), triples[0]         # 3.1250000e-5
-    # alpha_t = 1 * 0.955 + 2 * 0.034 + 3 * 0.011 = 1.056 (SPEC 7.4 R9)
+    # alpha_t = 1 * 0.955 + 2 * 0.034 + 3 * 0.011 = 1.056 (R9)
     alpha_t = sum((k + 1) * a for k, a in enumerate(M.ALPHA3))
     assert alpha_t == pytest.approx(M.R9_ALPHA_T, rel=1e-12, abs=0.0)
     expected = M.oracle_q(3, M.ALPHA3, ND)
@@ -138,7 +138,7 @@ def test_the_events_of_a_group_of_three_in_the_documented_order():
     assert ids == ["ccf:g1:A+B", "ccf:g1:A+D", "ccf:g1:B+D", "ccf:g1:A+B+D"]
     order = [e["id"] for e in s.events]
     # the independent part of the first member comes first; every CCF event of the group is
-    # created at that first reference, before the second member's independent part (DESIGN 3.3)
+    # created at that first reference, before the second member's independent part
     assert order[0] == "A"
     assert max(order.index(i) for i in ids) < order.index("B")
 
@@ -222,7 +222,7 @@ def test_a_member_linked_under_two_gates_gives_each_ccf_id_exactly_once():
 
 
 def test_r9_with_an_alpha_sum_of_1_0005_equals_the_hand_divided_set():
-    """FN-43: each alpha is divided by the sum. Non-staggered Q_k depends on alpha_k / alpha_t,
+    """Each alpha is divided by the sum. Non-staggered Q_k depends on alpha_k / alpha_t,
     so a constant factor changes nothing: both give the R9 numbers."""
     alpha = (0.9555, 0.034, 0.011)
     assert sum(alpha) == pytest.approx(1.0005, rel=1e-12, abs=0.0)

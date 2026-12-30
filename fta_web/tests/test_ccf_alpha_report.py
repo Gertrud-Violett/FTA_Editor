@@ -1,8 +1,8 @@
-"""F2A T2 review round 1: the CCF section of the report for hand-written alpha groups.
+"""The CCF section of the report for hand-written alpha groups.
 
-The report must list a group that is not applied, whatever the file stored (FN-25), and
+The report must list a group that is not applied, whatever the file stored, and
 must print the alpha values with all the digits that were stored (a published 7-digit value
-such as 0.9624707 must not read 0.962471). ``alphaSum`` is a float (DESIGN 2.3).
+such as 0.9624707 must not read 0.962471). ``alphaSum`` is a float.
 """
 import io
 import json

@@ -1,11 +1,11 @@
-"""F2 T5 follow-up (text review): the wording of the CCF part of the DOCX report and
+"""The wording of the CCF part of the DOCX report and
 of the CLI text output.
 
 * beta in the Parameters cell is printed with three significant figures (1/3 reads
   0.333, 0.1 reads 0.1);
 * the Japanese headline bracket joins "MCUB" and "CCF を含む" with "、", the English one
   keeps ", ";
-* a group that is not applied gets the lint fix after the fixed FN-25 sentence, and an
+* a group that is not applied gets the lint fix after the fixed sentence, and an
   ETA document gets the switch-mode hint;
 * the CLI ``mc`` text output says that beta and alpha are not sampled, and the text output
   of ``cutsets`` / ``importance`` / ``mc`` says "CCF: incomplete, CCF not included" when the
@@ -154,7 +154,7 @@ def test_cli_text_of_an_incomplete_headline_says_so(capsys, tmp_path, monkeypatc
 
 @pytest.mark.parametrize("command", ["cutsets", "importance", "mc"])
 def test_cli_text_of_an_incomplete_headline_names_the_summary_limit(capsys, tmp_path, monkeypatch, command):
-    """R4 (engineering concern C2): the line says the headline comes from the quick
+    """The line says the headline comes from the quick
     summary and its limits, not from the command's own run; exit code 1 and --json unchanged."""
     import json
 

@@ -1,5 +1,5 @@
 /**
- * i18n/ccf.js -- strings for the CCF groups tab (F2): the tab itself, the
+ * i18n/ccf.js -- strings for the CCF groups tab: the tab itself, the
  * badges in the tree and the diagram caption, the Details rows, the headline
  * phrases and the Validation jump. Flat, single-quoted, one entry per line.
  * The lint reasons, messages and fixes come from the server in both languages
@@ -108,6 +108,7 @@ export default {
     'val.jumpGroupTitle': 'Open this CCF group',
     'val.code.LOAD_REPAIR.newer_format': 'This file was saved by a newer FTA Editor; saving may lose data',
     'val.code.LOAD_REPAIR.ccf_invalid': 'The ccfGroups entry in the file is not a list, so it was ignored.',
+    'val.code.LOAD_REPAIR.ccf_group_id': 'A CCF group "{group_name}" in the file has no usable id. It is shown as {group_id} for this session and is not applied. Delete it and create it again.',
     'history.ccf': 'the CCF group change',
   },
   ja: {
@@ -212,6 +213,7 @@ export default {
     'val.jumpGroupTitle': 'この CCF グループを開く',
     'val.code.LOAD_REPAIR.newer_format': 'このファイルはより新しい版の FTA Editor で保存されました。保存するとデータが失われる可能性があります。',
     'val.code.LOAD_REPAIR.ccf_invalid': 'ファイルの ccfGroups が一覧ではないため、無視しました。',
+    'val.code.LOAD_REPAIR.ccf_group_id': 'ファイル内の CCF グループ「{group_name}」には使える ID がありません。このセッションでは {group_id} と表示し、適用していません。削除して作り直してください。',
     'history.ccf': 'CCF グループの変更',
   },
 };

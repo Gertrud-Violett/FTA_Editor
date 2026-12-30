@@ -15,8 +15,9 @@
  * ---------------------------------
  * Save writes through the server. When the server has been closed (the
  * terminal window shut, the machine put to sleep and the process killed) the
- * page still shows the tree and every edit since the last save, and there was
- * no way to get them out: each button answered "could not reach the server".
+ * page still shows the tree and every edit since the last save, and without
+ * this there is no way to get them out: each button answers "could not reach
+ * the server".
  * The page holds the whole document, so it can hand it to the browser as a
  * download. The shape is the one `FTACore.save_to_json` writes -- title, date,
  * mode, tree, analysis -- so the file opens with Load like any other.
@@ -168,7 +169,7 @@ function movedWithin(before, after) {
  *   'changed'   fields of existing nodes differ (count, names, fields)
  *   'metadata'  the title, date or mode (fields)
  *   'settings'  the analysis settings
- *   'ccf'       only the CCF groups changed (F2)
+ *   'ccf'       only the CCF groups changed
  *   'none'      nothing this comparison can see
  *
  * `selectId` is the node to select afterwards: the node concerned when it
@@ -269,7 +270,7 @@ export function describeStep(before, after) {
   const analysisB = isObject(after) ? after.analysis : null;
   if (JSON.stringify(analysisA === undefined ? null : analysisA) !== JSON.stringify(analysisB === undefined ? null : analysisB)) {
     out.kind = 'settings';
-    // Only the CCF groups differ (F2): say so, not "the settings".
+    // Only the CCF groups differ: say so, not "the settings".
     const without = (analysis) => {
       if (!isObject(analysis)) return JSON.stringify(analysis === undefined ? null : analysis);
       const copy = { ...analysis };

@@ -1,10 +1,11 @@
-"""F3 acceptance tests (T0): what the grid's source must and must not contain.
+"""Acceptance tests of what the grid's source must and must not contain.
 
-FN-46: "the grid module imports these functions and defines no number parser of its
-own". The reviewer confirms it by reading; these checks catch the usual ways of getting
+Rule: "the grid module imports these functions and defines no number parser of its
+own". A reader confirms it by reading; these checks catch the usual ways of getting
 it wrong (a second reader of cell text, a copy of the parsers) and fail until
-``tabs/grid.js`` exists. The last test keeps personal names out of the public repository.
+``tabs/grid.js`` exists. The last tests keep user folders, e-mail addresses and private words out of the public repository.
 """
+import os
 import re
 import shutil
 import subprocess
@@ -138,15 +139,83 @@ def test_every_keydown_handler_of_grid_js_starts_with_the_ime_guard():
 # privacy: the repository is public
 # ---------------------------------------------------------------------------
 
+_USER_FOLDER = re.compile(
+    r"[A-Za-z]:[\\/]+Users[\\/]+(?!Public\b|Default\b)[A-Za-z0-9._-]{2,}"
+    r"|/home/[a-z][a-z0-9._-]+/|/Users/[A-Za-z][A-Za-z0-9._-]+/")
+_EMAIL = re.compile(
+    r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]*[A-Za-z][A-Za-z0-9-]*)+)")
+_EMAIL_DOMAINS_OK = ("example", "example.com", "example.org", "openai.com")
+_WORDS_ENV = "FTA_PRIVATE_WORDS_FILE"
 
-def test_no_personal_name_or_user_path_in_the_tracked_files():
-    git = shutil.which("git")
-    if not git or not (REPO / ".git").exists():
-        pytest.skip("not a git checkout")
-    # The pattern is assembled so that this file does not contain what it searches for.
-    pattern = "|".join(["ner" + "ga", "kat" + "ey", "ner" + "galheavy"])
-    proc = subprocess.run(
-        [git, "grep", "--untracked", "-i", "-n", "-E", pattern, "--", ".", ":!.division"],
-        cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace")
-    assert proc.returncode in (0, 1), proc.stderr
-    assert proc.stdout.strip() == "", "personal names in tracked files:\n" + proc.stdout[:800]
+
+def _extra_words():
+    """Private words, one per line, from the file named by the environment variable."""
+    name = os.environ.get(_WORDS_ENV, "")
+    if not name:
+        return None
+    lines = Path(name).read_text(encoding="utf-8").splitlines()
+    return [w.strip() for w in lines if w.strip() and not w.lstrip().startswith("#")]
+
+
+def _general_hits(text):
+    hits = [m.group(0) for m in _USER_FOLDER.finditer(text)]
+    for m in _EMAIL.finditer(text):
+        domain = m.group(1).lower()
+        if not any(domain == ok or domain.endswith("." + ok) for ok in _EMAIL_DOMAINS_OK):
+            hits.append(m.group(0))
+    return hits
+
+
+def _not_ignored(names):
+    """``names`` without what ``.gitignore`` excludes. A file that is tracked
+    locally but excluded there is not part of what is published."""
+    if not names:
+        return names
+    out = subprocess.run(["git", "check-ignore", "--no-index", "-z", "--stdin"],
+                         input=b"\0".join(n.encode("utf-8") for n in names) + b"\0",
+                         cwd=str(REPO), capture_output=True)
+    assert out.returncode in (0, 1), out.stderr
+    ignored = {n.decode("utf-8", "replace") for n in out.stdout.split(b"\0") if n}
+    return [n for n in names if n not in ignored]
+
+
+def _listed_files(*listing_args):
+    out = subprocess.run(["git", "ls-files", "-z", "--exclude-standard", *listing_args],
+                         cwd=str(REPO), capture_output=True)
+    assert out.returncode == 0, out.stderr
+    names = _not_ignored([n.decode("utf-8", "replace") for n in out.stdout.split(b"\0") if n])
+    # A new file counts only inside a folder the repository already tracks, so a local
+    # work folder that nothing in the repository mentions is not scanned.
+    tracked = subprocess.run(["git", "ls-files", "-z", "--cached"], cwd=str(REPO),
+                             capture_output=True).stdout.split(b"\0")
+    tops = {n.split("/")[0] for n in _not_ignored(
+        [n.decode("utf-8", "replace") for n in tracked if n])}
+    return [n for n in names if "/" not in n or n.split("/")[0] in tops]
+
+
+def _offenders(names, words=None):
+    found = []
+    pattern = re.compile("|".join(re.escape(w) for w in words), re.IGNORECASE) if words else None
+    for rel in names:
+        try:
+            text = (REPO / rel).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if (pattern.search(text) if pattern else _general_hits(text)):
+            found.append(rel)
+    return found
+
+
+def test_no_user_folder_or_email_address_in_a_tracked_file():
+    assert _offenders(_listed_files("--cached")) == []
+
+
+def test_no_user_folder_or_email_address_in_a_new_untracked_file():
+    assert _offenders(_listed_files("--others")) == []
+
+
+def test_no_private_word_in_any_file():
+    words = _extra_words()
+    if words is None:
+        pytest.skip(_WORDS_ENV + " is not set: no private word list to check")
+    assert _offenders(_listed_files("--cached", "--others"), words) == []

@@ -45,7 +45,7 @@ def test_uv_web_install_includes_the_report_extra(monkeypatch):
     # README's uv command for the web app is
     # `uv sync --extra web --extra excel --extra ai --extra report`, and the pip
     # fallback installs python-docx from fta_web/requirements.txt. The uv path
-    # used to leave the DOCX report disabled.
+    # must not leave the DOCX report disabled.
     sync = _run_installer(monkeypatch, ["1", "n"])[0]
     assert sync[:2] == ["uv", "sync"]
     assert _extras(sync) >= {"web", "excel", "ai", "report"}

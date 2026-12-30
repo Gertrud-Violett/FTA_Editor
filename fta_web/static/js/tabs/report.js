@@ -1,5 +1,5 @@
 /**
- * tabs/report.js -- the Report tab (1.7, workstream D).
+ * tabs/report.js -- the Report tab.
  *
  *   * "Generate report" POSTs /api/report/docx with the chosen sections, the
  *     top-N limits, the language and the diagram preview as a base64 PNG
@@ -12,6 +12,7 @@
  */
 import catalog from '../i18n/report.js';
 import { csvCell } from './analysis_common.js';
+import { fvValuesByNode } from '../ccf_util.js';
 
 export const id = 'report';
 export const advanced = true;
@@ -28,7 +29,7 @@ export const SECTIONS = Object.freeze([
 ]);
 const DEFAULT_SECTIONS = SECTIONS.filter((s) => s !== 'uncertainty');
 const STORAGE_KEY = 'fta.report.sections';
-const INSTALL_CMD = 'uv sync --extra report';
+const INSTALL_CMD = 'uv sync --inexact --extra report';
 
 function readSections() {
   try {
@@ -83,8 +84,35 @@ export function rootCalculatedNote(head) {
     : 'tree-walk value, not the top-event probability';
 }
 
-/** The tree as CSV text (one row per node, pre-order); `rootNote` goes in the root's note column. */
-export function eventsCsv(tree, rootNote = '') {
+/**
+ * What the events file says of a gate above a CCF member, from the shell: the gate's value
+ * from the summary (`n/a (CCF)` when the cut sets are incomplete), or, while the summary is
+ * pending or stale, a note that the tree-walk value is not that gate's value. null for any
+ * other node.
+ */
+export function ccfGateCsv(shell, id) {
+  const gate = shell && typeof shell.ccfGate === 'function' ? shell.ccfGate(id) : null;
+  if (gate && gate.method === 'mcub' && typeof gate.value === 'number') {
+    return {
+      value: gate.value,
+      note: gate.truncated ? 'MCUB including CCF, truncated by the document\'s limits' : 'MCUB including CCF',
+    };
+  }
+  if (gate) return { value: 'n/a (CCF)', note: 'n/a (CCF)' };
+  if (shell && typeof shell.ccfGatePending === 'function' && shell.ccfGatePending(id)) {
+    return { value: undefined, note: 'tree-walk value, not the gate value with CCF (the gate value is not known)' };
+  }
+  return null;
+}
+
+/**
+ * The tree as CSV text (one row per node, pre-order); `rootNote` goes in the root's note
+ * column. `gateInfo(id)` gives `{value, note}` for a gate above a CCF member (the shell's
+ * answer by default).
+ */
+export function eventsCsv(tree, rootNote = '', gateInfo = null) {
+  const gateOf = gateInfo || (typeof ccfGateCsv === 'function' && typeof window !== 'undefined'
+    ? (id) => ccfGateCsv(window.ftaShell, id) : null);
   const lines = [CSV_COLUMNS.join(',')];
   const stack = tree ? [[tree, '', 0]] : [];
   while (stack.length) {
@@ -94,6 +122,8 @@ export function eventsCsv(tree, rootNote = '') {
     const trace = node.trace && typeof node.trace === 'object' ? node.trace : {};
     const fmea = node.fmea && typeof node.fmea === 'object' ? node.fmea : {};
     const isGate = children.length > 0 || String(node.gateType || '').toUpperCase() === 'TRANSFER';
+    // A leaf with a link to a CCF member is a gate for the cut sets: ask for every node.
+    const gate = gateOf ? gateOf(node.id) : null;
     const row = {
       id: node.id,
       name: node.name,
@@ -110,7 +140,7 @@ export function eventsCsv(tree, rootNote = '') {
       mu: quant.mu,
       mttr: quant.mttr,
       probability: node.probability,
-      calculatedProbability: node.calculatedProbability,
+      calculatedProbability: gate && gate.value !== undefined ? gate.value : node.calculatedProbability,
       requirementId: trace.requirementId,
       testRef: trace.testRef,
       owner: trace.owner,
@@ -118,7 +148,7 @@ export function eventsCsv(tree, rootNote = '') {
       tags: trace.tags,
       fmeaId: fmea.id,
       rpn: fmea.rpn,
-      calculatedProbabilityNote: depth === 0 ? rootNote : '',
+      calculatedProbabilityNote: gate && !(gate.value === undefined && depth === 0 && rootNote) ? gate.note : depth === 0 ? rootNote : '',
     };
     lines.push(CSV_COLUMNS.map((c) => csvCell(row[c])).join(','));
     for (let i = children.length - 1; i >= 0; i -= 1) {
@@ -261,10 +291,7 @@ export function mount(panel, ctx) {
     if (ctx?.store?.metadata?.().mode === 'ETA') return null;
     try {
       const res = await ctx.api.post('/analysis/importance', {});
-      const values = {};
-      for (const row of (res && res.events) || []) {
-        if (row.fv !== null && row.fv !== undefined) values[row.id] = row.fv;
-      }
+      const values = fvValuesByNode(res && res.events);
       return Object.keys(values).length ? { kind: 'fv', values } : null;
     } catch (_err) {
       return null;
@@ -289,8 +316,8 @@ export function mount(panel, ctx) {
 
   // The report's object URL lives as long as the "Save … again" link shows
   // it; every other download gets its own short-lived URL. One shared URL
-  // (1.7.0) meant exporting Excel or CSV revoked the report the link still
-  // pointed at, so "Save again" failed with a network error.
+  // would let exporting Excel or CSV revoke the report the link still
+  // points at, and "Save again" would fail with a network error.
   let reportUrl = null;
   let reportLabel = null; // {name} for the link text, re-translated on a language switch
   const offer = (blob, name, keep) => {
@@ -379,6 +406,8 @@ export function mount(panel, ctx) {
   xlsxBtn.addEventListener('click', async () => {
     xlsxBtn.disabled = true;
     try {
+      // An edit still on its way to the server is stored before the file is made.
+      if (typeof ctx.flushEdits === 'function') await ctx.flushEdits();
       const { blob, filename } = await ctx.api.download(
         'GET',
         '/export/xlsx?sigFigs=' + encodeURIComponent(ctx.fmt?.sigFigs?.() || 3)
@@ -393,7 +422,14 @@ export function mount(panel, ctx) {
     }
   });
 
-  csvBtn.addEventListener('click', () => {
+  csvBtn.addEventListener('click', async () => {
+    // The file is built from the tree as stored after an edit still on its way.
+    try {
+      if (typeof ctx.flushEdits === 'function') await ctx.flushEdits();
+    } catch (err) {
+      ctx.showError(err);
+      return;
+    }
     const tree = ctx.store?.tree?.();
     if (!tree) {
       ctx.toast(t('report.csvEmpty'), 'notice');

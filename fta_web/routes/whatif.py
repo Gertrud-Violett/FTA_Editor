@@ -1,11 +1,11 @@
 """
-``POST /api/whatif``: the what-if top event for factors on basic events (F4, SPEC 7.5).
+``POST /api/whatif``: the what-if top event for factors on basic events.
 
 The factors live in the browser only; every request carries
 ``{revision, documentSerial, factors}`` and the server keeps nothing of them. The
 endpoint never changes the document: no undo step, no revision, no flag, no file.
 
-Order of the checks, all before any computation (DESIGN 3.1):
+Order of the checks, all before any computation:
 
 1. the body is read by ``strict_input.read_strict_json`` and every field is
    validated, each factor by ``whatif_schema.validate_whatif_factor``
@@ -61,7 +61,7 @@ def _handle_api_error(exc: ApiError):
 
 @whatif_bp.post("/whatif")
 def post_whatif():
-    """The what-if answer for ``{revision, documentSerial, factors}`` (SPEC 7.5)."""
+    """The what-if answer for ``{revision, documentSerial, factors}``."""
     revision, serial, factors = whatif_schema.read_request(request)
     state = get_state()
 

@@ -1,9 +1,9 @@
-"""Unit tests of the CCF reporting pieces added by F2 T3 (FN-33, FN-37, FN-28).
+"""Unit tests of the CCF reporting pieces.
 
 The acceptance tests in ``acceptance/ccf`` judge the lint table end to end;
 these pin the small contracts around it: the session-only ``_ccf*`` keys never
 reach an API payload, the summary keys exist only for a document with groups,
-and the reserved-id finding keeps the kind ``id`` of DESIGN section 4.
+and the reserved-id finding keeps the kind ``id``.
 """
 import json
 
@@ -97,7 +97,7 @@ def test_an_empty_patch_names_no_field_in_its_detail(api):
     assert error["detail"] == {"field": None}
 
 
-# ---- the summary keys (FN-37, FN-28) ---------------------------------------------------
+# ---- the summary keys ---------------------------------------------------
 
 
 def test_summary_fields_are_absent_without_groups():

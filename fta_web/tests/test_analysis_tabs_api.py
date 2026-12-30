@@ -1,5 +1,5 @@
 """
-Route tests for the workstream-A endpoints: /api/analysis/{summary, cutsets,
+Route tests for the analysis endpoints: /api/analysis/{summary, cutsets,
 importance, uncertainty}. Same bare-app pattern as test_analysis_routes.py.
 """
 import json

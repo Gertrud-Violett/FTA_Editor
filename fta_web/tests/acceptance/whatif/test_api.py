@@ -1,4 +1,4 @@
-"""F4 BRIEF criterion 7 (FN-70 for ``factor``, 409, no state change): ``POST /api/whatif``.
+"""``POST /api/whatif``.
 
 Table of DESIGN 3.1 and the order of its checks:
 
@@ -81,7 +81,7 @@ def test_the_route_needs_the_session_token_like_every_api_route(tmp_path):
     assert accepted.get_json()["ok"] is True
 
 
-# ------------------------------------------------------------------- FN-70: f
+# ------------------------------------------------------------------- strict input: f
 
 ACCEPTED_FACTORS = ["10", "10.0", "1", "0.01", "100", "100.0", "1e1", "1E1", "0.5", "1e-2", "12.5",
                     "0.010000000000000002", "99.99999999"]
@@ -111,7 +111,7 @@ def test_a_bad_factor_is_invalid_field_naming_factor_and_the_event(r1, text):
 
 
 def _call_validator(validator, value, field="factor"):
-    """The validator with one or two positional arguments, whichever it takes (as F3's tests)."""
+    """The validator with one or two positional arguments, whichever it takes (as the grid tests)."""
     import inspect
 
     params = [p for p in inspect.signature(validator).parameters.values()
@@ -120,8 +120,8 @@ def _call_validator(validator, value, field="factor"):
 
 
 def test_validate_whatif_factor_accepts_the_range_and_refuses_the_rest():
-    """FN-70 table: ``fta_web.whatif_schema.validate_whatif_factor`` (module and name from DESIGN
-    3.1), as ``grid_schema`` has validators for the grid fields. Refusals are
+    """Strict-input table: ``fta_web.whatif_schema.validate_whatif_factor``, as
+    ``grid_schema`` has validators for the grid fields. Refusals are
     ``INVALID_FIELD``, 400, naming the field ``factor``."""
     from fta_web.errors import ApiError
     from fta_web.whatif_schema import validate_whatif_factor
@@ -162,7 +162,7 @@ def _spy_on_the_validator(monkeypatch, refuse=()):
 
 
 def test_the_endpoint_checks_every_factor_with_validate_whatif_factor(r1, monkeypatch):
-    """The route must use the shared validator (so an inline check cannot satisfy FN-70): a spy
+    """The route must use the shared validator (so an inline check cannot satisfy the strict-input rule): a spy
     sees every value of the request, in request order."""
     seen = _spy_on_the_validator(monkeypatch)
     status, body = r1.raw_with('{"A": 10, "B": 10, "C": 0.5}')

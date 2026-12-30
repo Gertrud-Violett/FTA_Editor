@@ -125,7 +125,7 @@
             data-i18n="headline.mcub">MCUB</span>
       <span class="headline__marker" id="headline-marker" data-advanced-only hidden
             role="img">&#8776;</span>
-      <!-- CCF groups (F2): ftaShell.setHeadline() fills these three; each is
+      <!-- CCF groups: ftaShell.setHeadline() fills these three; each is
            hidden unless the document has a CCF group to report. -->
       <span class="headline__sep" aria-hidden="true" hidden> &#183; </span>
       <span class="headline__ccf" id="headline-ccf" hidden></span>
@@ -244,9 +244,9 @@
          data-i18n-aria="a11y.splitDetails"
          aria-label="Resize the node details panel"></div>
 
-    <!-- Bottom panel: one tab per feature (1.7). tabs/host.js wires the strip
+    <!-- Bottom panel: one tab per feature. tabs/host.js wires the strip
          and lazy-loads tabs/<id>.js the first time a tab is shown. The Details
-         tab wraps #details-root, which details.js owns exactly as before.
+         tab wraps #details-root, which details.js owns.
          data-advanced-only tabs are hidden while the Advanced switch is off. -->
     <section class="panel panel--tabs" id="details-panel" aria-labelledby="details-panel-title">
       <div class="panel__head panel__head--tabs">
@@ -358,7 +358,7 @@
   </main>
 
   <!-- ==================================================================== -->
-  <!-- Action bar. Buttons whose phase has not landed carry                  -->
+  <!-- Action bar. Buttons that are not built yet carry                    -->
   <!-- aria-disabled + data-phase: still focusable, still explain themselves.-->
   <!-- ==================================================================== -->
   <footer class="actionbar" role="toolbar" data-i18n-aria="a11y.actionbar"
@@ -393,7 +393,7 @@
     <!-- Downloads, not disk writes: these fetch /api/export/* with the session
          header and hand the bytes to the browser. Excel and Render carry
          data-capability when the server reports the dependency missing; the
-         button stays visible and says what to install (spec 6.8). -->
+         button stays visible and says what to install. -->
     <!-- Labelled as a group: a button that says only "JSON", beside Save,
          read as another way to save the file. -->
     <div class="actionbar__group" role="group" aria-labelledby="export-label">

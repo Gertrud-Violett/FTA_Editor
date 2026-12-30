@@ -280,8 +280,8 @@ async function send(method, url, init) {
     return await fetch(url, init);
   } catch (cause) {
     // The shell shows a banner that stays up, with a way to download the
-    // document this tab still holds (main.js). A toast alone was gone in ten
-    // seconds and offered nothing.
+    // document this tab still holds (main.js). A toast alone would be gone in ten
+    // seconds and offer nothing.
     try {
       window.dispatchEvent(new CustomEvent(SERVER_UNREACHABLE_EVENT, { detail: { method, path: url } }));
     } catch (_err) {

@@ -141,12 +141,15 @@ If the cut sets cannot be completed (they ran out of time, failed, or hit the
 summary's own cap of 2,000 sets), the editor shows **no headline value**: the
 method is `incomplete`, the headline reads "incomplete, CCF not included", and
 the tree-walk value is shown only under the label "tree walk, without CCF; cut
-sets cut short (time | error | summary cap)". A plain number without CCF is
+sets cut short (time | error | summary cap | document limits)". A plain number without CCF is
 never shown as the headline.
 
-Cut sets that the document's own limits (order, count, cutoff) drop are a
-different matter: they are reported as truncation as before, and the MCUB is
-that of the sets kept.
+Cut sets that the document's own limits (order, count, cutoff) drop are marked
+as well. When some are left, the MCUB is that of the sets kept and reads
+"MCUB, truncated" (gates: "MCUB, CCF, truncated"): the true value can be higher.
+When the limits dropped every cut set, the method is `incomplete` with the
+reason `limits`, every gate above a member reads `n/a (CCF)`, and the
+explanation says to raise the limits.
 
 **Cut-set labels.** A CCF event is listed as `CCF: <group name>` with its
 probability `β·Q_t`; a member's variable is listed as
@@ -159,7 +162,9 @@ listed as `CCF: <group name> (<member names joined by " + ">)`, for example
 structure with the definitions of the Importance tab. The CCF event has its
 own row; member rows are the independent parts. There is no row for "the
 component" as a whole (independent part plus CCF), because RAW and RRW of such
-a row would be a different quantity.
+a row would be a different quantity. The diagram colouring by FV (Importance
+tab, and the report's coloured diagram) gives each member the largest FV of the
+rows it stands in, the common-cause event's included.
 
 With `Q = 1 − Π (1 − P_j)` over the minimal cut sets (the MCUB) and `Q(q_i = x)`
 the same value with event `i` set to probability `x`, the definitions
@@ -187,7 +192,7 @@ Monte Carlo.**
 | Cut Sets, Importance | `CCF: <group name>` and `<name> (independent part)`; for an alpha group `CCF: <group name> (<names>)` per member subset; clicking a CCF cut-set row highlights every member of that event in tree and diagram |
 | Uncertainty tab, report | the line "β and α are not sampled in Monte Carlo" |
 | Validation tab | an issue for every error or warning of a group, with a jump to the group |
-| Excel and DOCX | gate values as in the diagram (MCUB or `n/a (CCF)`), a CCF section in the report, rows `CCF groups applied` and `CCF groups not applied` in the Analysis sheet |
+| Excel, XML and DOCX | gate values as in the diagram (MCUB or `n/a (CCF)`; in the XML export the gate's `calculatedProbability` is the text `<number> (MCUB, CCF)` or `n/a (CCF)`), a CCF section in the report, rows `CCF groups applied` and `CCF groups not applied` in the Analysis sheet. The report's events table and the CLI `quantify` rows show the gate value for a leaf that links to a member |
 
 The Details panel and the diagram keep showing `Q_t` for a member. The CCF
 groups tab is available in Advanced mode only; the badges, the Details block,
@@ -216,7 +221,7 @@ group and the member); the alpha-factor model adds four more, listed in
 | `CCF_NO_PROBABILITY` | a member has no probability (a model parameter is missing) | error |
 | `CCF_Q_ONE` | a member's `Q_t` is 1 (splitting a certain failure would lower it) | error |
 | `CCF_BAD_PARAMETER` | β loaded from a file is not a finite number in [0, 1]; also a model other than `beta` or `alpha`, a missing or repeated group id, a tree node whose id starts with `ccf:` (that prefix is reserved), or (kind `event_id`) a CCF event id that would be made twice, see [Event ids](#event-ids-and-the-expansion) | error |
-| `CCF_MEMBER_RENAMED` | a member id was renamed when the file was opened (duplicate-id repair), so it is not clear which event is meant | error |
+| `CCF_MEMBER_RENAMED` | the id of a member was used more than once in the file, so it is not clear which event is meant | error |
 | `CCF_ETA_MODE` | the document is in ETA mode | status |
 | `CCF_HIGH_Q` | a member's `Q_t` is above 0.01 | warning |
 | `CCF_ZERO_Q` | the members' `Q_t` is 0, so the group has no effect | warning |
@@ -262,6 +267,19 @@ group](#alpha-groups-in-the-file-report-command-line-and-api).
 - A group with invalid values (β or an α that is not a number in [0, 1], a
   missing member, an unknown model) is kept as it is in the file and flagged; it
   is never corrected or dropped.
+- A group whose members could not be told apart when the file was opened
+  (`CCF_MEMBER_RENAMED`) is saved with the extra key `"unresolvedMembers":
+  ["n12"]`, so that the reopened file still refuses it. Editing the group's
+  members clears the key. The key is read only as a list of texts.
+- A group whose `id` is missing or is not a text is shown under a new `g<N>` id
+  for the session so that it can be deleted. It is not applied (kind `id` of
+  `CCF_BAD_PARAMETER`), and the file keeps the stored value.
+- Text of a group that cannot be saved (an unpaired surrogate) is replaced with
+  U+FFFD when the file is opened, and the notice names it as
+  `ccfGroups.<group id>.<key>`.
+- A member listed in a group may stay in it after the tree lost the event, so
+  that the missing members can be taken out one at a time; an event added to a
+  group must exist.
 - A file whose `fileFormatVersion` is greater than 2 opens with the warning
   "This file was saved by a newer FTA Editor; saving may lose data".
 - **Older programs lose the groups.** FTA Editor 1.8.x opens such a file,

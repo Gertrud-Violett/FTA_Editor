@@ -1,5 +1,5 @@
 """
-Command-line batch interface (1.7).
+Command-line batch interface.
 
     fta_editor <command> <files...> [options]
     python fta_web/run.py <command> <files...> [options]
@@ -23,13 +23,13 @@ Commands
 Exit codes: 0 ok, 1 validation errors / analysis failure, 2 usage error,
 3 unreadable input file. With several inputs the highest code wins.
 
-CCF groups (FN-26): for a file with groups, ``quantify``, ``cutsets``,
+CCF groups: for a file with groups, ``quantify``, ``cutsets``,
 ``importance`` and ``mc`` add a ``ccf`` block (``applied``, ``notApplied``, the
-FN-67 note) to ``--json`` and print one line per group not applied plus the
+CCF note) to ``--json`` and print one line per group not applied plus the
 note. In fault-tree mode they exit 1 when a group is not applied or the
 headline is ``incomplete``; in ETA mode ``quantify`` lists every group as
 ``CCF_ETA_MODE`` and exits 0, the other three keep their ETA refusal. A file
-without groups gets no ``ccf`` key (FN-28).
+without groups gets no ``ccf`` key.
 """
 from __future__ import annotations
 
@@ -48,13 +48,17 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 try:  # normal package import: ``import fta_web.cli``
     from . import ccf, report_docx
-    from .engine import AnalysisError, WebCore
+    from .config import MAX_TREE_DEPTH
+    from .engine import (AnalysisError, WebCore, cut_set_gone_note, exact_headline, mc_none_left,
+                         truncated_note)
     from .excel_events import event_row, iter_nodes, node_kind
     from .numfmt import clamp_sig_figs, format_prob
 except ImportError:  # fallback: ``fta_web/`` itself is on sys.path (run.py, frozen)
     import ccf  # type: ignore[no-redef]
     import report_docx  # type: ignore[no-redef]
-    from engine import AnalysisError, WebCore  # type: ignore[no-redef]
+    from config import MAX_TREE_DEPTH  # type: ignore[no-redef]
+    from engine import (AnalysisError, WebCore, cut_set_gone_note, exact_headline,  # type: ignore[no-redef]
+                        mc_none_left, truncated_note)
     from excel_events import event_row, iter_nodes, node_kind  # type: ignore[no-redef]
     from numfmt import clamp_sig_figs, format_prob  # type: ignore[no-redef]
 
@@ -206,7 +210,7 @@ def _require_fta(core, command: str) -> None:
 
 
 def _ccf_fails(block: Optional[Dict[str, Any]], incomplete: bool) -> bool:
-    """FN-26: exit 1 when a group is not applied or the headline is incomplete.
+    """Exit 1 when a group is not applied or the headline is incomplete.
 
     Called only in FTA mode for the four commands; ETA mode never fails because of
     groups. ``block`` is the ``ccf`` block (None: the document has no group)."""
@@ -217,7 +221,7 @@ def _ccf_fails(block: Optional[Dict[str, Any]], incomplete: bool) -> bool:
 
 #: Said next to "incomplete" for cutsets, importance and mc: the headline is judged by
 #: engine.summary under its own, smaller limits (2 s, 2000 cut sets), so the command's
-#: own run may well be complete (R4, engineering concern C2). English only, like the CLI.
+#: own run may well be complete. English only, like the CLI.
 SUMMARY_LIMIT_NOTE = ("The headline comes from a quick summary with its own limits "
                       "(2 s, 2000 cut sets), not from this command's run, which may be complete.")
 
@@ -227,10 +231,18 @@ class _Result(dict):
     headline is incomplete (for the text output; ``--json`` is the plain dict)."""
 
     ccf_incomplete = False
+    #: The sentence that goes with the incomplete CCF headline (text output only).
+    ccf_note = ""
 
 
-def _ccf_status(core, results: Dict[str, Any], block: Optional[Dict[str, Any]]
-                ) -> Tuple[Dict[str, Any], int]:
+def _warn(source: Optional[str], text: str) -> None:
+    """A warning line on stderr; with ``source`` (the file being read) it names the file, so
+    that a run over several files says which one it is about."""
+    print("warning: %s%s" % ("%s: " % _printable(source) if source else "", text), file=sys.stderr)
+
+
+def _ccf_status(core, results: Dict[str, Any], block: Optional[Dict[str, Any]],
+                source: Optional[str] = None) -> Tuple[Dict[str, Any], int]:
     """``(results, exit code)`` of ``cutsets``, ``importance`` and ``mc`` for a document
     with groups.
 
@@ -241,6 +253,7 @@ def _ccf_status(core, results: Dict[str, Any], block: Optional[Dict[str, Any]]
     if block is None:
         return results, EXIT_OK
     incomplete = False
+    summary: Dict[str, Any] = {}
     if block.get("applied"):
         summary = _call("engine", "summary", copy.deepcopy(core.get_data()),
                         copy.deepcopy(core.analysis))
@@ -248,8 +261,15 @@ def _ccf_status(core, results: Dict[str, Any], block: Optional[Dict[str, Any]]
     if incomplete:
         results = _Result(results)
         results.ccf_incomplete = True
-        print("warning: the cut sets are incomplete, so CCF is not included in the headline. "
-              + SUMMARY_LIMIT_NOTE, file=sys.stderr)
+        if "limits" in (summary.get("incompleteReason"), summary.get("ccfIncompleteReason")):
+            # The document's own limits dropped every cut set: a longer run of this command
+            # finds none either, so the summary's caps are not the cause.
+            results.ccf_note = _no_headline_text(summary)
+            _warn(source, results.ccf_note)
+        else:
+            results.ccf_note = SUMMARY_LIMIT_NOTE
+            _warn(source, "the cut sets are incomplete, so CCF is not included in the headline. "
+                  + SUMMARY_LIMIT_NOTE)
     return results, (EXIT_FAIL if _ccf_fails(block, incomplete) else EXIT_OK)
 
 
@@ -267,32 +287,82 @@ def _call(module: str, fn: str, *a: Any, **kw: Any) -> Any:
 # dicts) for --csv and the human table, status an exit code.
 
 
+def _warning_text(warning: Dict[str, Any], names: Optional[Dict[str, str]] = None) -> str:
+    """One analysis warning as an English sentence (the report's wording); ``names`` maps a
+    node id to the name that stands in the sentence."""
+    if not isinstance(warning, dict):
+        return str(warning)
+    return report_docx.warning_text("en", warning, names)
+
+
+def _no_headline_text(summary: Dict[str, Any]) -> str:
+    """Why the top event has no number, in one sentence."""
+    if summary.get("incompleteReason") == "limits" or summary.get("ccfIncompleteReason") == "limits":
+        return truncated_note("en", summary.get("truncatedBy"), summary.get("limits"), none_left=True)
+    return ("No top-event probability: the cut sets are incomplete (%s); the tree-walk value is "
+            "not confirmed and may be wrong."
+            % (summary.get("incompleteReason") or summary.get("ccfIncompleteReason") or "error"))
+
+
 def cmd_quantify(core, args) -> Tuple[Dict[str, Any], List[Dict[str, Any]], int]:
     tree = copy.deepcopy(core.get_data())
+    results: Dict[str, Any] = {}
+    status = EXIT_OK
+    gates: Dict[str, Any] = {}
+    if (core.mode or "FTA") == "ETA":
+        summary = {"treeWalk": tree.get("calculatedProbability") if isinstance(tree, dict) else None}
+        summary["headline"] = summary["treeWalk"]
+        summary["headlineMethod"] = "treeWalk"
+        # In ETA mode every group is "not applied: ETA mode" and the exit code stays 0.
+        block = ccf.eta_block(tree, core.analysis)
+        if block is not None:
+            results["ccf"] = block
+    else:
+        summary, cut = _call("engine", "summary_with_cut_sets", copy.deepcopy(tree),
+                             copy.deepcopy(core.analysis))
+        if summary.get("truncated") and not getattr(args, "json", False):
+            # The bounds of an empty cut-set list are no results: the text leaves them out. The
+            # JSON keeps its documented shape.
+            results["cutSetTotal"] = cut.get("total") if isinstance(cut, dict) else None
+        gates = summary.get("ccfGates") or {}
+        if "ccf" in summary:  # only a document with groups has the key
+            results["ccf"] = copy.deepcopy(summary["ccf"])
+            if _ccf_fails(results["ccf"], summary.get("headlineMethod") == "incomplete"):
+                status = EXIT_FAIL
+        if summary.get("headlineMethod") == "incomplete":
+            # No number for the top event, whatever the file holds: the exit code and
+            # stderr say so in every output format (the CSV holds the events only).
+            status = EXIT_FAIL
+            _warn(getattr(args, "current_file", None), _no_headline_text(summary))
     events = []
     for node, parent, depth in iter_nodes(tree):
         if node_kind(node) != "event":
             continue
         row = event_row(node, parent, depth)
-        events.append({"id": row["Id"], "name": row["Name"], "model": row["Model"],
-                       "q": row["Base probability"], "calculated": row["Calculated probability"]})
-    results: Dict[str, Any] = {}
-    status = EXIT_OK
-    if (core.mode or "FTA") == "ETA":
-        summary = {"treeWalk": tree.get("calculatedProbability") if isinstance(tree, dict) else None}
-        summary["headline"] = summary["treeWalk"]
-        summary["headlineMethod"] = "treeWalk"
-        # FN-26: in ETA mode every group is "not applied: ETA mode" and the exit code stays 0.
-        block = ccf.eta_block(tree, core.analysis)
-        if block is not None:
-            results["ccf"] = block
-    else:
-        summary = _call("engine", "summary", tree, copy.deepcopy(core.analysis))
-        if "ccf" in summary:  # only a document with groups has the key (FN-28)
-            results["ccf"] = copy.deepcopy(summary["ccf"])
-            if _ccf_fails(results["ccf"], summary.get("headlineMethod") == "incomplete"):
-                status = EXIT_FAIL
+        item = {"id": row["Id"], "name": row["Name"], "model": row["Model"],
+                "q": row["Base probability"], "calculated": row["Calculated probability"]}
+        gate = gates.get(str(node.get("id")))
+        if gate is not None:
+            # A leaf with links to a CCF member is a gate: the cut-set value or n/a, never
+            # the tree walk (the same as the diagram and the Excel Events sheet).
+            if gate.get("method") == "mcub":
+                item["calculated"] = gate.get("value")
+                item["calculatedMethod"] = "mcub, CCF" + (", truncated" if gate.get("truncated") else "")
+            else:
+                item["calculated"] = None
+                item["calculatedMethod"] = "n/a (CCF)"
+        events.append(item)
+    if getattr(args, "json", False) and "limits" in summary:
+        # The JSON summary keeps its documented shape; the limits only feed the text's
+        # explanation of a truncation.
+        summary = {k: v for k, v in summary.items() if k != "limits"}
     return dict({"summary": summary, "events": events}, **results), events, status
+
+
+def _exact_headline(core, cut_result) -> bool:
+    """True when the document's headline is the exact tree walk (no repeated event, XOR gate or
+    applied CCF group in its cut-set result): the limits cannot take its number away."""
+    return exact_headline(core.get_data(), core.analysis, cut_result)
 
 
 def cmd_cutsets(core, args):
@@ -313,7 +383,10 @@ def cmd_cutsets(core, args):
             "events": ";".join(str(e.get("id")) for e in c.get("events") or []),
             "names": ";".join(str(e.get("name", "")) for e in c.get("events") or []),
         })
-    result, status = _ccf_status(core, result, result.get("ccf"))
+    if result.get("truncated") and not getattr(args, "json", False):
+        # The text says "no top-event value" only where the headline really has none.
+        result = dict(result, exactHeadline=_exact_headline(core, result))
+    result, status = _ccf_status(core, result, result.get("ccf"), getattr(args, "current_file", None))
     return result, rows, status
 
 
@@ -325,12 +398,24 @@ def cmd_importance(core, args):
     measures.sort(key=lambda m: -(m.get("fv") or 0.0))
     if getattr(args, "top", None):
         measures = measures[: max(1, args.top)]
-    rows = [{k: m.get(k) for k in ("id", "name", "q", "fv", "birnbaum", "raw", "rrw", "cutSetCount")}
+    # RRW is null with rrwInfinite when removing the event makes the top event impossible:
+    # that is infinity, not a missing value.
+    rows = [dict({k: m.get(k) for k in ("id", "name", "q", "fv", "birnbaum", "raw", "rrw", "cutSetCount")},
+                 rrw=float("inf") if m.get("rrwInfinite") and m.get("rrw") is None else m.get("rrw"))
             for m in measures]
     results: Dict[str, Any] = {"measures": measures}
-    if "ccf" in cut:  # the same block as the API's (FN-26)
+    # The JSON result keeps its documented shape; the human block carries the
+    # truncation only in the text output (cutsets and quantify state it in their results).
+    if cut.get("truncated") and not getattr(args, "json", False):
+        results["truncated"] = True
+        results["truncatedBy"] = list(cut.get("truncatedBy") or [])
+        results["limits"] = dict(cut.get("limits") or {})
+        results["exactHeadline"] = _exact_headline(core, cut)
+    if "ccf" in cut:  # the same block as the API's
         results["ccf"] = copy.deepcopy(cut["ccf"])
-    results, status = _ccf_status(core, results, cut.get("ccf"))
+    if not getattr(args, "json", False):
+        results["cutSetTotal"] = cut.get("total", len(cut.get("cutSets") or []))
+    results, status = _ccf_status(core, results, cut.get("ccf"), getattr(args, "current_file", None))
     return results, rows, status
 
 
@@ -340,9 +425,21 @@ def cmd_mc(core, args):
     result = _call("uncertainty", "run", copy.deepcopy(core.get_data()),
                    copy.deepcopy(core.analysis), n=mc.get("n"), seed=mc.get("seed"),
                    time_limit=args.time_limit)
+    if mc_none_left(result):
+        # No cut set was left to sample: the zeros of an empty sample are no result.
+        result = dict(result, **{k: None for k in ("pointEstimate", "mean", "median", "p05", "p95",
+                                                   "std")},
+                      histogram=_call("uncertainty", "histogram", []))
+    if getattr(args, "json", False):
+        # The count of cut sets kept only feeds the text's none-left decision; the JSON result
+        # keeps its documented keys.
+        result = {k: v for k, v in result.items() if k != "cutsetsKept"}
+    if not getattr(args, "json", False):  # the names the warnings of the text output use
+        result = dict(result, nodeNames={str(n.get("id")): str(n.get("name") or "")
+                                         for n, _p, _d in iter_nodes(core.get_data())})
     row = {k: result.get(k) for k in ("pointEstimate", "mean", "median", "p05", "p95", "std",
                                        "requested", "completed", "seed", "method")}
-    result, status = _ccf_status(core, result, result.get("ccf"))
+    result, status = _ccf_status(core, result, result.get("ccf"), getattr(args, "current_file", None))
     return result, [row], status
 
 
@@ -387,7 +484,7 @@ def cmd_report(core, args, out_path: Path):
     try:
         import docx  # noqa: F401
     except ImportError:
-        raise AnalysisFailure("the DOCX report needs python-docx: uv sync --extra report")
+        raise AnalysisFailure("the DOCX report needs python-docx: uv sync --inexact --extra report")
     sections = None
     if args.sections:
         sections = [s.strip() for s in args.sections.split(",") if s.strip()]
@@ -488,8 +585,8 @@ def _looks_numeric(text: str) -> bool:
         return text == "—"
 
 
-def _ccf_lines(res: Dict[str, Any], command: str) -> List[str]:
-    """The text lines of a result with a ``ccf`` block (FN-26, FN-67): the state of
+def _ccf_lines(res: Dict[str, Any], command: str, shown: Sequence[str] = ()) -> List[str]:
+    """The text lines of a result with a ``ccf`` block: the state of
     the headline (``quantify``), one line per group that is not applied, and the
     note. Nothing for a document without groups."""
     block = res.get("ccf")
@@ -505,9 +602,11 @@ def _ccf_lines(res: Dict[str, Any], command: str) -> List[str]:
             lines.append("CCF: includes CCF (%d group%s)" % (n, "" if n == 1 else "s"))
     elif getattr(res, "ccf_incomplete", False):  # cutsets, importance, mc (same wording)
         lines.append("CCF: incomplete, CCF not included")
-        lines.append(SUMMARY_LIMIT_NOTE)
+        note = getattr(res, "ccf_note", "") or SUMMARY_LIMIT_NOTE
+        if note not in shown:
+            lines.append(note)
     sampling = res.get("ccfSampling") if command == "mc" else None
-    if isinstance(sampling, dict) and sampling.get("note"):  # FN-24
+    if isinstance(sampling, dict) and sampling.get("note"):
         lines.append(str(sampling["note"]))
     for group in block.get("notApplied") or []:
         lines.append("CCF group not applied: %s (%s): %s" % (
@@ -524,25 +623,63 @@ def human_block(entry: Dict[str, Any], command: str, rows: List[Dict[str, Any]],
         lines.append("error: %s" % _printable(entry["error"]))
         return "\n".join(lines)
     res = entry.get("results") or {}
+    shown: List[str] = []  # notes already printed, which the CCF lines must not repeat
     if command == "quantify":
         s = res.get("summary") or {}
-        lines.append("Top event: %s  (%s)" % (format_prob(s.get("headline"), sf),
-                                              s.get("headlineMethod") or "treeWalk"))
+        method = s.get("headlineMethod") or "treeWalk"
+        marked = method + (", truncated" if method == "mcub" and s.get("truncated") else "")
+        lines.append("Top event: %s  (%s)" % (format_prob(s.get("headline"), sf), marked))
+        bounds_gone = res.get("cutSetTotal") == 0 and method == "treeWalk"
         for key in ("treeWalk", "mcub", "rareEvent"):
+            if bounds_gone and key != "treeWalk":
+                continue  # no cut set is within the limits: there is no bound
             if s.get(key) is not None:
                 lines.append("  %-10s %s" % (key, format_prob(s.get(key), sf)))
         if s.get("headlineMethod") == "incomplete" and s.get("incompleteReason"):
-            # No number: the cut sets failed (reason "time" or "error"), so the tree-walk
-            # value is not confirmed (it is wrong for a tree with repeated events or XOR).
-            lines.append("  No top-event probability: the cut sets are incomplete (%s); the "
-                         "tree-walk value is not confirmed and may be wrong." % s["incompleteReason"])
-        elif s.get("capped") and s.get("headlineMethod") == "mcub":
-            lines.append("  Estimate: the summary's caps cut the cut sets short; "
-                         "run 'cutsets' for the full result.")
+            # No number: the cut sets failed or the limits left none (reason "time",
+            # "error" or "limits"), so the tree-walk value is not confirmed.
+            lines.append("  " + _no_headline_text(s))
+        else:
+            if s.get("headlineMethod") == "mcub" and s.get("truncated"):
+                lines.append("  " + truncated_note("en", s.get("truncatedBy"), s.get("limits"),
+                                                    capped=bool(s.get("capped"))))
+            if s.get("capped") and s.get("headlineMethod") == "mcub":
+                lines.append("  Estimate: the summary's caps cut the cut sets short; "
+                             "run 'cutsets' for the full result.")
     elif command == "cutsets":
-        lines.append("Cut sets: %s%s   MCUB %s   rare-event %s" % (
-            res.get("total", len(rows)), " (truncated)" if res.get("truncated") else "",
-            format_prob(res.get("mcub"), sf), format_prob(res.get("rareEvent"), sf)))
+        gone = bool(res.get("truncated")) and not res.get("total", len(rows))
+        head = "Cut sets: %s%s" % (res.get("total", len(rows)),
+                                   " (truncated)" if res.get("truncated") else "")
+        if not gone:  # with none left, a bound of 0 would read as a result
+            head += "   MCUB %s   rare-event %s" % (format_prob(res.get("mcub"), sf),
+                                                     format_prob(res.get("rareEvent"), sf))
+        lines.append(head)
+        if res.get("truncated"):
+            lines.append("  " + cut_set_gone_note("en", res.get("truncatedBy"), res.get("limits"),
+                                                   bool(res.get("exactHeadline"))) if gone
+                         else "  " + truncated_note("en", res.get("truncatedBy"), res.get("limits")))
+            shown.append(lines[-1].strip())
+    elif command == "importance":
+        if res.get("truncated"):
+            gone = not res.get("cutSetTotal", 1)
+            if gone:
+                note = cut_set_gone_note("en", res.get("truncatedBy"), res.get("limits"),
+                                         bool(res.get("exactHeadline")))
+            else:
+                note = truncated_note("en", res.get("truncatedBy"), res.get("limits"))
+            lines.append(note if gone else "Importance from truncated cut sets: " + note)
+            shown.append(note)
+    elif command == "mc":
+        none_left = mc_none_left(res)
+        if none_left:
+            note = truncated_note("en", none_left["truncatedBy"], none_left["limits"],
+                                  none_left=True)
+            lines.append(note)
+            shown.append(note)
+        for warning in res.get("warnings") or []:
+            if none_left and isinstance(warning, dict) and warning.get("code") == "CUTSETS_TRUNCATED":
+                continue  # "values cover only the sets kept": there are none
+            lines.append("warning: %s" % _warning_text(warning, res.get("nodeNames")))
     elif command == "validate":
         c = res.get("counts") or {}
         lines.append("errors %d, warnings %d, info %d" % (c.get("error", 0), c.get("warning", 0),
@@ -552,7 +689,7 @@ def human_block(entry: Dict[str, Any], command: str, rows: List[Dict[str, Any]],
     elif command == "report":
         lines.append("wrote %s (%d bytes)" % (res.get("out"), res.get("bytes", 0)))
         return "\n".join(lines)
-    lines.extend(_ccf_lines(res, command))
+    lines.extend(_ccf_lines(res, command, shown))
     lines.append(human_table(rows, sf))
     return "\n".join(lines)
 
@@ -778,6 +915,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 results, rows, status = cmd_report(core, args,
                                                    _report_target(path, out, out_is_dir))
             else:
+                args.current_file = path
                 results, rows, status = HANDLERS[command](core, args)
             entry["results"] = results
         except UsageError as exc:
@@ -786,6 +924,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except AnalysisFailure as exc:
             entry["error"] = str(exc)
             print("error: %s: %s" % (path, exc), file=sys.stderr)
+            status = EXIT_FAIL
+        except RecursionError:
+            # A very deep tree exhausts the interpreter's stack: this file fails,
+            # the others in the batch still run.
+            message = "the tree is too deep to analyse (the editor supports %d levels)" % MAX_TREE_DEPTH
+            entry["error"] = message
+            print("error: %s: %s" % (path, message), file=sys.stderr)
             status = EXIT_FAIL
         worst = max(worst, status)
         entries.append((entry, rows))

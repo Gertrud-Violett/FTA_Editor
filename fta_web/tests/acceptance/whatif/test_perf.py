@@ -1,12 +1,12 @@
-"""F4 BRIEF criterion 8 (PERF-8), in-process half: ``POST /api/whatif`` on ``perf_ccf_301.json``.
+"""Performance of ``POST /api/whatif`` on ``perf_ccf_301.json``, in-process half.
 
 With the baseline cut sets already computed (the first call builds them), 20 calls with
 factor 10 on a member of CCF group G1 each answer within 300 ms (provisional) through the
-test client. min / median / max go to ``.division/artifacts/perf/PERF-8.json`` under the key
+test client. min / median / max go to ``fta_web/tests/_perf_out/PERF-8.json`` under the key
 ``"inProcess"`` (the file is merged, never replaced: the GUI section adds the key ``"browser"``
 to the same file; there is no separate ``PERF-8-browser.json``).
 
-The first what-if after an edit builds the baseline again; SPEC allows it up to the PERF-2
+The first what-if after an edit builds the baseline again; it is allowed up to the summary bound
 bound (1.0 s). The whole request, baseline build included, is held to that bound, and the
 number is recorded.
 
@@ -28,7 +28,7 @@ BOUND_MS = 300.0
 CALLS = 20
 FACTOR = 10
 EVENT = "C0_1_0"          # a member of group G1 (perf_ccf_301.json)
-FIRST_CALL_BOUND_S = 1.0  # the PERF-2 bound (SPEC PERF-8)
+FIRST_CALL_BOUND_S = 1.0  # the summary bound
 ARTIFACT = W.ARTIFACTS / "PERF-8.json"
 ABSOLUTE_PATH = re.compile(r"[A-Za-z]:[\\/]|\\\\|/Users/|/home/|/tmp/|/var/")
 

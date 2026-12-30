@@ -75,7 +75,7 @@ const REVISION_KEYS = Object.freeze(['revision', 'documentSerial']);
 const listeners = new Set();
 
 /*
- * Highlight / overlay bus (1.7). Separate from the state listeners on purpose:
+ * Highlight / overlay bus. Separate from the state listeners on purpose:
  * a cut-set click that lights up three nodes must not re-render the details
  * form, and a store notify must not clear a highlight.
  *

@@ -1,17 +1,17 @@
-"""F3 acceptance tests (T0): ``POST /api/grid/paste``, server side.
+"""Acceptance tests of ``POST /api/grid/paste``, server side.
 
-Written from SPEC 4.4 / 4.7 / 7.5 and DESIGN.md section 5.3 and 5.4, before any
-F3 code exists. Until ``fta_web/routes/grid.py`` exists the URL answers 404 and
-each test fails on that status; nothing here imports an F3 module at import time
+Written from the specification and design of the grid, before any
+grid code existed. Until ``fta_web/routes/grid.py`` exists the URL answers 404 and
+each test fails on that status; nothing here imports a grid module at import time
 (``grid_schema`` is imported inside the tests that need it).
-
-CRITERION -> TEST MAP (BRIEF .division/features/F3/BRIEF.md)
+TEST MAP: what is checked, and where
+CRITERION -> TEST MAP
 ============================================================
- 1  UI-9   Grid tab, headers, q read-only ..... GUI s_grid.js  (criterion1_*)
- 2  UI-10  sort and filter ..................... GUI s_grid.js  (criterion2_*)
- 3  UI-12  summary after a paste ............... GUI s_grid.js  (criterion3_*)
- 4  FN-46  one meaning per field
-          * vector file ..................... test_grid_numbers.py (file shape, FN-46 tables, >= 30 inputs)
+  1  Grid tab, headers, q read-only ......... GUI s_grid.js  (criterion1_*)
+  2  sort and filter ........................ GUI s_grid.js  (criterion2_*)
+  3  summary after a paste .................. GUI s_grid.js  (criterion3_*)
+  4  one meaning per field
+                    * vector file ..................... test_grid_numbers.py (file shape, number tables, >= 30 inputs)
           * beta / alpha_k, and every column,
             against the real parsers under Node  test_grid_numbers.py
           * server ranges against the vectors .. test_grid_numbers.py
@@ -19,7 +19,7 @@ CRITERION -> TEST MAP (BRIEF .division/features/F3/BRIEF.md)
             pasted: for every input ............. GUI s_grid.js  (criterion4_*)
           * grid.js imports the parsers, defines
             none ............................... test_grid_source.py
- 5  FN-47  paste addressing, 409, one undo step
+  5  paste addressing, 409, one undo step
           * stale revision / documentSerial: 409,
             nothing applied, no undo step ...... this file (test_stale_*, test_409_*)
           * one undo restores a whole multi-row
@@ -27,7 +27,7 @@ CRITERION -> TEST MAP (BRIEF .division/features/F3/BRIEF.md)
           * sort + filter + 3 x 3 block on the
             intended ids; stale message in the
             browser; Ctrl+Z after 50 rows ...... GUI s_grid.js  (criterion5_*)
- 6  FN-50  the ten rows of the table. Who decides (DESIGN 5.4):
+  6  the ten rows of the paste table. Who decides:
           * empty cell, filtered row, trailing newline, Excel quoting, extra cells,
             extra rows, more than 2,000 rows (browser side: no request),
             q pre-dropped when equal after rounding ... GUI s_grid.js (criterion6_*)
@@ -36,18 +36,18 @@ CRITERION -> TEST MAP (BRIEF .division/features/F3/BRIEF.md)
           * any invalid cell refuses the whole row, valid rows apply ... this file (test_fn50_invalid_cell_*)
           * more than 2,000 rows: the server also answers 400 ... this file (test_fn50_rows_cap_*)
           * an empty cell is never sent (omitted): the server's view of it ... this file (test_fn50_empty_cell_*)
- 7  FN-51  units: the server stores what it receives (this file, test_fn51_*);
+  7  units: the server stores what it receives (this file, test_fn51_*);
           1 FIT -> 1e-9 /h and 8.76 /y -> 1e-3 /h by the Quantification tab's own
           factors, run under Node ... this file (test_fn51_unit_factors_*);
           the header unit picker in the browser ... GUI s_grid.js (criterion7_*)
- 8  FN-70  per field: number, "0.1", NaN, Infinity, -0.1, 1.5 for q; revision and
+  8  strict input per field: number, "0.1", NaN, Infinity, -0.1, 1.5 for q; revision and
           documentSerial; -0 stored as 0; body not an object; unknown cell key;
           duplicate nodeId; more than 2,000 rows; ETA mode; existing routes unchanged
           ... this file (test_fn70_*, test_existing_routes_*); direct validators
           ... test_grid_numbers.py (test_validator_*)
- 9  PERF-6 ... GUI s_grid.js (criterion9_perf6) -> PERF-6.json
-10  PERF-7 ... GUI s_grid.js (criterion10_perf7) -> PERF-7.json
-11  UI-18 / FN-64 texts ... not part of T0 (text review; test_catalog_parity.py and
+  9  performance of a 500-row paste ... GUI s_grid.js (criterion9_perf6) -> PERF-6.json
+10  performance of the grid sort and filter ... GUI s_grid.js (criterion10_perf7) -> PERF-7.json
+11  texts ... not part of this file (text review; test_catalog_parity.py and
     test_i18n.py cover the catalogs once they exist)
 
 Open points of DESIGN.md taken as binding here: 5 (NOT_USED refuses the row),
@@ -324,7 +324,7 @@ def test_a_paste_of_refused_rows_only_is_a_noop(client, doc):
 
 
 # ---------------------------------------------------------------------------
-# criterion 6: the FN-50 rows the server decides
+# the paste rows the server decides
 # ---------------------------------------------------------------------------
 
 
@@ -580,7 +580,7 @@ def test_fn51_unit_factors_of_the_quantification_tab_give_the_spec_values(client
 
 
 # ---------------------------------------------------------------------------
-# criterion 8 (FN-70): the request, field by field
+# criterion 8: the request, field by field
 # ---------------------------------------------------------------------------
 
 # field -> (role of the node whose model uses it, accepted values, refused numbers)
@@ -798,7 +798,7 @@ def test_fn70_eta_mode_is_checked_before_the_revision(client, doc):
 
 
 # ---------------------------------------------------------------------------
-# validators of grid_schema, imported inside the tests (module absent until T1)
+# validators of grid_schema, imported inside the tests (the module may be absent)
 # ---------------------------------------------------------------------------
 
 
@@ -855,7 +855,7 @@ def test_grid_schema_constants():
 
 
 # ---------------------------------------------------------------------------
-# existing routes and validators are unchanged (these pass before and after F3)
+# existing routes and validators are unchanged (these pass with or without the grid)
 # ---------------------------------------------------------------------------
 
 
@@ -891,7 +891,7 @@ def test_existing_routes_accept_what_they_accepted(client, doc):
 
 
 # ---------------------------------------------------------------------------
-# the PERF-6 sheet through the endpoint: 500 rows, one undo step (server side of G4)
+# the 500-row sheet through the endpoint: one undo step (server side)
 # ---------------------------------------------------------------------------
 
 

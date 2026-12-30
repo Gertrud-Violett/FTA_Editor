@@ -1,0 +1,67 @@
+/**
+ * i18n/limits.js -- the texts for a top-event value the document's limits cut short:
+ * the short marks, the explanations (the same words as the server's report, CLI and
+ * Excel texts) and the names of the limits.
+ *
+ * Catalog format (parsed by fta_web/tests/test_catalog_parity.py, so keep it
+ * flat, single-quoted, one entry per line): `export default { en: {...},
+ * ja: {...} };`. main.js registerStrings() merges it into STRINGS.
+ */
+export default {
+  en: {
+    'limits.order': 'order above {n}',
+    'limits.count': 'more than {n} sets',
+    'limits.cutoff': 'probability below {n}',
+    'limits.orderName': 'order',
+    'limits.countName': 'count',
+    'limits.cutoffName': 'probability',
+    'limits.mark': 'MCUB, truncated',
+    'limits.note': 'Cut sets were left out by the document\'s limits ({which}). The true value can be higher.',
+    'limits.noteCapped': ' The summary\'s own cap (2000 sets / 2 s) also cut it short.',
+    'limits.noneMark': 'n/a (incomplete)',
+    'limits.noneNote': 'Every cut set was left out by the document\'s limits ({which}), so there is no top-event value. Raise the limits.',
+    'limits.noneReason': 'the document\'s limits left out every cut set',
+    'limits.walkNone': 'tree walk, not the top-event value',
+    'details.calcTruncated': '(MCUB, truncated) · tree walk {walk}',
+    'details.calcTruncatedTitle': 'The document\'s limits left cut sets out, so the true value can be higher.',
+    'details.calcNoneLeft': '(n/a (incomplete)) · tree walk {walk}, not the top-event value',
+    'details.calcNoneLeftTitle': 'The document\'s limits left out every cut set, so there is no top-event value.',
+    'details.ccfMcubTruncated': '(MCUB, includes CCF, truncated)',
+    'limits.treeMark': 'trunc.',
+    'limits.treeTitle': 'Min-cut upper bound including CCF, truncated: cut sets were left out by the document\'s limits. The true value can be higher.',
+    'limits.captionTruncated': 'Top box: MCUB, truncated, with its tree-walk value. Other boxes: tree-walk values. {note}',
+    'limits.captionNone': 'Top box: n/a (incomplete), no number. Other boxes: tree-walk values. {note}',
+    'limits.whatifNone': 'There is no what-if top event: every cut set was left out by the document\'s limits ({which}). Raise the limits.',
+    'limits.whatifTruncated': 'MCUB, truncated: cut sets were left out by the document\'s limits ({which}). The true value can be higher.',
+    'limits.impNone': 'n/a (incomplete): every cut set was left out by the document\'s limits ({which}), so there is no top-event value to compute the measures on. Raise the limits.',
+    'limits.impNoSets': 'No cut set is within the document\'s limits ({which}).',
+  },
+  ja: {
+    'limits.order': '次数 {n} 超',
+    'limits.count': '件数 {n} 超',
+    'limits.cutoff': '確率 {n} 未満',
+    'limits.orderName': '次数',
+    'limits.countName': '件数',
+    'limits.cutoffName': '確率',
+    'limits.mark': 'MCUB、打ち切り',
+    'limits.note': '文書の制限（{which}）により除外されたカットセットがあります。真の値はこれより高い可能性があります。',
+    'limits.noteCapped': 'サマリー自身の上限（2000 件 / 2 秒）でも打ち切られました。',
+    'limits.noneMark': 'n/a（不完全）',
+    'limits.noneNote': '文書の制限（{which}）によりすべてのカットセットが除外されたため、頂上事象の値はありません。制限を緩めてください。',
+    'limits.noneReason': '文書の制限によりすべてのカットセットが除外されました',
+    'limits.walkNone': 'ツリー計算値（頂上事象の値ではありません）',
+    'details.calcTruncated': '（MCUB、打ち切り）・ツリー計算値 {walk}',
+    'details.calcTruncatedTitle': '文書の制限により除外されたカットセットがあるため、真の値はこれより高い可能性があります。',
+    'details.calcNoneLeft': '（n/a（不完全））・ツリー計算値 {walk}（頂上事象の値ではありません）',
+    'details.calcNoneLeftTitle': '文書の制限によりすべてのカットセットが除外されたため、頂上事象の値はありません。',
+    'details.ccfMcubTruncated': '（MCUB、CCF を含む、打ち切り）',
+    'limits.treeMark': '打切',
+    'limits.treeTitle': 'CCF を含む最小カット上限（打ち切り）: 文書の制限により除外されたカットセットがあります。真の値はこれより高い可能性があります。',
+    'limits.captionTruncated': '最上段の箱: MCUB、打ち切り。そのツリー計算値を併記しています。その他の箱: ツリー計算値。{note}',
+    'limits.captionNone': '最上段の箱: n/a（不完全）、数値なし。その他の箱: ツリー計算値。{note}',
+    'limits.whatifNone': 'What-if の頂上事象はありません。文書の制限（{which}）によりすべてのカットセットが除外されました。制限を緩めてください。',
+    'limits.whatifTruncated': 'MCUB、打ち切り: 文書の制限（{which}）により除外されたカットセットがあります。真の値はこれより高い可能性があります。',
+    'limits.impNone': 'n/a（不完全）: 文書の制限（{which}）によりすべてのカットセットが除外されたため、重要度を計算する頂上事象の値がありません。制限を緩めてください。',
+    'limits.impNoSets': '文書の制限（{which}）内のカットセットはありません。',
+  },
+};

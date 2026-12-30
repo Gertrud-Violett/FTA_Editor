@@ -1,7 +1,7 @@
-"""Regression tests for the 2026-10 review of import/export, the CLI, the
+"""Regression tests of import/export, the CLI, the
 DOCX report, the Excel export and the FMEA import (finding prefix IO-).
 
-Each test failed before its fix.
+Each test pins one finding.
 """
 import csv
 import io
@@ -717,7 +717,8 @@ FULL_MAPPING = {"id": "ID", "item": "Item", "mode": "Mode", "cause": "Cause",
 def _reimport(tree, rows, mapping, source, columns=FULL_COLUMNS):
     from fta_web import fmea_import
 
-    return fmea_import.apply_import(tree, rows, mapping, "root", {}, source, columns=columns)
+    return fmea_import.apply_import(tree, rows, mapping, "root", {}, source, columns=columns,
+                                    lambda_unit="h")
 
 
 def _imported_tree():
@@ -804,7 +805,7 @@ def test_fmea_import_route_returns_not_in_sheet(tmp_path):
 
 
 def test_fmea_tab_shows_the_rows_no_longer_in_the_sheet():
-    """The FMEA tab says how many nodes of an earlier import are no longer
+    """The FMEA tab says how many nodes of an earlier import are not
     in the sheet (and names them), in English and Japanese."""
     static = REPO / "fta_web" / "static" / "js"
     tab = (static / "tabs" / "fmea.js").read_text(encoding="utf-8")
@@ -988,7 +989,8 @@ def test_fmea_import_of_the_maximum_sheet_is_not_quadratic():
     rows = [["F-%d" % i, "Mode%d" % i, 1e-6] for i in range(fmea_import.MAX_ROWS)]
     started = time.perf_counter()
     result = fmea_import.apply_import(tree, rows, {"id": "ID", "mode": "Mode", "lambda": "Rate"},
-                                      "root", {}, "x", columns=["ID", "Mode", "Rate"])
+                                      "root", {}, "x", columns=["ID", "Mode", "Rate"],
+                                      lambda_unit="h")
     elapsed = time.perf_counter() - started
     assert len(result["created"]) == fmea_import.MAX_ROWS
     assert result["created"][-1] == "root_%d" % (fmea_import.MAX_ROWS - 1)

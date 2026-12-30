@@ -1,4 +1,4 @@
-"""F3 polish round R1: the Japanese text of STALE_REVISION and the failed-paste sentence.
+"""The Japanese text of STALE_REVISION and the failed-paste sentence.
 
 * STALE_REVISION (a stale ``POST /api/grid/paste``) has a Japanese message from the server, the
   same words as ``grid.summary.stale`` in the Grid tab's own catalog (static/js/i18n/grid.js).

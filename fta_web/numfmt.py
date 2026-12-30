@@ -18,14 +18,14 @@ same in the browser, in a DOCX report and in a CLI table:
 
 Both decide the plain or exponent form from the *rounded* magnitude, as the
 USER_GUIDE specifies (0.00099996 at 3 s.f. is ``0.00100``, 9999.7 is
-``1.00e4``); numfmt.js decided from the unrounded one until 1.7.1.
+``1.00e4``); numfmt.js decides from the unrounded one.
 ``test_numfmt.py`` runs both and requires identical text for finite numbers.
 They differ only on odd inputs: an infinity is ``∞`` here and ``—`` there, a
 boolean is ``—`` here and a number there, and a fractional ``sig_figs`` is
 truncated here and rounded there.
 
-The old fixed six-decimal display turned every realistic component
-probability (1e-7 ...) into ``0``; this is the replacement.
+A fixed six-decimal display would turn every realistic component
+probability (1e-7 ...) into ``0``; this format avoids that.
 """
 from __future__ import annotations
 
@@ -65,7 +65,11 @@ def format_prob(value: Any, sig_figs: Any = DEFAULT_SIG_FIGS) -> str:
     if number == 0:
         return "0"
 
-    sf = clamp_sig_figs(sig_figs)
+    return _format(number, clamp_sig_figs(sig_figs))
+
+
+def _format(number: float, sf: int) -> str:
+    """A finite, non-zero ``number`` at ``sf`` significant figures (not clamped)."""
     sign = "-" if number < 0 else ""
     # Decimal(float) is the exact binary value, so ROUND_HALF_UP rounds
     # exactly as toPrecision does (only a true tie rounds up).
@@ -80,3 +84,27 @@ def format_prob(value: Any, sig_figs: Any = DEFAULT_SIG_FIGS) -> str:
         mantissa = format(rounded.scaleb(-exponent), "f")
         return "%s%se%d" % (sign, mantissa, exponent)
     return sign + format(rounded, "f")
+
+
+#: The four numbers of one range comparison (``centre_outside_range``), already rounded to the
+#: figures that tell the point value from the edges of its range.
+RANGE_KEYS = ("point", "median", "low", "high")
+
+
+def format_range(params: dict, sig_figs: Any = DEFAULT_SIG_FIGS) -> dict:
+    """``params`` with its ``RANGE_KEYS`` written as text, all with the same number of
+    significant figures: the setting, or more when the rounded numbers need more to be
+    written exactly. Printing them at the setting alone would round them again and show a
+    point value equal to the edge of the range it lies outside of. ``params`` without the
+    four finite numbers is returned as it is."""
+    values = [params.get(key) for key in RANGE_KEYS]
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+               and v != 0 for v in values):
+        return params
+    digits = clamp_sig_figs(sig_figs)
+    while digits < 17 and not all(float("%.*g" % (digits, v)) == v for v in values):
+        digits += 1
+    out = dict(params)
+    for key, value in zip(RANGE_KEYS, values):
+        out[key] = _format(float(value), digits)
+    return out

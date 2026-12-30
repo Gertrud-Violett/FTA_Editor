@@ -1,4 +1,4 @@
-"""F0 BRIEF criterion 2: ``make_perf_fixtures.py`` is deterministic.
+"""``make_perf_fixtures.py`` is deterministic.
 
 The generator is run as a script (``--out DIR`` into two fresh folders, and
 once with no argument, which writes the files next to itself), and the six

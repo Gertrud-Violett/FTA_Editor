@@ -71,7 +71,7 @@ DOCX_MISSING_MESSAGE = (
     "The DOCX report needs the 'python-docx' package, which is not installed "
     "on this machine. Install it with:\n"
     "\n"
-    "    uv sync --extra report\n"
+    "    uv sync --inexact --extra report\n"
     "\n"
     "(or 'pip install python-docx'), then restart the editor."
 )
@@ -95,7 +95,7 @@ def docx_unavailable() -> ApiError:
         EXPORT_UNAVAILABLE,
         DOCX_MISSING_MESSAGE,
         503,
-        {"format": "docx", "package": "python-docx", "install": "uv sync --extra report"},
+        {"format": "docx", "package": "python-docx", "install": "uv sync --inexact --extra report"},
     )
 
 

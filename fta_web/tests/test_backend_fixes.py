@@ -1,5 +1,5 @@
 """
-Regression tests for the web-backend findings in docs/CODE_REVIEW_2026-09.md:
+Regression tests for the web-backend findings of a code review:
 
 * B-3  delete strips links into the deleted subtree; ids are never reused
        while they exist anywhere in the tree
@@ -397,7 +397,7 @@ class TestAiBlueprint:
         n_1, n_2 = stored["children"]
         assert n_1["probability"] == 0.5 and type(n_1["probability"]) is float
         assert n_2["probability"] == 0.25 and type(n_2["probability"]) is float
-        # The numeric formatting that used to 500 on /api/dot works now.
+        # The numeric formatting must not answer 500 on /api/dot.
         for child in stored["children"]:
             "%.1E" % child["probability"]
         assert stored["calculatedProbability"] == pytest.approx(0.125)

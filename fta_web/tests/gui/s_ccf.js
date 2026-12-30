@@ -1,8 +1,6 @@
-// F2 acceptance (T0 part C): CCF groups, beta factor, in a real browser with
-// real mouse and keyboard input. Criteria 17-23 and 24 (text) of the F2 brief;
-// the steps are numbered as in DESIGN.md section 14 and every selector is the
-// one of section 12. Written before the feature exists: every check in here
-// fails while the CCF tab, the badges and the headline phrases are missing.
+// CCF groups, beta factor, in a real browser with real mouse and keyboard
+// input, with the texts of the groups as shown. Every check fails while the
+// CCF tab, the badges and the headline phrases are missing.
 //   node s_ccf.js <url> <label> <root>
 //
 // The tree is built here (a document written into the sandbox root and opened
@@ -52,7 +50,7 @@ function capDocumentText() {
   }, null, 1);
 }
 
-// ---- texts (DESIGN section 13.1, flat catalog) ----------------------------------
+// ---- texts (flat catalog) ----------------------------------
 const T = {
   en: {
     tab: 'CCF groups',
@@ -409,8 +407,8 @@ async function run(url, label, root) {
     await page.waitForTimeout(500);
     const hl = await page.evaluate(() => ({
       tree: Array.from(document.querySelectorAll('#tree-root .fta-tree-row.is-highlighted')).map((r) => r.closest('li.fta-tree-item').dataset.id).sort(),
-      // PM fix T0R1 (2026-10-28): the symbols style draws a box <sid> and an event symbol <sid>__event per leaf,
-      // and the 1.8.1 highlight marks both; count the boxes and allow only their own event symbols besides them.
+      // The symbols style draws a box <sid> and an event symbol <sid>__event per leaf,
+      // and the highlight marks both; count the boxes and allow only their own event symbols besides them.
       diagram: Array.from(document.querySelectorAll('#diagram-root g.node.is-highlighted')).map((g) => ({
         title: ((g.querySelector('title') || {}).textContent || '').trim(),
         texts: Array.from(g.querySelectorAll('text')).map((t) => t.textContent.replace(/ /g, ' ').trim()).filter(Boolean).join(' '),
@@ -485,7 +483,7 @@ async function run(url, label, root) {
 
   });
 
-  // ---- step 10 (FN-22): diagram box of Pump A ----------------------------------------------
+  // ---- step 10: diagram box of Pump A ----------------------------------------------
   await part('step 10', async () => {
     await app.waitDiagram();
     nodes = await app.diagramNodes();
@@ -676,7 +674,7 @@ async function run(url, label, root) {
     L.check('step 4: the gate above a member shows "n/a (CCF)" in Details (never its tree-walk value)', dRoot.calc === T.en.na, dRoot.calc);
     const rootProb = await page.evaluate(() => { const e = document.querySelector('#tree-root li.fta-tree-item[data-id="root"] > .fta-tree-row .fta-tree-prob'); return e ? e.textContent.trim() : null; });
     L.check('step 4: ... and on its tree row', rootProb === T.en.na, rootProb);
-    // reason time and error: the payload of DESIGN 11.2 through ftaShell.setHeadline (a literal budget cannot fire on a small tree)
+    // reason time and error: the payload of the headline phrases through ftaShell.setHeadline (a literal budget cannot fire on a small tree)
     for (const reason of ['time', 'error']) {
       const got = await page.evaluate(async (r) => {
         const { store } = await import('/static/js/store.js');
@@ -697,8 +695,8 @@ async function run(url, label, root) {
 
   }, async () => { await app.setLanguage('en'); });
 
-  // ---- step 12 (FN-24 GUI): the Uncertainty tab says beta and alpha are not sampled -------------------
-  // DESIGN 11 / 12 give no selector for the note (it sits "under the result"), so the check reads the
+  // ---- step 12: the Uncertainty tab says beta and alpha are not sampled -------------------
+  // The note has no selector of its own (it sits "under the result"), so the check reads the
   // text of the whole #tabpanel-uncertainty; the run button, n field and [data-stat="mean"] are the
   // ids the other sections (s_tabs.js, s_i18n.js) already use.
   await part('step 12 (FN-24 GUI)', async () => {

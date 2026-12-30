@@ -29,9 +29,9 @@ TWO GAPS THIS FILE DELIBERATELY RECORDS RATHER THAN FIXES
    defence.
 
 2. Removing N nodes with N ``DELETE`` requests is N undo steps: Ctrl+Z walks
-   back one node at a time. The tree panel used to do exactly that and say so;
-   it now sends one ``POST /api/batch/delete``, which is one step (see
-   ``test_ux_batch_3.py``). The accounting pinned here is still that of the
+   back one node at a time. The tree panel avoids that:
+   it sends one ``POST /api/batch/delete``, which is one step (see
+   ``test_ux_batch_3.py``). The accounting pinned here is that of the
    single-node endpoint.
 """
 import sys

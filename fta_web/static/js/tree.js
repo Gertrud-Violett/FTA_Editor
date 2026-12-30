@@ -13,16 +13,14 @@
  *   * bold red text for nodes whose *base* `probability` is exactly 1.0, which
  *     wins over the blue when a node is both (the desktop's if/elif order).
  *
- * P5 adds the editing surface on top of that: drag to re-parent, inline rename,
+ * On top of that it is the editing surface: drag to re-parent, inline rename,
  * multi-select, and a search filter.
  *
- * WHAT CHANGED IN P5, AND WHY
- * ===========================
- * P1 said "the panel is a pure view over the store: it never calls the API".
- * That is no longer true and could not stay true: a rename, a re-parent and a
- * multi-node delete are edits, and routing them through another module would
- * mean inventing a second command bus for no gain. So this file now imports
- * api.js -- and every one of those calls goes through a normal mutating
+ * WHY THIS PANEL CALLS THE API
+ * ============================
+ * A rename, a re-parent and a multi-node delete are edits, and routing them
+ * through another module would mean inventing a second command bus for no
+ * gain. So this file imports api.js -- and every one of those calls goes through a normal mutating
  * endpoint, which means every one of them lands in the server's undo stack and
  * Ctrl+Z steps back through them like any other edit.
  *
@@ -78,15 +76,15 @@
  * reload mid-search comes back to the pre-search shape rather than to the
  * filter's scaffolding.
  *
- * 1.7: plain text also matches the traceability and FMEA fields
+ * Plain text also matches the traceability and FMEA fields
  * (trace.requirementId/owner/status/tags, fmea.id/item), case-insensitively,
  * and `tag:x`, `owner:x`, `status:x`, `req:x`, `fmea:x` narrow to one field.
  * Terms combine with AND; the free text left over is one phrase, so names
  * with spaces still work. A prefix with an empty value (`tag:`) matches any
  * node that has that field at all. See parseQuery().
  *
- * HIGHLIGHT AND JUMP (1.7)
- * ------------------------
+ * HIGHLIGHT AND JUMP
+ * -------------------
  * `store.onHighlight` ({ids, source}, from the cut-set, FMEA and other tabs)
  * marks those rows `is-highlighted` and opens their ancestors so they are on
  * screen. `fta:jump` {id} (store.jumpTo) opens the ancestors, scrolls the row
@@ -95,8 +93,8 @@
  * EVERY STRING GOES THROUGH THE SHELL CATALOG
  * -------------------------------------------
  * `t()` below reaches window.ftaShell.t, i.e. main.js's STRINGS table. Nothing
- * in this file is written in English: Japanese lands next phase and has to be a
- * data change in that one table, not a hunt through the modules.
+ * in this file is written in English: a language change is a data change in
+ * that one table, not a hunt through the modules.
  */
 import { store } from './store.js';
 import { api } from './api.js';
@@ -122,7 +120,7 @@ import { memberMap } from './ccf_util.js';
  * document that has no file yet is the key '' and lives in sessionStorage
  * instead: it survives a reload of the tab, but a later launch, with another
  * unsaved tree, does not inherit it. (v1 was one list for every file; it is
- * left alone and no longer read.)
+ * left alone and not read.)
  */
 const EXPANDED_KEY = 'fta.tree.expanded.v2';
 /** Files remembered. The oldest drops out; its tree then opens fully expanded. */
@@ -215,11 +213,11 @@ const TREE_CSS = `
   color: var(--fta-muted-fg);
   white-space: nowrap;
 }
-/* The keyboard hint NEVER takes part in the layout. In 1.7.0 it was a flex item
-   shown on :focus-within; focus arrives on mousedown, so the list shrank
-   between mousedown and mouseup, a click on a row near the bottom of the panel
-   landed on the hint, and the browser retargeted it away from the row (the
-   root got selected). Now it is an overlay that clicks pass through, shown
+/* The keyboard hint NEVER takes part in the layout. A flex item shown on
+   :focus-within would shrink the list between mousedown and mouseup (focus
+   arrives on mousedown), a click on a row near the bottom of the panel would
+   land on the hint, and the browser would retarget it away from the row (the
+   root would get selected). So it is an overlay that clicks pass through, shown
    only for keyboard focus (.is-kbd, see trackModality), and the list keeps
    its size whatever the hint does. --fta-tree-hint-h (measured when the hint
    first shows, never shrinking) pads the end of the list and the scroll
@@ -310,7 +308,7 @@ const TREE_CSS = `
   color: var(--fta-muted-fg, #5d6a78);
   background: var(--fta-surface, #fff);
 }
-/* A member of a CCF group (F2): a small pill after the gate chip. A group that
+/* A member of a CCF group: a small pill after the gate chip. A group that
    is not applied is dashed and dim, so it never looks like it changes a number. */
 .fta-tree-ccf {
   /* The name keeps its width (.fta-tree-label.has-ccf does not shrink): the
@@ -384,7 +382,7 @@ const TREE_CSS = `
   font-size: 0.8em;
 }
 .fta-tree-label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
-/* A row with a CCF badge (F2): the name does not shrink with the badge; only a
+/* A row with a CCF badge: the name does not shrink with the badge; only a
    name too long for the row is cut, leaving room for the badge and the number. */
 .fta-tree-label.has-ccf { flex: 1 0 auto; max-width: calc(100% - 17ch); }
 .fta-tree-fv {
@@ -520,7 +518,7 @@ function t(key, vars) {
   return key;
 }
 
-/** Register the 1.7 search strings (i18n/trace.js) with the shell, once. */
+/** Register the search strings (i18n/trace.js) with the shell, once. */
 let traceStringsRegistered = false;
 function registerTraceStrings() {
   if (traceStringsRegistered) return;
@@ -624,7 +622,7 @@ function say(message, kind) {
   );
 }
 
-/** A warning toast with a "Show in Validation" action (1.7). */
+/** A warning toast with a "Show in Validation" action. */
 function sayShowValidation(message) {
   const shell = window.ftaShell;
   if (shell && typeof shell.toast === 'function' && typeof shell.openTab === 'function') {
@@ -1223,7 +1221,7 @@ export function initTree(container) {
   }
 
   /**
-   * The CCF badges of a node (F2): one per group that holds it, `CCF: <name>`,
+   * The CCF badges of a node: one per group that holds it, `CCF: <name>`,
    * `CCF: <name> (off)` for a group that is not applied. Empty for a document
    * without groups, so such a tree gets no extra element.
    */
@@ -1258,7 +1256,7 @@ export function initTree(container) {
   /**
    * A gate above a CCF member shows the cut-set value including CCF, `n/a (CCF)`
    * or a dash while that is loading -- never its tree-walk value, which is far
-   * too low for such a gate (F2, FN-66). A leaf with links is such a gate too.
+   * too low for such a gate. A leaf with links is such a gate too.
    */
   function ccfRowProbability(id, node, isBranch, ctx) {
     const hasLinks = Array.isArray(node.links) && node.links.length > 0;
@@ -1268,6 +1266,10 @@ export function initTree(container) {
     const gate = shell.ccfGate(id);
     if (gate) {
       const text = gate.method === 'mcub' ? formatProb(gate.value, getSigFigs()) : t('details.ccfNa');
+      // A value from cut sets the document's limits cut short carries a visible mark.
+      if (gate.method === 'mcub' && gate.truncated) {
+        return { text, key: 'limits.treeTitle', mark: t('limits.treeMark') };
+      }
       return { text, key: 'tree.ccfMcub' };
     }
     if (typeof shell.ccfGatePending === 'function' && shell.ccfGatePending(id)) {
@@ -1413,6 +1415,8 @@ export function initTree(container) {
     return memberMap(store.state && store.state.analysis).size > 0;
   }
 
+  let rendering = false;
+
   function render() {
     if (destroyed) return;
     const root = treeRoot();
@@ -1430,7 +1434,14 @@ export function initTree(container) {
       editing.selEnd = liveInput.selectionEnd;
     }
 
-    clear(host);
+    // Removing the focused rename box fires its blur at once; the box comes
+    // back below with its text and caret, so that blur must not commit.
+    rendering = true;
+    try {
+      clear(host);
+    } finally {
+      rendering = false;
+    }
 
     if (!root) {
       status.textContent = '';
@@ -1821,9 +1832,8 @@ export function initTree(container) {
   }
 
   /* ---- moving several nodes at once ---------------------------------------
-     Delete was the only thing that honoured a multi-selection: a drag or a
-     Ctrl+Shift+Arrow took one row and silently left the rest. Both now take
-     the selection, through POST /api/batch/move, which is one undo step. */
+     A drag and Ctrl+Shift+Arrow take the whole selection, as Delete does,
+     through POST /api/batch/move, which is one undo step. */
 
   /**
    * What a move of the selection would move: the root left out, and a node
@@ -2027,6 +2037,9 @@ export function initTree(container) {
     dragging = { id: id, ids: ids, blocked: blocked };
     host.classList.add('is-dragging');
     item.classList.add('is-drag-source');
+    // A redraw (a branch springing open) replaces this row, and the dragend of
+    // a row that has left the document never reaches the host.
+    item.addEventListener('dragend', endDrag, { once: true });
     if (ids.length > 1) {
       for (const one of ids) {
         const other = itemById(one);
@@ -2049,8 +2062,14 @@ export function initTree(container) {
     }
   });
 
+  /** A file dragged in from outside is never a move of a tree row. */
+  function carriesFiles(event) {
+    const types = event.dataTransfer && event.dataTransfer.types;
+    return Boolean(types) && Array.prototype.indexOf.call(types, 'Files') !== -1;
+  }
+
   host.addEventListener('dragover', (event) => {
-    if (!dragging) return;
+    if (!dragging || carriesFiles(event)) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
     const item = target.closest('.fta-tree-item');
@@ -2102,6 +2121,7 @@ export function initTree(container) {
   });
 
   host.addEventListener('drop', (event) => {
+    if (carriesFiles(event)) return;
     if (!dragging || !dropAt || !dropAt.valid) {
       endDrag();
       return;
@@ -2179,8 +2199,7 @@ export function initTree(container) {
     if (!proceed) return;
 
     // One request for all of them (POST /api/batch/delete): all or nothing,
-    // and one undo step. It was one request per node, so three nodes took
-    // three Ctrl+Z to bring back.
+    // and one undo step: one request per node would need one Ctrl+Z per node.
     let removedLinks = 0;
     try {
       const result = await api.post('/batch/delete', { ids: ids });
@@ -2238,8 +2257,7 @@ export function initTree(container) {
     // the first click selects, which re-renders the list, so the two clicks
     // land on two different elements and the browser never reports them as
     // one double-click. `detail` still counts them. On the *label* it
-    // renames; anywhere else on the row it keeps its P1 meaning of
-    // expand/collapse.
+    // renames; anywhere else on the row it expands/collapses.
     if (event.detail === 2 && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
       if (target.closest('.fta-tree-label')) startRename(id);
@@ -2377,7 +2395,7 @@ export function initTree(container) {
       if (!(target instanceof Element) || !target.classList.contains('fta-tree-rename')) return;
       // Clicking away commits, the way every other field in this app does --
       // except an empty name, which reverts rather than trapping the focus.
-      if (editing) commitRename(false);
+      if (editing && !rendering) commitRename(false);
     },
     true
   );
@@ -2410,8 +2428,8 @@ export function initTree(container) {
     }
     if (event.key === 'Enter') {
       // Enter goes to the first match, and again to the next (Shift+Enter
-      // back), with the caret left in the box. It used to move the focus to
-      // the first ROW, which under a filter is the top event, not a match.
+      // back), with the caret left in the box; moving the focus to
+      // the first ROW would land on the top event, not a match, under a filter.
       event.preventDefault();
       if (searchTimer) {
         window.clearTimeout(searchTimer);
@@ -2615,7 +2633,7 @@ export function initTree(container) {
     return changed;
   }
 
-  /* ---- highlight bus + jump (1.7) ---- */
+  /* ---- highlight bus + jump ---- */
 
   function overlayBar(id) {
     const values = overlayState && overlayState.values;
@@ -2690,7 +2708,7 @@ export function initTree(container) {
   window.addEventListener('fta:jump', onJump);
   window.addEventListener('fta:document', onDocument);
   window.addEventListener('fta:reveal', onReveal);
-  // CCF groups (F2): which groups are applied, and the gate values, arrive
+  // CCF groups: which groups are applied, and the gate values, arrive
   // after the tree does. Nothing to redraw for a document that never had a group.
   const onCcf = () => {
     if (hasCcfGroups() || ccfPainted) render();

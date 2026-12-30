@@ -465,7 +465,7 @@ def resolve_for_write(raw: Any, root: Path,
     )
 
     # os.path.isdir, not Path.is_dir: the latter raises for a name longer
-    # than the filesystem allows (ENAMETOOLONG), which was a bare 500. Such
+    # than the filesystem allows (ENAMETOOLONG), which would be a bare 500. Such
     # a name is refused when the write itself fails (routes/files.py).
     if os.path.isdir(resolved):
         raise PathRejected(
@@ -564,10 +564,11 @@ def list_directory(raw: Any, root: Path,
                 if entry.name.startswith("."):
                     continue
                 try:
-                    # A symlink is the only way a child of a resolved,
-                    # contained directory can point outside the root, so pay
-                    # for the extra resolve only when there is one.
-                    if entry.is_symlink():
+                    # A link (a symlink, or a junction on Windows) is the
+                    # only way a child of a resolved, contained directory can
+                    # point outside the root, so pay for the extra resolve
+                    # only when there is one.
+                    if entry.is_symlink() or _is_reparse_point(entry):
                         real = Path(entry.path).resolve()
                         if not is_within(root, real):
                             continue
@@ -622,6 +623,19 @@ def list_directory(raw: Any, root: Path,
         "files": files,
         "truncated": truncated,
     }
+
+
+def _is_reparse_point(entry: "os.DirEntry") -> bool:
+    """Whether a Windows entry is a junction or another reparse point.
+
+    ``DirEntry.is_symlink()`` is false for a junction, which leads out of a
+    folder as a symlink does. Elsewhere the attribute does not exist.
+    """
+    try:
+        attributes = entry.stat(follow_symlinks=False).st_file_attributes
+    except (AttributeError, OSError):
+        return False
+    return bool(attributes & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
 
 
 def _isoformat(timestamp: float) -> Optional[str]:

@@ -1,6 +1,6 @@
 """
-Regression tests for the 2026-10 review of the analysis engine (finding ids
-E-n). Each test failed before its fix.
+Regression tests of the analysis engine (finding ids
+E-n). Each test pins one finding.
 """
 import copy
 
@@ -43,8 +43,8 @@ def calc(tree, analysis=None):
 def test_rate_with_an_invalid_own_t_keeps_its_probability_and_warns(bad_t):
     """USER_GUIDE: a model whose parameters are missing *or invalid* keeps its
     previous probability and reports QUANT_PARAM_MISSING. An invalid own T
-    used to be treated as absent and silently replaced by the mission time:
-    T = "1000" (a string in a hand-edited file) gave q = 1 - e^(-1e-4 * 8760)
+    is treated as invalid, not as absent, and is not silently replaced by the mission time:
+    T = "1000" (a string in a hand-edited file) must not give q = 1 - e^(-1e-4 * 8760)
     = 0.58 instead of the intended 0.095, with no warning anywhere."""
     quant = {"model": "rate", "lambda": 1e-4, "T": bad_t}
     core = calc(gate("root", "OR", [leaf("a", 0.05, quant=quant)]))
@@ -259,8 +259,8 @@ def test_the_ai_cause_is_named_in_a_promotion_notice():
 @pytest.mark.parametrize("raw", ["NAND", "FOO", "NOT", "nor"])
 def test_an_unknown_logic_gate_still_computes_as_or_like_1_6(tmp_path, raw):
     """USER_GUIDE: a file without the 1.7 keys behaves exactly as in 1.6, and
-    1.6 reads every logicGate but AND as OR. The engine and logic.py used to
-    read the raw string, so a name they knew was computed as that gate."""
+    1.6 reads every logicGate but AND as OR. The engine and logic.py must not
+    read the raw string, so a name they know is not computed as that gate."""
     from FTA_Editor_core import FTACore
 
     from fta_web import cutsets, lint
@@ -528,7 +528,7 @@ def _mc_row(branch_warnings, release_warnings, extra_diffs=()):
 
 def test_b2b_classifies_the_new_mc_warning_as_a_documented_fix():
     """A FULL run compares this branch with the 1.7.0 release (CLI and exe);
-    F14 and O04 now also carry MC_EVENT_NOT_SAMPLED, so their mc rows must
+    F14 and O04 also carry MC_EVENT_NOT_SAMPLED, so their mc rows must
     be a documented divergence, not a mismatch."""
     from fta_web.tests.b2b import b2b_lib as B
 

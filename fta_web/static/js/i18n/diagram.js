@@ -1,6 +1,6 @@
 /**
- * i18n/diagram.js -- 1.7 diagram-panel strings (workstream B): style and
- * layout settings, the FV overlay legend. The 1.6 `diagram.*` keys stay in
+ * i18n/diagram.js -- diagram-panel strings: style and
+ * layout settings, the FV overlay legend. The base `diagram.*` keys stay in
  * main.js; these use `diagram17.*` so the two can never collide.
  */
 export default {

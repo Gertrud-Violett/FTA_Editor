@@ -1,5 +1,5 @@
 /**
- * ccf_util.js -- pure helpers for the CCF groups (F2), shared by tree.js,
+ * ccf_util.js -- pure helpers for the CCF groups, shared by tree.js,
  * details.js, tabs/cutsets.js, tabs/importance.js and main.js. No DOM and no
  * imports, so every function can be read (and tested) on its own.
  *
@@ -83,6 +83,27 @@ export function membersOfEvent(ev) {
   return [String(ev && ev.id)];
 }
 
+/**
+ * FV per tree node for the diagram overlay: every row's FV goes to the nodes it
+ * stands for, and a node that takes part in several rows (a group member has its
+ * independent part and the group's common-cause event) gets the largest. The
+ * common-cause event's own id is not a tree node and is never a key.
+ */
+export function fvValuesByNode(rows) {
+  const values = {};
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (row.fv === null || row.fv === undefined) continue;
+    const fv = Number(row.fv);
+    if (!Number.isFinite(fv)) continue;
+    const marker = row.ccf && typeof row.ccf === 'object' ? row.ccf : null;
+    if (marker && marker.role === 'event' && !(Array.isArray(marker.members) && marker.members.length)) continue;
+    for (const id of membersOfEvent(row)) {
+      if (!(id in values) || fv > values[id]) values[id] = fv;
+    }
+  }
+  return values;
+}
+
 const ancestorCache = { tree: null, analysis: null, set: null };
 
 /**
@@ -90,7 +111,7 @@ const ancestorCache = { tree: null, analysis: null, set: null };
  * or not): the gates whose cut-set value may differ from the tree walk. A leaf
  * whose links point at a member (or at such a node) counts as a gate too, as
  * does a transfer gate whose target is one, and a member that has a link to a
- * node of the tree (FN-66). Used to show a dash instead of a tree-walk number while the CCF
+ * node of the tree. Used to show a dash instead of a tree-walk number while the CCF
  * state is loading.
  */
 export function ancestorsOfMembers(tree, analysis) {
@@ -118,7 +139,7 @@ export function ancestorsOfMembers(tree, analysis) {
         const kids = Array.isArray(node.children) ? node.children : [];
         const links = Array.isArray(node.links) ? node.links : [];
         const hop = node.transferTo === undefined || node.transferTo === null || node.transferTo === '' ? null : String(node.transferTo);
-        // A member that has a link to a node of the tree is itself such a gate (FN-66):
+        // A member that has a link to a node of the tree is itself such a gate:
         // its value is the cut-set value, not the tree walk. Other nodes are one when
         // a child, a link target or a transfer target is a member or such a gate.
         const below =

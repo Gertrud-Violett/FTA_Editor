@@ -1,18 +1,18 @@
-"""F2 BRIEF criteria 28 and 30 (PERF-2, PERF-4) on F0's ``perf_ccf_301.json``.
+"""Performance of the CCF fixture ``perf_ccf_301.json``: in-process summary and Monte Carlo.
 
-The fixture (SPEC 7.6): 301 nodes, ten beta groups G1..G10 with beta 0.1, the
+The fixture: 301 nodes, ten beta groups G1..G10 with beta 0.1, the
 settings ``maxOrder 6, maxCount 5000, cutoff 1e-30``. Its derived cut-set
 count (92) and ``truncatedBy`` (``["order"]``) are the constants recorded in
-``make_perf_fixtures.py`` (F0 derived them from a hand-expanded tree).
+``make_perf_fixtures.py`` (derived from a hand-expanded tree).
 
-PERF-2: in-process ``engine.summary`` takes at most 1.0 s (median of 5 runs
+Summary: in-process ``engine.summary`` takes at most 1.0 s (median of 5 runs
 after a warm-up run) and returns ``capped`` false, ``headlineMethod`` ``mcub``
 and no ``time``, ``count``, ``cutoff`` or ``error`` in ``truncatedBy``; the cut
 sets it used (``engine.summary_with_cut_sets``) contain each of the ten CCF
-events, and their number and ``truncatedBy`` equal F0's derived values. The
-timings go to ``<repo>/.division/artifacts/perf/PERF-2.json``.
+events, and their number and ``truncatedBy`` equal the derived values. The
+timings go to ``<repo>/fta_web/tests/_perf_out/PERF-2.json``.
 
-PERF-4: Monte Carlo with n = 10,000 completes within the default 30 s limit
+Monte Carlo: n = 10,000 completes within the default 30 s limit
 (``truncatedByTime`` false); the time goes to ``PERF-4.json``.
 
 The artifacts hold no absolute path. They are written only for a run on which
@@ -34,7 +34,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 FIXTURES = REPO_ROOT / "fta_web" / "tests" / "fixtures"
 FIXTURE = FIXTURES / "perf_ccf_301.json"
 GENERATOR = FIXTURES / "make_perf_fixtures.py"
-ARTIFACTS = REPO_ROOT / ".division" / "artifacts" / "perf"
+ARTIFACTS = REPO_ROOT / "fta_web" / "tests" / "_perf_out"
 
 BUDGET_S = 1.0
 RUNS = 5

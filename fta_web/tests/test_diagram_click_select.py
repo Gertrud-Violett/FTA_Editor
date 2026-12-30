@@ -11,10 +11,10 @@ back to the real one. Two things can silently break that, and neither is
 visible to any other test in this suite, so both are pinned here.
 
 1. **Pointer capture taken on ``pointerdown``.** The panel also pans on drag.
-   Until 1.6.4 it called ``stage.setPointerCapture()`` in the ``pointerdown``
-   handler, which retargets the compatibility mouse events at the capture
-   element: the ``click`` that follows was dispatched at the stage ``<div>``,
-   ``ev.target.closest('g.node')`` found nothing, and click-to-select did
+   A call to ``stage.setPointerCapture()`` in the ``pointerdown``
+   handler retargets the compatibility mouse events at the capture
+   element: the ``click`` that follows is dispatched at the stage ``<div>``,
+   ``ev.target.closest('g.node')`` finds nothing, and click-to-select does
    nothing at all in Chromium-based browsers. Capture must only be taken once
    the pointer has moved far enough that the gesture is a pan.
 

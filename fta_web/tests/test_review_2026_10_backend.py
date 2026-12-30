@@ -1,5 +1,5 @@
 """
-Regression tests for the October 2026 review of the web backend (B-* items):
+Regression tests of the web backend (B-* items):
 the HTTP layer, application state, files, rendering and security.
 
 Each class pins one finding. Two ways of building the app are used, as in
@@ -883,7 +883,7 @@ class TestXlsxFailureIsNotMissingOpenpyxl:
     reinstall a package they have. Only an import failure means that."""
 
     def test_a_data_error_is_reported_as_a_failed_build(self, files_client, monkeypatch):
-        # The control character that first exposed this no longer fails the
+        # The control character that first exposed this does not fail the
         # build (excel_events.xml_text cleans it), so a full disk while the
         # Events sheet is added stands in for "the build failed".
         openpyxl = pytest.importorskip("openpyxl")

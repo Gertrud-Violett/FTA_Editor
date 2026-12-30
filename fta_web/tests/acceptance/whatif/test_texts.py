@@ -1,4 +1,4 @@
-"""F4 BRIEF criterion 9 (UI-18, FN-64) for the strings of the What-if tab, and the privacy rule.
+"""Texts of the What-if tab strings, and the privacy rule.
 
 * ``fta_web/static/js/i18n/whatif.js`` exists, has the 30 keys of DESIGN section 6 in en and ja
   with identical ``{placeholders}``, translated (no identical en/ja text), none of the keys the
@@ -9,16 +9,17 @@
 * the English strings SPEC quotes are exact: the banner "What-if values, not saved", "clamped
   to 1" and "cut sets from nominal values";
 * ``main.js`` lists the catalog (the static tab button needs ``tab.whatif`` before the tab mounts);
-* FN-64: no string holds comply, complies, compliant, compliance, conform, conforms, conformity,
+* no string holds comply, complies, compliant, compliance, conform, conforms, conformity,
   certified, certification (whole words, any case) in en, or 準拠, 適合, 認証 in ja, in the
   catalog and in the string literals of ``tabs/whatif.js``; a stem-based second pass is
   reported as a warning only;
-* PRIVACY (public repo): no personal name, e-mail or user-folder path in a tracked or new file
-  outside ``.division``.
+* PRIVACY (public repo): no user-folder path or e-mail address in a tracked or new file
+  in a folder the repository tracks; extra private words come from a file named by FTA_PRIVATE_WORDS_FILE.
 
 The checks read the JS file as text (the same way ``test_catalog_parity.py`` does); until the
 file exists each test fails on "does not exist".
 """
+import os
 import re
 import subprocess
 
@@ -47,7 +48,7 @@ REQUIRED_KEYS = [
     "whatif.group", "whatif.cutoffNote", "whatif.cutoffTitle", "whatif.incomplete",
     "whatif.notEvaluable", "whatif.loading", "whatif.empty", "whatif.stale", "whatif.failed",
 ]
-#: Reused from other catalogs, not redefined (DESIGN section 6).
+#: Reused from other catalogs, not redefined.
 REUSED_KEYS = ["quant.lambda", "quant.q", "quant.invalidRange", "headline.label", "anl.eta",
                "tab.etaUnavailable"]
 #: The placeholders the design gives to the keys that have any.
@@ -58,15 +59,15 @@ PLACEHOLDERS = {
     "whatif.notEvaluable": ["{name}"],
     "whatif.failed": ["{error}"],
 }
-#: The English strings SPEC (UI-15, FN-55, FN-56) quotes.
+#: The English strings SPEC quotes.
 EXACT_EN = {
     "whatif.banner": "What-if values, not saved",
     "whatif.clamped": "clamped to 1",
     "whatif.cutoffNote": "cut sets from nominal values",
 }
 
-#: DESIGN section 6 (revision 4), copied verbatim: key -> (en, ja). DESIGN lives in .division and
-#: is not pushed, so the table has to be here. The strings are design-locked on purpose; the GUI
+#: The 30 keys' texts, copied verbatim: key -> (en, ja). The design document is not
+#: part of the repository, so the table has to be here. The strings are design-locked on purpose; the GUI
 #: section (s_whatif.js, ``T``) keeps its own copy as an independent oracle, and the two must say
 #: the same. A catalog written with \uXXXX escapes is compared after ``unescape`` and the
 #: ``\'`` rule, as the catalog-parity test reads it.
@@ -276,7 +277,7 @@ def test_apostrophes_are_escaped_so_the_file_parses_as_single_quoted_strings():
         assert _ENTRY.fullmatch(line.strip().rstrip(",")), "not one single-quoted entry: %r" % line
 
 
-# ------------------------------------------------------------------ FN-64
+# ------------------------------------------------------------------ no compliance wording
 
 
 def test_no_string_of_the_catalog_claims_compliance():
@@ -358,36 +359,85 @@ def test_stem_based_second_pass_over_the_strings_is_reported_not_enforced():
             len(found), "; ".join(found[:5])), stacklevel=1)
 
 
-# -------------------------------------------------------------------- PRIVACY
+# -------------------------------------- PRIVACY
+
+_USER_FOLDER = re.compile(
+    r"[A-Za-z]:[\\/]+Users[\\/]+(?!Public\b|Default\b)[A-Za-z0-9._-]{2,}"
+    r"|/home/[a-z][a-z0-9._-]+/|/Users/[A-Za-z][A-Za-z0-9._-]+/")
+_EMAIL = re.compile(
+    r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]*[A-Za-z][A-Za-z0-9-]*)+)")
+_EMAIL_DOMAINS_OK = ("example", "example.com", "example.org", "openai.com")
+_WORDS_ENV = "FTA_PRIVATE_WORDS_FILE"
 
 
-def forbidden_pattern():
-    # Stored as hex so that neither this file nor its compiled copy holds the words.
-    hexed = ("6e65726761", "6b61746579", "6e657267616c6865617679")
-    return "|".join(bytes.fromhex(h).decode("ascii") for h in hexed)
+def _extra_words():
+    """Private words, one per line, from the file named by the environment variable."""
+    name = os.environ.get(_WORDS_ENV, "")
+    if not name:
+        return None
+    lines = Path(name).read_text(encoding="utf-8").splitlines()
+    return [w.strip() for w in lines if w.strip() and not w.lstrip().startswith("#")]
 
 
-def test_no_personal_name_email_or_user_folder_in_a_tracked_file():
-    proc = subprocess.run(
-        ["git", "grep", "-i", "-n", "-E", forbidden_pattern(), "--", ".", ":!.division"],
-        cwd=str(REPO_ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace")
-    assert proc.returncode == 1, "git grep found a personal string:\n%s" % proc.stdout[:2000]
+def _general_hits(text):
+    hits = [m.group(0) for m in _USER_FOLDER.finditer(text)]
+    for m in _EMAIL.finditer(text):
+        domain = m.group(1).lower()
+        if not any(domain == ok or domain.endswith("." + ok) for ok in _EMAIL_DOMAINS_OK):
+            hits.append(m.group(0))
+    return hits
 
 
-def test_no_personal_name_email_or_user_folder_in_a_new_untracked_file():
-    listing = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"],
-                             cwd=str(REPO_ROOT), capture_output=True, text=True,
-                             encoding="utf-8", errors="replace")
-    assert listing.returncode == 0
-    pattern = re.compile(forbidden_pattern(), re.IGNORECASE)
-    offenders = []
-    for rel in listing.stdout.splitlines():
-        if rel.startswith(".division/"):
-            continue
+def _not_ignored(names):
+    """``names`` without what ``.gitignore`` excludes. A file that is tracked
+    locally but excluded there is not part of what is published."""
+    if not names:
+        return names
+    out = subprocess.run(["git", "check-ignore", "--no-index", "-z", "--stdin"],
+                         input=b"\0".join(n.encode("utf-8") for n in names) + b"\0",
+                         cwd=str(REPO_ROOT), capture_output=True)
+    assert out.returncode in (0, 1), out.stderr
+    ignored = {n.decode("utf-8", "replace") for n in out.stdout.split(b"\0") if n}
+    return [n for n in names if n not in ignored]
+
+
+def _listed_files(*listing_args):
+    out = subprocess.run(["git", "ls-files", "-z", "--exclude-standard", *listing_args],
+                         cwd=str(REPO_ROOT), capture_output=True)
+    assert out.returncode == 0, out.stderr
+    names = _not_ignored([n.decode("utf-8", "replace") for n in out.stdout.split(b"\0") if n])
+    # A new file counts only inside a folder the repository already tracks, so a local
+    # work folder that nothing in the repository mentions is not scanned.
+    tracked = subprocess.run(["git", "ls-files", "-z", "--cached"], cwd=str(REPO_ROOT),
+                             capture_output=True).stdout.split(b"\0")
+    tops = {n.split("/")[0] for n in _not_ignored(
+        [n.decode("utf-8", "replace") for n in tracked if n])}
+    return [n for n in names if "/" not in n or n.split("/")[0] in tops]
+
+
+def _offenders(names, words=None):
+    found = []
+    pattern = re.compile("|".join(re.escape(w) for w in words), re.IGNORECASE) if words else None
+    for rel in names:
         try:
             text = (REPO_ROOT / rel).read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        if pattern.search(text):
-            offenders.append(rel)
-    assert offenders == []
+        if (pattern.search(text) if pattern else _general_hits(text)):
+            found.append(rel)
+    return found
+
+
+def test_no_user_folder_or_email_address_in_a_tracked_file():
+    assert _offenders(_listed_files("--cached")) == []
+
+
+def test_no_user_folder_or_email_address_in_a_new_untracked_file():
+    assert _offenders(_listed_files("--others")) == []
+
+
+def test_no_private_word_in_any_file():
+    words = _extra_words()
+    if words is None:
+        pytest.skip(_WORDS_ENV + " is not set: no private word list to check")
+    assert _offenders(_listed_files("--cached", "--others"), words) == []

@@ -1,12 +1,12 @@
 /**
- * schema.js -- node-schema constants shared by every 1.7 frontend module.
+ * schema.js -- node-schema constants shared by every frontend module.
  * Mirrors fta_web/node_schema.py; keep the two in step.
  *
  * All new node keys are optional. A node without them behaves exactly as a
  * 1.6 node: `logicGate` AND/OR, a basic event, a fixed probability.
  */
 
-/** Every gate kind the 1.7 engine understands (stored in `gateType`). */
+/** Every gate kind the engine understands (stored in `gateType`). */
 export const GATE_TYPES = Object.freeze(['AND', 'OR', 'KOFN', 'XOR', 'INHIBIT', 'PAND', 'TRANSFER']);
 
 /** The gates basic mode, the desktop app and `logicGate` accept. */

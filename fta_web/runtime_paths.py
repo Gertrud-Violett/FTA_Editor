@@ -19,7 +19,7 @@ the four. Change one and you must change the other.
 
 Why this module exists at all
 -----------------------------
-``config.py`` used to derive everything from ``Path(__file__).parent``. Frozen
+``config.py`` does not derive everything from ``Path(__file__).parent``. Frozen
 modules do get a ``__file__``, but it points at a compiled entry inside the
 archive, which is a coincidence of the current PyInstaller rather than a
 documented guarantee -- and it silently produces a *plausible* wrong path
@@ -79,7 +79,7 @@ def launch_command() -> str:
 
     Shown where the app has to say "start me again": the page of a tab that
     has no session, and the refusal of a path outside the sandbox root. The
-    page used to say ``python3 fta_web/run.py`` to everybody, which is not a
+    page must not say ``python3 fta_web/run.py`` to everybody, which is not a
     command a user of the packaged app can run.
 
     Frozen: the executable's file name only (``fta_editor.exe``), never its

@@ -1,5 +1,5 @@
-// F2A rework R1: the Details panel of a member of an applied ALPHA group (FN-41, FN-22).
-// Defect found by the feature review: Details computed the beta split with beta = Number(null) = 0 and read
+// The Details panel of a member of an applied ALPHA group.
+// Details must not compute the beta split with beta = Number(null) = 0 and show
 // "Independent part 0.00100" and "CCF event 0" where the diagram shows "indep. 9.55e-4". Details must show the
 // server's Q_1 as the independent part and the server's subset events (never "CCF event 0"). Beta stays as it was.
 //   node s_ccf_alpha_details.js <url> <label> <root>

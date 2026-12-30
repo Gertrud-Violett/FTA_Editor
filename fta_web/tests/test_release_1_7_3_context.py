@@ -286,7 +286,7 @@ class TestTheContextTheModelIsSent:
         # Inside the structure block, after the tree, before the reminders.
         assert context.index("--- Current FTA Structure ---") < context.index(
             ai_bridge.ANALYSIS_HEADER) < context.index("--- End FTA Structure ---")
-        # The handler's own first line no longer passes the tree walk off as
+        # The handler's own first line does not pass the tree walk off as
         # the top-level probability.
         assert "- Top-level Probability (tree walk): 0.0349375" in context
         assert "- Top-level Probability: " not in context

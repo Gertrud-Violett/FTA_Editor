@@ -297,7 +297,7 @@ class TestTheOtherAiPathsAreAsTheyWere:
 
     def test_a_reply_with_a_link_is_parsed_previewed_and_applied(self, configured, provider,
                                                                  monkeypatch):
-        """End to end, through the vendored parser (D29) and the real apply."""
+        """End to end, through the vendored parser and the real apply."""
         install(small_tree())
         reply = (
             "B shares the cause of C.\n\n"

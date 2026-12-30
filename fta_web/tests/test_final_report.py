@@ -1,10 +1,10 @@
 """Feature FR, task X4: two fixes in the CCF part of the DOCX report (tests written first).
 
 * The ``assume.alpha`` sentence (the alpha formulas with their sources and pages) is printed
-  once for a document with alpha groups, however many groups it has. It used to be added
-  under "Formulas" and again in the assumptions loop.
+  once for a document with alpha groups, however many groups it has, not again
+  under "Formulas" and in the assumptions loop.
 * ``report_docx._beta_text`` never raises: a stored beta such as ``10 ** 400`` (an int too big
-  for a float) used to raise ``OverflowError`` in ``"%.3g" % beta`` and stopped the report.
+  for a float) must not raise ``OverflowError`` in ``"%.3g" % beta`` and stop the report.
   Only "no exception, a str" is pinned for such values; the output of ordinary betas stays as
   ``test_ccf_report_text.py`` has it.
 """

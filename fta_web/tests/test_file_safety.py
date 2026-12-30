@@ -1,5 +1,5 @@
 """
-File safety of the path-taking endpoints (external review, findings M2 and M3).
+File safety of the path-taking endpoints.
 
 M2. The whole per-user folder (``~/.fta_editor``: the saved AI key, the UI
 preferences, the recovery copies) is the editor's own. With the default
@@ -9,9 +9,9 @@ it. Before, only ``recovery/`` was reserved: ``ai_credentials.json`` could be
 opened as an analysis (the key then travelled in the response, the recovery
 copy and the next Save) or replaced by a Save As.
 
-M3. Save As used to replace any existing file. The page asked "Replace?" only
+M3. Save As must not replace an existing file by accident. The page asks "Replace?" only
 when the name was in the folder listing, which hides dot-files and stops at
-1000 entries. The server now decides: 409 ``FILE_EXISTS`` unless the request
+1000 entries. The server decides: 409 ``FILE_EXISTS`` unless the request
 carries ``overwrite: true``; a plain Save of the open file is not asked.
 
 Nothing here touches the real home folder: the "home" is a temp folder and the

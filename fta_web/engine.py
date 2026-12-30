@@ -1,12 +1,12 @@
 """
-The 1.7 probability engine: ``WebCore``, an ``FTACore`` that knows the new
+The probability engine: ``WebCore``, an ``FTACore`` that knows the new
 gate kinds, event kinds and rate models, and keeps the document's ``analysis``
 settings block.
 
 Why a subclass and not an edit
 ------------------------------
 ``fta_web/core/`` is hash-pinned against ``BASELINE.json`` (and ``desktop/``
-against its own copy); every behaviour 1.7 adds lives here instead. ``WebCore``
+against its own copy); every behaviour added to it lives here instead. ``WebCore``
 overrides exactly three things:
 
 * ``_recalculate_fta_probabilities`` -- the core tree walk, reproduced
@@ -15,7 +15,7 @@ overrides exactly three things:
   points, ``calculatedProbability`` written on the way out), then extended by
   ``gateType``/``eventKind``/``quant``. ``test_engine.py`` proves the legacy
   equivalence on a few hundred random trees with links and cycles. One
-  deliberate exception (1.7.1): an OR (gate or OR-links) whose result is
+  deliberate exception: an OR (gate or OR-links) whose result is
   below ``OR_ACCURATE_BELOW`` is computed without cancellation by
   :func:`or_probability`, because the core's ``1 - Π(1 - p)`` cancels there
   (OR(1e-17, 1e-17) was exactly 0). Such values differ from the core by the
@@ -66,14 +66,18 @@ try:  # normal package import: ``import fta_web.engine``
     from . import ccf
     from .node_schema import project_logic_gate  # noqa: F401  (re-exported)
     from .node_schema import (
-        canonical_mode, drop_duplicate_links, reconcile_gate_types, repair_unsavable_text,
+        canonical_mode, drop_duplicate_links, prepare_raw_tree, reconcile_gate_types,
+        repair_loaded_values, repair_unsavable_groups, repair_unsavable_text,
+        reserve_top_id, _scrub,
     )
 except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
     import config  # type: ignore[no-redef]  # noqa: F401
     import ccf  # type: ignore[no-redef]
     from node_schema import project_logic_gate  # type: ignore[no-redef]  # noqa: F401
     from node_schema import (  # type: ignore[no-redef]
-        canonical_mode, drop_duplicate_links, reconcile_gate_types, repair_unsavable_text,
+        canonical_mode, drop_duplicate_links, prepare_raw_tree, reconcile_gate_types,
+        repair_loaded_values, repair_unsavable_groups, repair_unsavable_text,
+        reserve_top_id, _scrub,
     )
 
 from FTA_Editor_core import FTACore, _tidy  # noqa: E402
@@ -300,7 +304,7 @@ def derive_quant(node: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None
     analysis = analysis or DEFAULT_ANALYSIS
     quant = node.get("quant")
     quant = quant if isinstance(quant, dict) else {}
-    model = str(quant.get("model") or "fixed").lower()
+    model = str(quant.get("model") or "fixed").strip().lower()
     if model not in _FORMULAS:
         model = "fixed"
     node_id = str(node.get("id"))
@@ -391,11 +395,11 @@ OR_ACCURATE_BELOW = 1e-3
 def or_probability(probs: List[float]) -> float:
     """``1 - Π(1 - p)``: the OR of independent events (a gate or OR-links).
 
-    The 1.6 product form is exact enough for an ordinary result, and it is
+    The plain product form is exact enough for an ordinary result, and it is
     kept there, so legacy trees give bit-identical numbers. For a small
     result it cancels: ``1 - p`` rounds to within 1.1e-16 of 1, so
-    OR(1e-15, 1e-15) came out 1.998e-15 and OR(1e-17, 1e-17) exactly 0 --
-    the flush-to-zero D14 removed from the rounding, back through the
+    OR(1e-15, 1e-15) would come out 1.998e-15 and OR(1e-17, 1e-17) exactly 0 --
+    the flush-to-zero the rounding avoids, back through the
     formula. Below :data:`OR_ACCURATE_BELOW` the value is therefore
     recomputed as the union ``r <- r + p(1 - r)``: the same number without
     the cancellation (a few ulp), and with + - * only, so -- unlike
@@ -461,10 +465,34 @@ def xor_probability(probs: List[float]) -> float:
 class WebCore(FTACore):
     """``FTACore`` plus the 1.7 node semantics and the ``analysis`` block."""
 
+    #: True while the core walks a tree it was handed, so the preparation of the
+    #: raw tree runs once, for the outermost node.
+    _reading_tree = False
+
     def __init__(self) -> None:
         self.analysis: Dict[str, Any] = default_analysis()
         self.quant_warnings: List[Dict[str, Any]] = []
         super().__init__()
+
+    # ---- reading a tree ------------------------------------------------------
+
+    def _normalize_node(self, node, parent_id="root", idx=0):
+        """The core's normalisation, after the web layer has settled the ids and
+        gates the core would guess at (see ``prepare_raw_tree``). The core
+        calls itself once per child, so the preparation runs for the outermost
+        call only."""
+        if self._reading_tree:
+            return super()._normalize_node(node, parent_id, idx)
+        self._reading_tree = True
+        try:
+            prepare_raw_tree(node)
+            return super()._normalize_node(node, parent_id, idx)
+        finally:
+            self._reading_tree = False
+
+    def _canonicalize_root_id(self, root, warnings):
+        reserve_top_id(root, warnings)
+        super()._canonicalize_root_id(root, warnings)
 
     # ---- analysis ------------------------------------------------------------
 
@@ -488,20 +516,36 @@ class WebCore(FTACore):
         # "eta" was computed as a fault tree; recalculated below as stored.
         self.mode = canonical_mode(self.mode)
         raw = _read_document(file_path)
+        # Text that cannot be encoded (an unpaired surrogate) blocks every save.
+        # It is repaired first, so that the ids of the tree, of the load
+        # warnings and of the CCF groups are all spelled the same way when the
+        # groups are matched to the tree below.
+        self.last_load_warnings.extend(repair_unsavable_text(self))
         group_warnings: List[Dict[str, Any]] = []
         if isinstance(raw, dict) and "tree" in raw and "analysis" in raw:
-            # CCF groups (FN-18) are taken out before coerce_analysis, which
+            # CCF groups are taken out before coerce_analysis, which
             # would drop them and name them as invalid; they are kept verbatim.
             rest, raw_groups = ccf.take_groups(raw.get("analysis"))
+            ccf.drop_private_keys(raw_groups)
+            group_warnings.extend(repair_unsavable_groups(raw_groups))
             self.analysis, problems = coerce_analysis(rest)
-            groups, group_warnings = ccf.load_groups(raw_groups)
+            groups, load_warnings = ccf.load_groups(raw_groups)
+            group_warnings.extend(load_warnings)
             if groups is not None:
                 self.analysis[ccf.ANALYSIS_KEY] = groups
-                # FN-38 (b): follow the ids the core just repaired (root id one
+                # Follow the ids the core just repaired (root id one
                 # to one; a repeated id cannot be followed and is flagged).
                 renamed = ccf.remap_loaded_members(
                     groups, self.last_load_warnings,
                     {str(n.get("id")) for n in self._walk(self.fta_data)})
+                # A group without a usable id gets one for this session, so
+                # the page can delete it; it stays refused (ccf.assess).
+                group_warnings.extend(ccf.assign_session_group_ids(groups))
+                # Members the loader could not tell apart in an earlier
+                # session, and saved with the file, are still ambiguous.
+                for group_id, members in ccf.take_unresolved_members(groups).items():
+                    known = renamed.setdefault(group_id, [])
+                    known.extend(m for m in members if m not in known)
                 if renamed:
                     self.analysis[ccf.RENAMED_KEY] = renamed
             if problems:
@@ -514,20 +558,25 @@ class WebCore(FTACore):
                                "defaults: %s." % ", ".join(problems),
                 })
         self.last_load_warnings.extend(group_warnings)
-        # A file saved by a newer FTA Editor may hold data this one drops (FN-18).
+        # A file saved by a newer FTA Editor may hold data this one drops.
         self.last_load_warnings.extend(ccf.format_version_warnings(raw))
-        # Text that cannot be encoded (an unpaired surrogate) blocks every save.
-        self.last_load_warnings.extend(repair_unsavable_text(self))
+        # Values the file wrote in another spelling than the engine reads. A
+        # link relation must be read as AND or OR before repeated links are
+        # looked for.
+        self.last_load_warnings.extend(repair_loaded_values(self.fta_data))
         # A repeated link would be counted twice.
         self.last_load_warnings.extend(drop_duplicate_links(self.fta_data))
         # A desktop edit changes only logicGate: trust it over a stale gateType.
         self.last_load_warnings.extend(reconcile_gate_types(self.fta_data))
+        # A notice that names a key or an id carries it as the file spells it;
+        # none may keep text that cannot be encoded.
+        _scrub(self.last_load_warnings, "", [])
         self.recalculate_probabilities()
         return True, None
 
     def prepare_export_data(self):
         # No group: title, date, mode, tree, analysis -- byte for byte 1.8.1.
-        # With a group: fileFormatVersion 2 is added (FN-18, see ccf.py).
+        # With a group: fileFormatVersion 2 is added (see ccf.py).
         return ccf.export_document(super().prepare_export_data(), self.analysis)
 
     # ---- probability ---------------------------------------------------------
@@ -756,7 +805,7 @@ def _read_document(file_path) -> Any:
     return None
 
 
-# ---- summary (workstream A completes this) ------------------------------------------
+# ---- summary ------------------------------------------
 
 
 #: Cheaper cut-set caps for the headline, which runs after every edit.
@@ -787,8 +836,8 @@ def summary(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None) -> 
       is just computed from fewer sets.
 
     If the cut sets fail (a voting gate too large, a tree too deep) or time
-    out, ``mcub``/``rareEvent`` are None and ``truncated`` is True (as in
-    1.7.0). The tree walk is then the headline only for a tree without repeated
+    out, ``mcub``/``rareEvent`` are None and ``truncated`` is True.
+    The tree walk is then the headline only for a tree without repeated
     events and XOR gates, where it is exact (``capped`` is False: nothing is
     estimated, ``truncatedBy`` still says ``time`` or ``error``). For any other
     tree there is no number (a timeout then also sets ``capped``): ``headlineMethod`` is
@@ -796,7 +845,7 @@ def summary(tree: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None) -> 
     ``error``) says why; ``repeatedEvents`` / ``nonCoherent`` are still read
     from the compiled structure, and ``treeWalk`` stays as its own field.
 
-    With an applied CCF group the headline is always the MCUB (FN-21). If the
+    With an applied CCF group the headline is always the MCUB. If the
     cut sets fail, time out or are ``capped``, ``headline``, ``mcub`` and ``rareEvent`` are
     None, ``headlineMethod`` is ``incomplete``, and ``ccfIncomplete`` and
     ``ccfIncompleteReason`` are set (the tree walk is not the headline then). A
@@ -825,7 +874,7 @@ def summary_with_cut_sets(tree: Dict[str, Any], analysis: Optional[Dict[str, Any
     doc_max_count = _summary_doc_max_count(analysis)
     limits["maxCount"] = min(doc_max_count, SUMMARY_LIMITS["maxCount"])
     timed_out = False
-    # FN-21: a document with an APPLIED CCF group is compiled once here, and the
+    # A document with an APPLIED CCF group is compiled once here, and the
     # expander's memo is kept for the gate values. Any other document (also one
     # whose groups are all not applied) takes the 1.8.1 call unchanged.
     applied = ccf.any_applied(tree, analysis, "FTA")
@@ -853,7 +902,7 @@ def summary_with_cut_sets(tree: Dict[str, Any], analysis: Optional[Dict[str, Any
         repeated = result["repeatedEvents"]
         non_coherent = result["nonCoherent"]
         # With an applied CCF group the headline is the MCUB of the cut sets,
-        # which include the CCF events, also when no event is repeated (FN-21).
+        # which include the CCF events, also when no event is repeated.
         method = "mcub" if (repeated or non_coherent or applied) else "treeWalk"
         tree_walk = result["treeWalk"]
         by = list(result.get("truncatedBy") or [])
@@ -877,13 +926,22 @@ def summary_with_cut_sets(tree: Dict[str, Any], analysis: Optional[Dict[str, Any
         }
         if capped:
             failure = "summary cap"
-    # FN-37: the CCF block (which groups are applied, which are not and why) and
-    # ``ccfIncomplete``. Added only for a document with groups (FN-28).
+        if method == "mcub" and by:
+            # The document's own limits left cut sets out of the MCUB: say which limits
+            # were applied, so every surface can name them.
+            out["limits"] = dict(result["limits"])
+            if result["total"] == 0:
+                # Nothing is left to bound the top event: no number, never 0.
+                out.update({"headline": None, "headlineMethod": "incomplete",
+                            "incompleteReason": "limits", "mcub": None, "rareEvent": None})
+                failure = "limits"
+    # The CCF block (which groups are applied, which are not and why) and
+    # ``ccfIncomplete``. Added only for a document with groups.
     fields = ccf.summary_fields(tree, analysis, failure)
     out.update(fields)
     if applied:
         if fields.get("ccfIncomplete"):
-            # FN-21: the cut sets are incomplete, so CCF is not in any number:
+            # The cut sets are incomplete, so CCF is not in any number:
             # no headline at all (never the tree walk), the tree walk stays
             # as its own labelled field, and no gate above a member shows a value.
             out.update({"headline": None, "headlineMethod": "incomplete",
@@ -891,7 +949,12 @@ def summary_with_cut_sets(tree: Dict[str, Any], analysis: Optional[Dict[str, Any
             out["ccfGates"] = _na_gates_of(tree, structure)
         elif structure is not None and expanders and result is not None:
             # Computed after ``compute`` returned, so the top uses the headline's own MCUB.
-            out["ccfGates"] = ccf.gate_values(structure, expanders[0], result["mcub"])
+            gates = ccf.gate_values(structure, expanders[0], result["mcub"])
+            if out.get("truncated"):
+                for gate in gates.values():
+                    if gate.get("method") == "mcub":
+                        gate["truncated"] = True
+            out["ccfGates"] = gates
         else:
             out["ccfGates"] = _na_gates_of(tree, structure)
     out["elapsedMs"] = round((_time.perf_counter() - started) * 1000.0, 1)
@@ -947,10 +1010,14 @@ def root_headline(summary_: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]
         return None
     method = summary_.get("headlineMethod")
     if summary_.get("ccfGates"):
-        return None  # the root's box is covered by the CCF gate values (FN-66)
+        return None  # the root's box is covered by the CCF gate values
     if method == "incomplete":
-        return {"method": "incomplete", "reason": summary_.get("incompleteReason")
-                or summary_.get("ccfIncompleteReason"), "treeWalk": summary_.get("treeWalk")}
+        reason = summary_.get("incompleteReason") or summary_.get("ccfIncompleteReason")
+        head = {"method": "incomplete", "reason": reason, "treeWalk": summary_.get("treeWalk")}
+        if reason == "limits":
+            head["truncatedBy"] = list(summary_.get("truncatedBy") or [])
+            head["limits"] = dict(summary_.get("limits") or {})
+        return head
     if method != "mcub":
         return None
     value = summary_.get("headline")
@@ -959,7 +1026,156 @@ def root_headline(summary_: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]
     head = {"method": "mcub", "value": float(value), "treeWalk": summary_.get("treeWalk")}
     if summary_.get("capped"):
         head["capped"] = True
+    if summary_.get("truncated"):
+        head["truncated"] = True
+        head["truncatedBy"] = list(summary_.get("truncatedBy") or [])
+        head["limits"] = dict(summary_.get("limits") or {})
     return head
+
+
+# ---- the texts for a headline that the document's own limits cut short ----------------
+
+#: The short mark of an MCUB computed from fewer cut sets than the tree has.
+TRUNCATED_MARK = {"en": "MCUB, truncated", "ja": "MCUB\u3001\u6253\u3061\u5207\u308a"}
+
+
+def limits_phrase(lang: str, truncated_by: Any, limits: Optional[Dict[str, Any]]) -> str:
+    """Which of the document's limits dropped cut sets, in words:
+    ``order above 6, probability below 1e-12`` (Japanese: ``\u6b21\u6570 6 \u8d85`` ...). Without the
+    applied value (a record that does not carry it) only the limit's name is given."""
+    limits = limits or {}
+    ja = lang == "ja"
+    parts = []
+    for kind in ("order", "count", "cutoff"):
+        if kind not in (truncated_by or []):
+            continue
+        key = {"order": "maxOrder", "count": "maxCount", "cutoff": "cutoff"}[kind]
+        value = limits.get(key)
+        if kind == "cutoff" and value is not None:
+            value = "%.6g" % float(value)
+        if ja:
+            name = {"order": "\u6b21\u6570", "count": "\u4ef6\u6570", "cutoff": "\u78ba\u7387"}[kind]
+            tail = {"order": " \u8d85", "count": " \u8d85", "cutoff": " \u672a\u6e80"}[kind]
+            parts.append(name if value is None else "%s %s%s" % (name, value, tail))
+        else:
+            name = {"order": "order", "count": "count", "cutoff": "probability"}[kind]
+            if value is None:
+                parts.append(name)
+            elif kind == "order":
+                parts.append("order above %s" % value)
+            elif kind == "count":
+                parts.append("more than %s sets" % value)
+            else:
+                parts.append("probability below %s" % value)
+    return ("\u3001" if ja else ", ").join(parts)
+
+
+def truncated_note(lang: str, truncated_by: Any, limits: Optional[Dict[str, Any]],
+                   none_left: bool = False, capped: bool = False) -> str:
+    """The explanation of a headline the document's limits cut short.
+    ``none_left``: every cut set was left out, so there is no number. ``capped``
+    adds that the summary's own cap cut it short as well."""
+    which = limits_phrase(lang, truncated_by, limits)
+    if lang == "ja":
+        if none_left:
+            return ("\u6587\u66f8\u306e\u5236\u9650\uff08%s\uff09\u306b\u3088\u308a\u3059\u3079\u3066\u306e\u30ab\u30c3\u30c8\u30bb\u30c3\u30c8\u304c\u9664\u5916\u3055\u308c\u305f\u305f\u3081\u3001"
+                    "\u9802\u4e0a\u4e8b\u8c61\u306e\u5024\u306f\u3042\u308a\u307e\u305b\u3093\u3002\u5236\u9650\u3092\u7de9\u3081\u3066\u304f\u3060\u3055\u3044\u3002" % which)
+        text = ("\u6587\u66f8\u306e\u5236\u9650\uff08%s\uff09\u306b\u3088\u308a\u9664\u5916\u3055\u308c\u305f\u30ab\u30c3\u30c8\u30bb\u30c3\u30c8\u304c\u3042\u308a\u307e\u3059\u3002"
+                "\u771f\u306e\u5024\u306f\u3053\u308c\u3088\u308a\u9ad8\u3044\u53ef\u80fd\u6027\u304c\u3042\u308a\u307e\u3059\u3002" % which)
+        if capped:
+            text += "\u30b5\u30de\u30ea\u30fc\u81ea\u8eab\u306e\u4e0a\u9650\uff082000 \u4ef6 / 2 \u79d2\uff09\u3067\u3082\u6253\u3061\u5207\u3089\u308c\u307e\u3057\u305f\u3002"
+        return text
+    if none_left:
+        return ("Every cut set was left out by the document's limits (%s), so there is no "
+                "top-event value. Raise the limits." % which)
+    text = ("Cut sets were left out by the document's limits (%s). The true value can be "
+            "higher." % which)
+    if capped:
+        text += " The summary's own cap (2000 sets / 2 s) also cut it short."
+    return text
+
+
+def no_cut_set_note(lang: str, truncated_by: Any, limits: Optional[Dict[str, Any]]) -> str:
+    """For a document whose headline is the exact tree walk and whose limits leave no cut set:
+    the neutral statement that none is within the limits (the headline has its own number)."""
+    which = limits_phrase(lang, truncated_by, limits)
+    if lang == "ja":
+        return "\u6587\u66f8\u306e\u5236\u9650\uff08%s\uff09\u5185\u306e\u30ab\u30c3\u30c8\u30bb\u30c3\u30c8\u306f\u3042\u308a\u307e\u305b\u3093\u3002" % which
+    return "No cut set is within the document's limits (%s)." % which
+
+
+def exact_headline(tree: Any, analysis: Optional[Dict[str, Any]], cut_result: Any) -> bool:
+    """True when the headline of an FTA document is the exact tree walk, which the limits cannot
+    take away: its cut-set result has no repeated event, is coherent, and no CCF group is
+    applied (the rule :func:`summary_with_cut_sets` gives ``headlineMethod`` by)."""
+    if not isinstance(cut_result, dict):
+        return False
+    return not (cut_result.get("repeatedEvents") or cut_result.get("nonCoherent")
+                or ccf.any_applied(tree, analysis, "FTA"))
+
+
+def bounds_left_out(tree: Any, analysis: Optional[Dict[str, Any]], summary_: Any) -> bool:
+    """True when ``summary_`` is an exact tree-walk headline whose cut sets the document's
+    limits all left out: the MCUB and the rare-event sum of an empty list are no results, so
+    the surfaces that show them leave them out. Decided from the number of cut sets kept,
+    never from a value of 0. The summary itself keeps its documented values."""
+    if (not isinstance(summary_, dict) or summary_.get("headlineMethod") != "treeWalk"
+            or not summary_.get("truncated")):
+        return False
+    try:
+        cut = summary_with_cut_sets(tree, analysis)[1]
+    except Exception:  # noqa: BLE001 -- a display decision must not cost the user the export
+        return False
+    return isinstance(cut, dict) and cut.get("total") == 0
+
+
+def cut_set_gone_note(lang: str, truncated_by: Any, limits: Optional[Dict[str, Any]],
+                      exact_headline: bool) -> str:
+    """The note for a cut-set or importance result the limits left empty: the neutral text when
+    the headline is the exact tree walk (it has a number), otherwise the none-left text."""
+    if exact_headline:
+        return no_cut_set_note(lang, truncated_by, limits)
+    return truncated_note(lang, truncated_by, limits, none_left=True)
+
+
+def summary_limit_note(lang: str, summary_: Any) -> str:
+    """The note for a summary whose cut sets the document's limits cut short, or "".
+
+    Every cut set gone (``incompleteReason`` or ``ccfIncompleteReason`` is ``limits``): the
+    none-left text. Some left (``truncated``): the truncated text, with the summary's own cap
+    when that cut it short as well. Nothing cut by the limits: ""."""
+    if not isinstance(summary_, dict):
+        return ""
+    by, limits = summary_.get("truncatedBy"), summary_.get("limits")
+    if summary_.get("headlineMethod") == "incomplete":
+        reason = summary_.get("incompleteReason") or summary_.get("ccfIncompleteReason")
+        return truncated_note(lang, by, limits, none_left=True) if reason == "limits" else ""
+    if summary_.get("truncated"):
+        return truncated_note(lang, by, limits, capped=bool(summary_.get("capped")))
+    return ""
+
+
+def mc_none_left(result: Any) -> Optional[Dict[str, Any]]:
+    """For a Monte Carlo result drawn from cut sets of which the document's limits left none:
+    ``{"truncatedBy", "limits"}`` (read from the result's own warning); otherwise None.
+
+    Such a run samples an empty set of cut sets, so its point estimate and every statistic are
+    0 -- a value that means "nothing was computed", never "the probability is 0". It is decided
+    from the number of cut sets the run kept (``cutsetsKept``), never from a value of 0."""
+    if not isinstance(result, dict) or result.get("method") != "cutsets":
+        return None
+    if not result.get("cutsetsTruncated"):
+        return None
+    for warning in result.get("warnings") or []:
+        if isinstance(warning, dict) and warning.get("code") == "CUTSETS_TRUNCATED":
+            params = warning.get("params") or {}
+            if result.get("cutsetsKept") != 0:
+                return None
+            return {"truncatedBy": list(params.get("by") or []),
+                    "limits": {"maxOrder": params.get("maxOrder"),
+                               "maxCount": params.get("maxCount"),
+                               "cutoff": params.get("cutoff")}}
+    return None
 
 
 def may_need_cut_sets(tree: Any, analysis: Optional[Dict[str, Any]] = None) -> bool:
@@ -969,8 +1185,8 @@ def may_need_cut_sets(tree: Any, analysis: Optional[Dict[str, Any]] = None) -> b
     either gate field) answers True. One pass, no recursion.
 
     With ``analysis`` (the document's, raw) it also answers True when a CCF
-    group is applied: the headline is then the MCUB with the CCF events
-    (FN-21), whatever the tree looks like."""
+    group is applied: the headline is then the MCUB with the CCF events,
+    whatever the tree looks like."""
     if analysis is not None and ccf.any_applied(tree, analysis, "FTA"):
         return True
     seen = set()

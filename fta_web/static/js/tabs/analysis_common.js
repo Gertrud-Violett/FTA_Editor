@@ -11,6 +11,7 @@
  * theme.css automatically.
  */
 import { el, clear, injectStyles } from '../dialogs.js';
+import { formatRange } from '../numfmt.js';
 import quantStrings from '../i18n/quant.js';
 import cutsetsStrings from '../i18n/cutsets.js';
 import impStrings from '../i18n/imp.js';
@@ -122,7 +123,7 @@ export function nodeName(ctx, id) {
 export function warningText(ctx, warning) {
   const t = translator(ctx);
   const code = String((warning && warning.code) || '');
-  const params = Object.assign({}, (warning && warning.params) || {});
+  const params = Object.assign({}, formatRange((warning && warning.params) || {}));
   params.node = nodeName(ctx, warning && warning.nodeId);
   if (Array.isArray(params.by)) params.by = params.by.map((b) => t('anl.by.' + b)).join(', ');
   const key = 'anl.warn.' + code;

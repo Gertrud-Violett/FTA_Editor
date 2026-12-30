@@ -65,8 +65,8 @@ import { clear, confirmDialog, el, injectStyles, isImeKey, restoreFocus } from '
 
 /**
  * Translate through the shell's table (main.js owns STRINGS and the EN/JA
- * toggle). No English literal belongs in this file: Japanese is a later phase
- * and a literal here would be work for it.
+ * toggle). No English literal belongs in this file: a literal here would not
+ * follow the language switch.
  */
 function t(key, vars) {
   const shell = window.ftaShell;
@@ -330,8 +330,8 @@ export function openFileDialog(options) {
   const locationLine = el('p', { class: 'fdlg-location', 'aria-live': 'polite' });
 
   // The folder this dialog can browse is the only one the editor may read
-  // and write. It used to be fixed when the editor started; this asks the
-  // editor to let the person choose another (see changeRoot).
+  // and write. This asks the editor to let the person choose another (see
+  // changeRoot).
   const changeRootButton = el('button', {
     type: 'button',
     class: 'fta-btn is-tiny fdlg-changeroot',
@@ -504,7 +504,7 @@ export function openFileDialog(options) {
    *
    * Where no chooser can be opened (no display, a packaged build without
    * one), the message is the command that starts the editor on another
-   * folder, as it always was.
+   * folder.
    */
   async function changeRoot() {
     if (choosingRoot) return;
@@ -794,8 +794,8 @@ export function openFileDialog(options) {
     }
     // The same refusal covers "that is a file" (400) and "nothing is there"
     // (404). Nothing there, in an Open dialog, is a mistyped path: say so.
-    // It used to fall through to the check below and answer a typo in a
-    // folder name with "this dialog saves .json files".
+    // Falling through to the check below would answer a typo in a folder
+    // name with "this dialog saves .json files".
     const missing = err.status === 404;
     if (mode === 'open' && missing) {
       const key = extensions.length && matchesExtension(value, extensions) ? 'file.errFileNotFound' : 'file.errFolderNotFound';
@@ -871,10 +871,10 @@ export function openFileDialog(options) {
     if (closed) return;
     if (mode === 'save' && (busy || starting)) {
       // Save As: a name typed and Enter pressed before the dialog knew its
-      // folder. While the folder was being listed, that did nothing at all
-      // and nothing said so; before the listing had even been asked for, it
-      // saved into the root instead of the folder the dialog was about to
-      // show. (The first listing can be slow.) The save now goes ahead when
+      // folder. While the folder is being listed, Enter would do nothing
+      // and nothing would say so; before the listing is even asked for, it
+      // would save into the root instead of the folder the dialog is about to
+      // show. (The first listing can be slow.) So the save goes ahead when
       // the listing has landed, unless the name is changed meanwhile. Not
       // for Open: there Enter means "the highlighted row", and the rows are
       // about to change.
@@ -1118,8 +1118,8 @@ export function openFileDialog(options) {
 
     // The first listing can be slow, and by the time it lands the user may
     // already be typing a name or a path: taking the focus then (or
-    // re-selecting the stem) made the next keystrokes replace what they had
-    // typed -- "typed_name.json" was saved as "name.json".
+    // re-selecting the stem) would make the next keystrokes replace what they have
+    // typed -- "typed_name.json" would be saved as "name.json".
     const typing = () =>
       document.activeElement === nameInput || document.activeElement === pathInput;
 

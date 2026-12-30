@@ -1,7 +1,7 @@
-"""F2A BRIEF criterion 5 (FN-70 for ``alpha``, SPEC 7.1, 7.5): ``/api/ccf/groups``.
+"""``/api/ccf/groups``.
 
 POST and PATCH read the body with ``read_strict_json`` and check ``alpha`` with
-``validate_ccf_alpha``: a list of JSON numbers each in [0, 1]. The FN-70 cases:
+``validate_ccf_alpha``: a list of JSON numbers each in [0, 1]. The strict-input cases:
 
 * a list of numbers (also ``[]``: length and sum are lint, not refusals) is accepted;
 * ``"0.1"`` inside the list, a bool, null or a nested list is ``400 INVALID_FIELD`` naming
@@ -154,7 +154,7 @@ def test_post_refuses_a_bad_alpha_with_code_and_field(plain, text, code, index):
         assert "Unsupported" not in err["message"]   # a value refusal, not "field not known"
         if index is not None:
             assert err["detail"]["index"] == index
-            assert "[0, 1]" in err["message"]         # names the field and its range (FN-70)
+            assert "[0, 1]" in err["message"]         # names the field and its range
     assert stored(plain) == []  # nothing was created
 
 
@@ -171,7 +171,7 @@ def test_patch_refuses_a_bad_alpha_with_code_and_field(one, text, code, index):
         assert "alpha" in err["message"]
         if index is not None:
             assert err["detail"]["index"] == index
-            assert "[0, 1]" in err["message"]         # names the field and its range (FN-70)
+            assert "[0, 1]" in err["message"]         # names the field and its range
     assert stored(one) == before
 
 
@@ -509,7 +509,7 @@ def test_a_stored_invalid_alpha_group_is_returned_as_stored(api):
     assert group["status"]["applied"] is False
 
 
-# ---------------------------------------------------------------- the file (SPEC 7.1)
+# ---------------------------------------------------------------- the file
 
 
 def spec_7_1_groups():

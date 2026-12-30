@@ -1,5 +1,5 @@
 """
-Validators and constants of ``POST /api/whatif`` (F4, FN-70 for ``factor``).
+Validators and constants of ``POST /api/whatif``.
 
 The what-if endpoint reads its numbers in one way only: a finite JSON number,
 through :func:`strict_input.number_field`. A string, a bool, ``null``, ``NaN``
@@ -27,7 +27,7 @@ except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
         validate_revision,
     )
 
-#: The factor range of the slider (UI-14): 1/100 to 100, ends included.
+#: The factor range of the slider: 1/100 to 100, ends included.
 MIN_FACTOR = 0.01
 MAX_FACTOR = 100.0
 
@@ -43,7 +43,7 @@ def validate_whatif_factor(value: Any, field: str = "factor") -> float:
 def read_request(request: Any) -> Tuple[int, Optional[int], List[Tuple[str, float]]]:
     """``(revision, documentSerial or None, [(nodeId, factor), ...])``.
 
-    Order of the checks (DESIGN 3.1): the body is strict JSON and an object,
+    Order of the checks: the body is strict JSON and an object,
     ``revision``, ``documentSerial`` (optional), the shape of ``factors``, then
     every factor value in request order. The ids are checked against the
     document later, under its lock.

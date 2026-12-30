@@ -55,8 +55,8 @@ import { clear, confirmDialog, el, restoreFocus, uid } from './dialogs.js';
 
 /**
  * Translate through the shell's table (main.js owns STRINGS and the EN/JA
- * toggle). No English literal belongs in this file: Japanese is a later phase
- * and a literal here would be work for it.
+ * toggle). No English literal belongs in this file: a literal here would not
+ * follow the language switch.
  */
 function t(key, vars) {
   const shell = window.ftaShell;
@@ -90,7 +90,7 @@ function toast(message, kind) {
 const PROVIDER_META = [
   {
     // First: "Microsoft Copilot (Azure OpenAI)" also contains "openai", and
-    // was given OpenAI's hint and OpenAI's key page. It needs neither: the
+    // would be given OpenAI's hint and OpenAI's key page. It needs neither: the
     // key and the endpoint are those of the user's own Azure resource.
     match: ['microsoft', 'azure', 'copilot'],
     label: null,
@@ -132,8 +132,8 @@ function providerLabel(entry) {
 
 /**
  * The provider ticked when nothing is configured yet: the one with a free
- * tier (Google Gemini), so a first try costs nothing. It was simply the
- * first in the server's list, which is a paid one. Never applied over a
+ * tier (Google Gemini), so a first try costs nothing; the first in the
+ * server's list is a paid one. Never applied over a
  * saved choice.
  */
 export function defaultProvider(providers) {
@@ -614,6 +614,13 @@ export function openAiSettings() {
     if (!model) {
       setStatus(t('ai.err.model'), 'error');
       modelInput.focus();
+      return;
+    }
+    if (/YOUR-(RESOURCE|DEPLOYMENT)/i.test(endpoint)) {
+      // The Azure form's example address: no key is sent to it.
+      setStatus(t('ai.endpoint.placeholder'), 'error');
+      advanced.open = true;
+      endpointInput.focus();
       return;
     }
 

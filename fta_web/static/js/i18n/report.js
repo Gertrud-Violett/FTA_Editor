@@ -1,5 +1,5 @@
 /**
- * i18n/report.js -- strings for the Report tab (workstream D).
+ * i18n/report.js -- strings for the Report tab.
  *
  * Catalog format: see i18n/shell17.js (flat, single-quoted, one entry per
  * line). tabs/report.js registers it via window.ftaShell.registerStrings.

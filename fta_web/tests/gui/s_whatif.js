@@ -1,11 +1,10 @@
-// What-if tab (F4): UI-14, UI-15, FN-53 (GUI outputs), FN-55/56 (as shown), FN-58, FN-70 (the factor field),
-// PERF-8 (browser), UI-18 / FN-64 (the strings as shown).   node s_whatif.js <url> <label> <root>
+// What-if tab: the picker and slider, the exports, the group and cutoff notes, resets, the factor field,
+// the browser timing and the strings as shown.   node s_whatif.js <url> <label> <root>
 //
-// Written from .division/features/F4/DESIGN.md (rev 3) before any F4 code exists: every `data-testid`, number
-// format, state and text below is the one DESIGN sections 2 to 7 name, and every expected number is a hand
-// calculation of SPEC 4.5 / 7.4 (R1) / FN-55 / FN-56. The pytest side is fta_web/tests/acceptance/whatif/.
+// Every `data-testid`, number format, state and text below is the one the What-if tab's design fixed, and every
+// expected number is a hand calculation. The pytest side is fta_web/tests/acceptance/whatif/.
 //
-// Checks by BRIEF criterion (check names start with the tag):
+// Checks by criterion (check names start with the tag):
 //   criterion1_ui14      the tab (placement, hooks), the picker, the slider and the field, the seven numbers
 //                        for R1 (factor 10 on A: 1.00809919e-4 -> 1.080919e-3, relative 1e-9) and for a rate event
 //                        (lambda 1e-5 /h, T 1000 h, f 10: q 0.0951626, relative 1e-6), the lambda unit, the slider
@@ -21,9 +20,9 @@
 //   criterion6_fn58      every trigger in the GUI (Reset all, undo, redo, mode switch, a title edit, Open, Import,
 //                        an example, New, a Details edit), the two-browser-tab check (focus path and 409 path),
 //                        the message lifetime, the hidden-tab rule, Basic mode
-//   criterion8_perf8     the browser timing on perf_ccf_301.json -> the "browser" block of .division/artifacts/perf/PERF-8.json
+//   criterion8_perf8     the browser timing on perf_ccf_301.json -> the "browser" block of fta_web/tests/_perf_out/PERF-8.json
 //                        (read if present, "browser" set, "inProcess" and every other key kept, written back)
-//   criterion9_text      the en and ja texts of DESIGN section 6 as shown, no raw key anywhere
+//   criterion9_text      the en and ja texts as shown, no raw key anywhere
 //   shots                whatif-ready-en-light, whatif-ready-ja-dark, whatif-chips2, whatif-group, whatif-clamped,
 //                        whatif-cutoff, whatif-incomplete, whatif-loading, whatif-empty, whatif-eta, whatif-error,
 //                        whatif-refusal-en, whatif-refusal-ja, whatif-minpane, whatif-narrow, whatif-basic
@@ -37,7 +36,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TID = (id) => `[data-testid="${id}"]`;
 const X = '\u00d7'; // the multiplication sign of "Valve A × 10"
 
-// ---- the strings of DESIGN section 6 (and the reused ones) ---------------------------------------------
+// ---- the tab's strings (and the reused ones) ---------------------------------------------
 const T = {
   en: {
     tab: 'What-if',
@@ -117,7 +116,7 @@ const T = {
   },
 };
 
-// ---- the documents (the F2 test builders, in JS) -------------------------------------------------------------
+// ---- the documents (the CCF test builders, in JS) -------------------------------------------------------------
 const leaf = (id, name, q, quant) => ({ id, name, type: 'Event', logicGate: 'OR', probability: q, notes: '', links: [], children: [], quant: quant || { model: 'fixed' } });
 const gateOf = (id, name, kind, children, extra) => Object.assign({ id, name, type: 'Event', logicGate: kind, probability: 1.0, notes: '', links: [], children }, extra || {});
 const topOf = (children) => gateOf('root', 'Top event', 'OR', children, { type: 'Root' });
@@ -133,7 +132,7 @@ function docOf(tree, { groups, analysis } = {}) {
   if (Object.keys(an).length) doc.analysis = an;
   return doc;
 }
-/** R1 (SPEC 7.4): root OR [G1 AND [A, B], C], A and B 1e-3, beta group of A and B (0.1). */
+/** R1: root OR [G1 AND [A, B], C], A and B 1e-3, beta group of A and B (0.1). */
 const r1Doc = (analysis) => docOf(topOf([gateOf('G1', 'Pumps fail', 'AND', [pump('A'), pump('B')]), leaf('C', 'Sensor C', 0)]), { groups: [betaGroup()], analysis });
 /** root OR [RATE rate (1e-5 /h, 1000 h), OTH fixed 1e-3]: a tree-walk headline. */
 const rateDoc = () => docOf(topOf([leaf('RATE', 'Rate event', 0, rateQuant(1e-5, 1000)), leaf('OTH', 'Other event', 1e-3)]));
@@ -293,7 +292,7 @@ async function main(url, label, root) {
     L.check(`criterion9_text: ${tag}: no raw catalog key in the What-if tab, its button, titles or aria texts`, hits.keys.length === 0, hits.keys.slice(0, 5));
     L.check(`criterion9_text: ${tag}: no unreplaced placeholder ({name}, {f}, {group}, {members}, {error}) in the same texts`, hits.placeholders.length === 0, hits.placeholders.slice(0, 5));
   };
-  /** The header and row labels of whatif-values, read from its th cells (DESIGN 5.9: `<th scope>`): scope="col" and scope="row". */
+  /** The header and row labels of whatif-values, read from its th cells (`<th scope>`): scope="col" and scope="row". */
   const tableLabels = () => page.evaluate(() => {
     const values = document.querySelector('[data-testid="whatif-values"]');
     const own = (th) => { const c = th.cloneNode(true); c.querySelectorAll('[data-testid="whatif-pending"],.unit').forEach((x) => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
@@ -301,7 +300,7 @@ async function main(url, label, root) {
     const rows = Array.from(values.querySelectorAll('th[scope="row"]')).map((th) => ({ text: own(th), title: th.getAttribute('title') }));
     return { cols, rows };
   });
-  /** Exact column headers, row labels, the two titles on them and the root's aria-label, in `lang` (DESIGN 5.6, 6). */
+  /** Exact column headers, row labels, the two titles on them and the root's aria-label, in `lang`. */
   const checkTableTexts = async (tag, lang, firstRow) => {
     const s = T[lang];
     const tl = await tableLabels();
@@ -482,7 +481,7 @@ async function main(url, label, root) {
     const ticks = norm(await page.locator(TID('whatif-controls')).innerText());
     L.check('criterion1_ui14: the tick labels 1/100, 1/10, 1, 10, 100 sit under the slider', ['1/100', '1/10', '100'].every((s) => ticks.includes(s)), ticks);
 
-    // the group (FN-55): one entry for A and B, both rows scaled, the note names the group and the members
+    // the group: one entry for A and B, both rows scaled, the note names the group and the members
     const note = await page.locator(TID('whatif-group-note')).first();
     L.check('criterion4_fn55: R1 A is in the CCF group: the note names the group and lists both members (data-group-id g1)',
       (await note.count()) === 1 && norm(await note.textContent()) === T.en.group('Feed pumps', 'Pump A, Pump B') && (await note.getAttribute('data-group-id')) === 'g1', await note.count() ? norm(await note.textContent()) : null);
@@ -546,7 +545,7 @@ async function main(url, label, root) {
     await app.clickTab('whatif');
     await waitRead((x) => settledPred(x) && x.cells.paramNominal.unit === 'per_hour', 8000);
 
-    // slider mapping and keys (DESIGN 5.4)
+    // slider mapping and keys
     await page.locator(TID('whatif-reset-all')).click();
     await waitRead((x) => settledPred(x) && x.root.factors === '0', 8000);
     const slider = page.locator(TID('whatif-slider'));
@@ -846,7 +845,7 @@ async function main(url, label, root) {
   await part('criterion5 incomplete', async () => {
     await openTab(names.r1);
     // The server cannot be made to cut the cut sets short from here (pytest does, with SUMMARY_LIMITS); the page is
-    // given the answer DESIGN 3.2 defines for method "incomplete" and must show no number and the note.
+    // given the answer the API defines for method "incomplete" and must show no number and the note.
     const stub = async (route) => {
       const res = await route.fetch();
       const body = await res.json();
@@ -875,7 +874,7 @@ async function main(url, label, root) {
 
   await part('criterion1 ratio none', async () => {
     await openTab(names.r1);
-    // A baseline of 0 cannot be made from here either (pytest does it by underflow): the page is given the DESIGN 3.2 answers
+    // A baseline of 0 cannot be made from here either (pytest does it by underflow): the page is given the API's answers
     // "baseline 0, what-if above 0, ratio null" and "ratio null because the quotient was not finite" and must print the em dash,
     // with the tooltip whatif.ratioNone for the first and without it for the second.
     let answer = { baseline: 0, whatIf: 1e-3, ratio: null };
@@ -1048,7 +1047,7 @@ async function main(url, label, root) {
   });
 
   // =====================================================================================================================
-  // criterion 3: FN-53 in the GUI -- the recovery copy, then Save / CSV / DOCX / Excel / SVG with a factor active
+  // criterion 3: the exports in the GUI -- the recovery copy, then Save / CSV / DOCX / Excel / SVG with a factor active
   // =====================================================================================================================
   await part('criterion3 recovery copy', async () => {
     const home = process.env.FTA_GUI_HOME || '';
@@ -1168,7 +1167,7 @@ async function main(url, label, root) {
     fs.rmSync(copyPath, { force: true });
     const s2 = await docState();
     L.check('criterion3_fn53: after Save, Save As and all the exports the revision, documentSerial and canUndo are still those of before the slider moved', s2.server.revision === s0.server.revision && s2.server.documentSerial === s0.server.documentSerial && s2.server.canUndo === s0.server.canUndo && s2.page.revision === s0.page.revision, { s0, s2 });
-    // the factor is still there: Save and the exports are not document changes (DESIGN 2.4)
+    // the factor is still there: Save and the exports are not document changes
     await app.clickTab('whatif');
     const still = await waitRead((x) => settledPred(x) && x.root.factors === '1' && close(num(x.cells.topWhatif), R1.f10, 1e-9), 10000);
     L.check('criterion6_fn58: Save, Save As and the exports are not reset triggers: the factor 10 and its banner are still there', still.ok && (await bannerCount()) === 1, still.r.root);
@@ -1179,7 +1178,7 @@ async function main(url, label, root) {
   });
 
   // =====================================================================================================================
-  // criterion 6: FN-58 triggers in the GUI
+  // criterion 6: the reset triggers in the GUI
   // =====================================================================================================================
   await part('criterion6 triggers', async () => {
     await openTab(names.mixed);
@@ -1296,7 +1295,7 @@ async function main(url, label, root) {
         if (!rose) throw new Error('the edit in the second tab did not reach the server');
       };
 
-      // path A: the focus event of the shell (D7)
+      // path A: the focus event of the shell
       await armFactor('A', '10');
       await editInTab2('Sensor C, edited in tab 2');
       await page.bringToFront();
@@ -1366,7 +1365,7 @@ async function main(url, label, root) {
   });
 
   // =====================================================================================================================
-  // geometry (UI-14 layout budget, DESIGN 5.0): default panes at 1100x800, stacked shell, minimum pane
+  // geometry (layout budget): default panes at 1100x800, stacked shell, minimum pane
   // =====================================================================================================================
   await part('criterion1 geometry', async () => {
     await page.setViewportSize({ width: 1100, height: 800 });
@@ -1390,7 +1389,7 @@ async function main(url, label, root) {
     await sleep(500);
     await page.evaluate(() => document.getElementById('details-panel').scrollIntoView());
     await sleep(250);
-    // DESIGN 5.0: the stacked panel is shorter than the tab, so the rects are measured after scrolling each control in
+    // The stacked panel is shorter than the tab, so the rects are measured after scrolling each control in
     for (const [hook, field] of [['whatif-banner', 'banner'], ['whatif-slider', 'slider'], ['whatif-top-whatif', 'top'], ['whatif-ratio', 'ratio']]) {
       await page.evaluate((id) => document.querySelector(`[data-testid="${id}"]`).scrollIntoView({ block: 'nearest' }), hook);
       await sleep(150);
@@ -1499,7 +1498,7 @@ async function main(url, label, root) {
       firstAnswerAfterOpenMs: firstMs,
       browser: app.context.browser().version(), engine: L.BROWSER, platform: process.platform, node: process.version,
     };
-    const dir = path.resolve(process.env.FTA_PERF_OUT_DIR || path.join(L.REPO, '.division', 'artifacts', 'perf'));
+    const dir = path.resolve(process.env.FTA_PERF_OUT_DIR || path.join(L.REPO, 'fta_web', 'tests', '_perf_out'));
     fs.mkdirSync(dir, { recursive: true });
     // PERF-8.json is shared with test_perf.py (key "inProcess"): read it if it is there, set "browser", keep every other key
     const file = path.join(dir, 'PERF-8.json');
@@ -1517,9 +1516,9 @@ async function main(url, label, root) {
   });
 
   // Allowed: exactly the failures this section causes -- the stubbed 500 "Boom" and the aborted request of POST /api/whatif, and the
-  // 409 STALE_REVISION of the stale-tab check -- and the browser's own resource lines for them (which carry no URL).
+  // 409 STALE_REVISION of the stale-tab check, and a summary asked for in the moment of the switch to an event tree -- and the browser's own resource lines for them (which carry no URL).
   const errs = app.errorsSince(0, [
-    /^500 POST \/api\/whatif .*Boom/, /^409 POST \/api\/whatif .*STALE_REVISION/,
+    /^500 POST \/api\/whatif .*Boom/, /^409 POST \/api\/whatif .*STALE_REVISION/, /^409 GET \/api\/analysis\/summary .*MODE_UNSUPPORTED/,
     /^Failed to load resource: the server responded with a status of (409|500) /, /^Failed to load resource: net::ERR_FAILED/,
   ]);
   L.check('no console errors in the whatif run (only the stubbed 500, the aborted request and the 409 STALE_REVISION of the stale-tab check excepted)', errs.length === 0, errs.slice(0, 5));

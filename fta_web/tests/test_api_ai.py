@@ -1092,7 +1092,7 @@ class TestApplyChanges:
         self, configured, provider, monkeypatch
     ):
         """Divergences D27 and D28, end to end. The reply is shaped like a
-        real one (Claude, 2026-10-10): leaf events carry ``"logicGate": ""``,
+        real one (from Claude): leaf events carry ``"logicGate": ""``,
         as SYSTEM_PROMPT's example does, and a move names its new parent as
         ``new_parent_id``. Before the fixes two of these six proposals were
         never offered and three were refused, which left the new AND gate

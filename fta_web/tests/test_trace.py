@@ -1,5 +1,5 @@
 """
-Traceability fields (1.7 workstream C): the ``trace`` block the Traceability
+Traceability fields: the ``trace`` block the Traceability
 tab edits through ``PATCH /api/nodes/<id>`` survives save/load and undo.
 """
 import json

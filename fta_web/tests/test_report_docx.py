@@ -31,7 +31,7 @@ def tiny_png(width=4, height=3):
             + chunk(b"IEND", b""))
 
 
-# ---- fakes for the other workstreams' functions ------------------------------------
+# ---- fakes for the functions of the other modules ------------------------------------
 
 
 def fake_cutsets(tree, analysis, limits=None):
@@ -298,7 +298,7 @@ def test_report_time_limit_is_passed_and_capped(fakes):
 
 def test_docx_cutsets_show_mcub_and_rare_event(fakes):
     text = text_of(build({"sections": ["cutsets"], "sigFigs": 3}))
-    assert "MCUB (all cut sets): 0.0124" in text
+    assert "MCUB, truncated (the cut sets kept): 0.0124" in text
     assert "rare-event approximation: 0.0125" in text
 
 
@@ -446,7 +446,7 @@ def test_route_503_without_python_docx(client, monkeypatch):
     error = response.get_json()["error"]
     assert error["code"] == "EXPORT_UNAVAILABLE"
     assert error["detail"] == {"format": "docx", "package": "python-docx",
-                               "install": "uv sync --extra report"}
+                               "install": "uv sync --inexact --extra report"}
 
 
 @pytest.mark.parametrize("body,field", [

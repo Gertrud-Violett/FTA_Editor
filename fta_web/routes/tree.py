@@ -68,6 +68,7 @@ try:  # normal package import: ``import fta_web.routes.tree``
         ROOT_ID,
         collect_flat,
         depth_of,
+        register_id_converter,
         detach_nodes,
         find_parent_id,
         index_tree,
@@ -105,6 +106,7 @@ except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
         ROOT_ID,
         collect_flat,
         depth_of,
+        register_id_converter,
         detach_nodes,
         find_parent_id,
         index_tree,
@@ -121,6 +123,7 @@ except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
 from FTA_Editor_core import sanitize_name  # noqa: E402
 
 tree_bp = Blueprint("tree", __name__, url_prefix="/api")
+register_id_converter(tree_bp)
 
 VALID_GATES = ("AND", "OR")
 VALID_MODES = ("FTA", "ETA")
@@ -274,8 +277,9 @@ def _schema_changes(
     create). Rules:
 
     * a ``None`` value removes the key;
-    * ``quant``/``trace``/``fmea`` merge partially (node_schema.merge_partial),
-      and a sub-object emptied by removals disappears;
+    * ``quant``/``trace``/``fmea`` merge partially (node_schema.merge_partial;
+      ``quant`` through node_schema.merge_quant), and a sub-object emptied by
+      removals disappears;
     * setting ``gateType`` rewrites ``logicGate`` to its AND/OR projection; an
       explicit ``logicGate`` in the same request that contradicts it is a 400;
     * setting only ``logicGate`` on a node that has a ``gateType`` sets the
@@ -292,7 +296,8 @@ def _schema_changes(
         if value is None:
             removals.append(key)
         elif key in node_schema.PARTIAL_KEYS:
-            merged = node_schema.merge_partial(existing.get(key), value)
+            merge = node_schema.merge_quant if key == "quant" else node_schema.merge_partial
+            merged = merge(existing.get(key), value)
             if merged:
                 updates[key] = merged
             else:
@@ -493,7 +498,7 @@ def update_metadata():
             # Nothing changes: no undo step, redo kept, not marked modified.
             return ok_response(metadata=core.get_metadata(), **_mutation_payload(state))
         state.push_undo()
-        # Fields passed as None are left untouched, including `date` (D18).
+        # Fields passed as None are left untouched, including `date`.
         state.core.set_metadata(title=title, date=date, mode=mode)
         state.core.recalculate_probabilities()
         state.mark_dirty()
@@ -545,13 +550,13 @@ def list_nodes():
         return ok_response(nodes=collect_flat(state.core))
 
 
-# ``path:`` on every ``/nodes/<id>`` route: an id from a file may contain
-# '/', which the client percent-encodes and the server decodes before
-# routing, so the default converter (which stops at '/') answered 404 for
-# such a node on every call. ``/nodes/<id>/move`` still matches first for a
-# POST that ends in ``/move``; an id that itself ends in ``/move`` arrives as
-# ``.../x%2Fmove/move`` and resolves to ``x/move``.
-@tree_bp.get("/nodes/<path:node_id>")
+# ``anyid`` (see tree_ops) on every ``/nodes/<id>`` route: an id from a file
+# may contain '/', even start with one. The client percent-encodes it and the
+# server decodes it before routing, so a converter that stops at '/' (or
+# refuses a leading one) would not find the node. ``/nodes/<id>/move`` still
+# matches first for a POST that ends in ``/move``; an id that itself ends in
+# ``/move`` arrives as ``.../x%2Fmove/move`` and resolves to ``x/move``.
+@tree_bp.get("/nodes/<anyid:node_id>")
 def get_node(node_id: str):
     """One node in detail, with its computed probability and link target names."""
     state = get_state()
@@ -670,7 +675,7 @@ def _refuse_root(core, node_id: str, verb: str) -> None:
         )
 
 
-@tree_bp.patch("/nodes/<path:node_id>")
+@tree_bp.patch("/nodes/<anyid:node_id>")
 def update_node(node_id: str):
     """Partial update of the editable node fields (``NODE_FIELDS``).
 
@@ -733,7 +738,7 @@ def update_node(node_id: str):
         )
 
 
-@tree_bp.delete("/nodes/<path:node_id>")
+@tree_bp.delete("/nodes/<anyid:node_id>")
 def delete_node(node_id: str):
     """Delete a node and its subtree. The root is not deletable.
 
@@ -756,7 +761,7 @@ def delete_node(node_id: str):
         doomed = subtree_ids(core, node_id)
         core.delete_node_from_data(node_id)
         removed_links = strip_references_to(core, doomed)
-        ccf.remove_members(core, doomed)  # FN-38 (a): same undo step
+        ccf.remove_members(core, doomed)  # same undo step
         # An edit notice, like the AI gate-type reset: undoing the delete
         # (which restores the links) removes it, redo brings it back.
         state.add_edit_warnings(removed_link_issues(removed_links, node_id))
@@ -770,7 +775,7 @@ def delete_node(node_id: str):
         )
 
 
-@tree_bp.post("/nodes/<path:node_id>/move")
+@tree_bp.post("/nodes/<anyid:node_id>/move")
 def move_node_endpoint(node_id: str):
     """Re-parent a node, optionally at a specific position among its new siblings."""
     payload = _body()
@@ -923,7 +928,7 @@ def delete_nodes():
                 doomed |= subtree_ids(core, node_id)
                 core.delete_node_from_data(node_id)
         removed_links = strip_references_to(core, doomed)
-        ccf.remove_members(core, doomed)  # FN-38 (a): same undo step
+        ccf.remove_members(core, doomed)  # same undo step
         issues: List[Dict[str, Any]] = []
         for entry in removed_links:
             issues.extend(removed_link_issues([entry], entry.get("targetId")))
@@ -1045,7 +1050,8 @@ def _lacks_uncertainty(node: Dict[str, Any]) -> bool:
         return False
     quant = node.get("quant")
     unc = quant.get("unc") if isinstance(quant, dict) else None
-    return not (isinstance(unc, dict) and unc.get("dist"))
+    dist = str(unc.get("dist") or "").strip().lower() if isinstance(unc, dict) else ""
+    return dist in ("", "none")
 
 
 @tree_bp.post("/batch/uncertainty")

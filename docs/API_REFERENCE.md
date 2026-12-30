@@ -94,7 +94,44 @@ Loading a file also repairs, each with a `LOAD_REPAIR` warning:
   twice: dropped (`kind: "duplicate_link"`, `params` `{targetId, relation}`);
 - text that cannot be saved (an unpaired surrogate) in a node, the title or
   the date: replaced with U+FFFD (`kind: "invalid_text"`, `params.fields`
-  lists the dotted keys).
+  lists the dotted keys), also in the text of a CCF group
+  (`ccfGroups.<group id>.<key>`);
+- an event other than the top event that has the id `root`, which belongs to
+  the top event: the first one is renamed `root_event` (or `root_event2`, and
+  so on), the links and transfers that pointed at it follow, and so do the CCF
+  groups that list it (`kind: "reserved_id"`, `params` `{old_id, new_id, name,
+  followed}`);
+- an event without an `id`, which gets the first free `<parent id>_<n>`: no id
+  of the file is taken (nor one that a link or a transfer names), and a
+  numeric id `0` is the id `"0"`;
+- a gate that has an advanced `gateType` but no `logicGate`: the `logicGate`
+  is filled with its projection;
+- an `eventKind` with spaces or in another case around a known kind: read as
+  the known kind (`kind: "event_kind_repaired"` when spaces were removed,
+  `params` `{value, event_kind}`). Any other kind is named (`kind:
+  "event_kind_unknown"`, `params.event_kind`) on an event without children:
+  it is computed as a basic event (a gate or a transfer has no use for a
+  kind, so none is named there). A `gateType` that is none of the gate types is
+  named (`kind: "gate_type_unknown"`, `params.gate_type`) on a node with
+  children: the gate is read from its `logicGate` (a plain event has no gate,
+  so none is named there). A `quant.unc.dist` of `none` or `lognormal` with
+  spaces or in another case is read as the plain name, without a notice;
+- a house event (without children) whose `houseState` is `1`, `0`, `"true"` or `"false"` (any
+  case or spacing): read as a boolean (`kind: "house_state_repaired"`, `params`
+  `{value, state}`). Any other value is kept and named (`kind:
+  "house_state_invalid"`, `params.value`): the event counts as off;
+- a `quant.model` that is unknown (`kind: "quant_model_unknown"`, `params.model`):
+  the event (a leaf) is computed as a fixed probability. A known model in another case
+  or with spaces is read as the known one;
+- a link `relation` that is neither AND nor OR after trimming and upper-casing
+  (`kind: "link_relation_invalid"`, `params` `{relation, target_id}`): read as
+  OR. The repairs of values run before repeated links are looked for, so two
+  links to the same target that differ only in spacing are one link. The
+  values in the notices are written as in the file (`null`, `"TRUE"`);
+- a CCF group whose `id` is missing or is not a text (`kind: "ccf_group_id"`,
+  `params` `{group_id, group_name}`): it is shown as `g<N>` for the session so
+  that it can be deleted, it is not applied (`CCF_BAD_PARAMETER`), and the file
+  gets the stored value back on save.
 
 A loaded `mode` is stored as `FTA` or `ETA`: `"eta"` in any case or spacing
 is `ETA`, anything else `FTA`.
@@ -221,13 +258,26 @@ new `logicGate`.
 - The model is asked to keep every existing node, but nothing makes it: its
   whole tree replaces the current one, in one undo step. `updateSummary`
   says what that did: `added` and `removed` (`[{id, name}]`) and `changed`
-  (`[{id, name, fields}]`, `fields` among `name`, `probability`, `gate` and
-  `quant`; a probability the engine derives is not counted as changed).
+  (`[{id, name, fields}]`, `fields` among `name`, `type`, `notes`, `parent`,
+  `links`, `probability`, `gate` and `quant`; a probability the engine
+  derives is not counted as changed).
 - `409 AI_DOCUMENT_CHANGED`: the document changed while the model was
   writing (an edit, an undo, New or Open). Nothing is applied.
 - `400 AI_UPDATE_REJECTED` also covers what the tree API would refuse: a
   probability that is not a number in [0, 1], non-text notes, an invalid
   1.7 key, unsavable text, or a tree deeper than `MAX_TREE_DEPTH`.
+
+**`POST /api/ai/changes/apply`** takes `{indices}` and optionally `{unticked}`
+(the indices of the same card that the user declined); both are marked
+answered once something of the card was applied. **`POST
+/api/ai/changes/dismiss`** takes `{indices}` and marks them answered without
+changing the document. An index that names no pending change is
+`400 INVALID_FIELD`.
+
+`POST /api/ai/chat` and `POST /api/ai/analyze` also return `replyTruncated`:
+true when the provider ended the reply at the output limit (finish reason
+`length`, `max_tokens`, `MAX_TOKENS`). The last suggestion of such a reply is left
+out, because it may be incomplete.
 
 **AI proposals** (`POST /api/ai/changes/apply`): a proposal made for another
 document (New, Open or Import replaced it since), one carrying what
@@ -314,7 +364,8 @@ The headline figures (`engine.summary`):
 ```
 
 - `headlineMethod` is `mcub` when there are repeated events or an XOR gate,
-  and `treeWalk` otherwise.
+  and `treeWalk` otherwise. It is `incomplete` when no number can be given
+  (see below).
 - The endpoint uses cheaper cut-set limits: at most
   `min(analysis.cutsets.maxCount, 2000)` sets and a 2 s budget. Two things can
   cut the cut sets short, and they are reported separately:
@@ -325,10 +376,41 @@ The headline figures (`engine.summary`):
     `maxCount`, or the 2 s budget) cut the run short. The full analysis may
     be complete; the headline is just computed from fewer sets.
 - If the cut sets fail or run out of time, `mcub` and `rareEvent` are `null`,
-  `headline` is the tree walk, `truncated` is `true` and `truncatedBy` is
-  `["time"]` (with `capped: true`) or `["error"]`.
+  `truncated` is `true` and `truncatedBy` is `["time"]` (with
+  `capped: true`) or `["error"]`. `headline` is then the tree walk only for a
+  tree whose tree walk is exact (no repeated event, no XOR gate, no applied
+  CCF group). Any other tree gets `headline: null`, `headlineMethod:
+  "incomplete"` and `incompleteReason` `"time"` or `"error"`; with an applied
+  CCF group see the CCF section.
+- **The document's limits and the headline.** The rule applies only to an
+  MCUB headline (repeated events, an XOR gate or an applied CCF group). A
+  tree-walk headline is exact and is never marked.
+  - Limits dropped cut sets and some are left: `headline` is the MCUB of the
+    sets that are left, `headlineMethod` is `mcub`, `truncated` is `true`
+    and `truncatedBy` says which limits did it. The true value can be higher.
+    The marks read `MCUB, truncated` (English) and `MCUB、打ち切り` (Japanese).
+  - Limits dropped cut sets and none is left: `headline`, `mcub` and
+    `rareEvent` are `null`, `headlineMethod` is `incomplete`,
+    `incompleteReason` is `"limits"`, `truncated` is `true`. `treeWalk` is
+    still sent and is not the headline.
+  - A tree-walk headline whose limits left no cut set: `headline` stays the
+    tree walk, and `mcub` and `rareEvent` keep their values of an empty list
+    (`0`), as in 1.8.1. They are not results: the command line text, the Word
+    report, the Excel sheet and the text given to the AI leave them out,
+    deciding from the number of cut sets kept and never from a value of 0.
+  - Both can hold together with `capped: true`; the explanation then names the
+    limits and the summary's own cap.
+  - `limits` (`{maxOrder, maxCount, cutoff}`) is added whenever the headline is
+    an MCUB cut short by the document's limits, so a client can say which
+    value did it (`order above 6`, `more than 2000 sets`,
+    `probability below 1e-15`).
+  - `incompleteReason` is `"time"`, `"error"` or `"limits"`. It is present
+    when `headlineMethod` is `incomplete`, except for a document with an applied
+    CCF group whose cut sets only the summary's own cap cut short: there
+    `ccfIncompleteReason` (`"summary cap"`) alone names the cause.
 - The UI shows a subtle `≈` marker beside the headline in advanced mode when
-  the MCUB headline is capped or truncated; its tooltip says which.
+  the MCUB headline is capped or truncated; its tooltip says which. The
+  `MCUB, truncated` mark and the explanation are shown in every mode.
 - `approximations` lists `PAND_APPROX` for every reachable Priority-AND gate:
   cut sets expand PAND as plain AND (no 1/n!), so an MCUB headline is
   conservative for PAND. The UI badge tooltip uses `repeatedEvents`,
@@ -404,6 +486,10 @@ Body `{n?, seed?, timeLimit?, bins?}`:
 
 - `method` is `tree` for a coherent tree without repeated events, and
   `cutsets` otherwise.
+- `cutsetsKept` is present for method `cutsets` only: the number of cut sets
+  the run sampled, after the document's limits and the run's own cap. With 0 there is nothing to sample, so
+  every statistic is meaningless; this count, not a value of 0, tells that no
+  cut set is left.
 - `warnings` can contain:
   - `MC_NO_UNCERTAINTY`: no event has a usable lognormal;
   - `MC_CUTSETS_TRUNCATED` (`params: {used, total, coverage}`);
@@ -438,6 +524,14 @@ It works in both modes and does not return `MODE_UNSUPPORTED`.
   repairable model has λ > 1e-2 /h, or whose rate model gives q ≥ 0.999
   (`params: {lambda, unit: "h", q, model}`): usually FIT or per-year values
   entered as per hour.
+- `UNC_CENTRE_OUTSIDE_RANGE` (warning, FTA) flags an event whose point value lies
+  outside the 5 to 95 % range [median / EF, median * EF] of its stored lognormal
+  median (`params: {point, median, low, high}`; a stored mean is not compared). The uncertainty run adds
+  the warning `MC_CENTRE_OUTSIDE_RANGE` with the same params and the event's
+  `nodeId`. The params hold the numbers rounded to the fewest digits (at least 3) that
+  keep the point value different from the edge it lies outside of; every screen, the CLI
+  and the Word report print them with at least those digits, so a value just outside the
+  range never reads as equal to the edge.
 - `PROBABILITY_OUT_OF_RANGE` (error, FTA and ETA) flags a probability the
   engine uses that is not a finite number in [0, 1] (`params: {probability}`,
   the stored value): an FTA leaf's own value (not a house event's or a
@@ -695,17 +789,22 @@ none of the keys below, and its results are those of 1.8.1.
 |---|---|
 | `ccf` | the block above |
 | `ccfIncomplete` | `true` when a group is applied and the cut sets could not be completed |
-| `ccfIncompleteReason` | only when `ccfIncomplete`: `"time"`, `"error"` or `"summary cap"` |
-| `ccfGates` | only when a group is applied: `{nodeId: {"method": "mcub", "value": v}}` for every gate whose subtree holds a member of an applied group, the root included, or `{"method": "na"}` when the cut sets are incomplete (shown as `n/a (CCF)`) |
+| `ccfIncompleteReason` | only when `ccfIncomplete`: `"time"`, `"error"`, `"summary cap"` or `"limits"` (the document's limits dropped every cut set) |
+| `ccfGates` | only when a group is applied: `{nodeId: {"method": "mcub", "value": v}}` for every gate whose subtree holds a member of an applied group, the root included, or `{"method": "na"}` when the cut sets are incomplete (shown as `n/a (CCF)`). When the document's limits dropped some cut sets and left some, each `mcub` entry also has `"truncated": true` (shown as `MCUB, CCF, truncated`) |
 | `headlineMethod` | gains the value `incomplete` |
 
 - With a group applied, `headlineMethod` is `mcub` and `headline` includes the
   CCF events, also when the tree has no repeated event. The cut sets are
   always computed for it.
-- When the cut sets fail, run out of time, or are cut short by the summary's
-  own cap (`capped`), `headlineMethod` is `incomplete` and `headline`, `mcub`
-  and `rareEvent` are `null`. `treeWalk` is still sent: it does not include
-  CCF, and a client must show it only with that label.
+- When the cut sets fail, run out of time, are cut short by the summary's
+  own cap (`capped`), or the document's limits (`maxOrder`, `maxCount`,
+  `cutoff`) dropped every one of them, `headlineMethod` is `incomplete`,
+  `incompleteReason` says which (`time`, `error` or `limits`; for the summary's
+  own cap only `ccfIncompleteReason` is sent, `"summary cap"`) and `headline`,
+  `mcub` and `rareEvent` are `null`; every `ccfGates` entry is `na`.
+  `treeWalk` is still sent: it does not include CCF, and a client must show
+  it only with that label. When the limits dropped some cut sets and left
+  some, the headline is the MCUB of those, marked `truncated`.
 - Groups that are all not applied change no number: `headlineMethod` and
   `headline` are those of the tree without them, and `ccfIncomplete` is
   `false`.
@@ -822,7 +921,7 @@ is not a JSON envelope.
 
 - ETA documents are accepted; the fault-tree-only sections carry a note.
 - `503 EXPORT_UNAVAILABLE` is returned when python-docx is missing. The detail
-  is `{format: "docx", package: "python-docx", install: "uv sync --extra report"}`.
+  is `{format: "docx", package: "python-docx", install: "uv sync --inexact --extra report"}`.
 
 #### `POST /api/fmea/preview`
 
@@ -839,7 +938,8 @@ endpoint is read-only.
  "rowNumbers": [2], "rowCount": 120,
  "fields": ["id", "item", "mode", "cause", "severity", "occurrence", "detection", "rpn", "lambda"],
  "suggestedMapping": {"id": "ID", "item": "Item", "mode": "Failure mode", "lambda": "λ (FIT)"},
- "suggestedLambdaUnit": "FIT",
+ "columnUnit": {"λ (FIT)": "FIT"},
+ "columnMax": {"ID": 0, "λ (FIT)": 250},
  "occurrenceTable": {"1": 1e-7, "10": 0.1},
  "defaultOccurrenceTable": {"1": 1e-7, "10": 0.1}}
 ```
@@ -851,15 +951,28 @@ document's table; `defaultOccurrenceTable` is the AIAG default.
 `suggestedMapping` never offers an AIAG-VDA "AP" (action priority) column
 for `rpn`.
 
-`suggestedLambdaUnit` is the unit the λ header names (`FIT`; `/y`, `per year`,
-`年`; `/h`, `per hour`, `時間`). When the header names none, it comes from the
-median of the column's non-empty values (all rows, not only the preview):
-at least 1 gives `FIT`, 1e-3 up to 1 gives `y`, anything else `h`.
+`columnUnit` maps a column to a unit only when its header is made of known words
+(`λ`, `Failure rate`, `故障率`, `total`, `component`…) and exactly one known unit. The unit is the whole text of a
+bracket group (`λ (FIT)`, `λ [1/h]`, `故障率 (10^-6/時間)`, `λ (×10⁻⁶/h)`) or, when no
+bracket holds one, what is left after the column's name (`Failures per million hours`).
+`h`, `y`, `FPMH` (10^-6/h) and `FIT` (10^-9/h) are read in their English and Japanese
+spellings. A header with anything else in it (a number, a note, a date, a component's
+name, `%`, a second unit) is read as no unit, because it can change what the values
+mean. A column left out has no unit: the page makes the user choose one. No unit
+is ever guessed from the values.
+`columnMax` maps each column to its largest positive number as the import
+reads it (a quoted `1,200` of a comma-delimited file is 1200); columns without
+one are left out.
 
 #### `POST /api/fmea/import`
 
-Body `{path, sheet?, mapping: {field: column}, lambdaUnit: "h"|"y"|"FIT",
+Body `{path, sheet?, mapping: {field: column}, lambdaUnit?: "h"|"y"|"FIT"|"FPMH",
 parentId, update: true, occurrenceTable?: {"1".."10": p}}`.
+
+`lambdaUnit` is required when `mapping` has a `lambda` column. The unit is never
+assumed: without it the answer is `400 INVALID_FIELD` with
+`detail: {field: "lambdaUnit", reason: "lambda_unit_missing"}`, in English and Japanese.
+Without a `lambda` column it may be left out.
 
 The `skipped[].reason` values are `noKey`, `duplicate`, `exists`,
 `invalidRank`, `invalidRpn` and `invalidLambda`.
@@ -868,7 +981,9 @@ The `skipped[].reason` values are `noKey`, `duplicate`, `exists`,
 - Rows whose key matches a node's `fmea.id` update that node in place; the
   others become new leaf events under `parentId`. An update changes only the
   fields whose columns are mapped (a mapped column left blank empties its
-  field).
+  field). A stored `quant.unc.median` or `mean` belongs to the main value of
+  the model; when the row replaces that value the centre is removed and the
+  event is listed in `uncertaintyReset`.
 - Nodes of an earlier import of the same sheet whose key no row holds any
   more are kept and listed in `notInSheet`.
 - Text numbers: `1,5` and `1.200,5` (1200.5) are read with a decimal comma;
@@ -884,6 +999,7 @@ The response is the mutation payload plus:
  "skipped": [{"row": 7, "fmeaId": "P-07", "reason": "invalidRank", "field": "occurrence",
               "value": 12, "message": "..."}],
  "notInSheet": [{"id": "root_2_3", "name": "Pump – Bearing seizure", "fmeaId": "P-09"}],
+ "uncertaintyReset": [],
  "changed": true, "source": "pfmea.xlsx [PFMEA]"}
 ```
 
@@ -932,12 +1048,18 @@ the three values and adds `idMap` and `rootHeadline`:
   tree-walk value beside it: `P_calc:0.0684 (MCUB) | tree walk 0.0349` in the
   compact style, `Q=0.0684 (MCUB)` over a smaller `tree walk 0.0349` line in
   the symbols style. `rootHeadline` is then `{method: "mcub", value,
-  treeWalk}`; otherwise it is `null` and the DOT is what 1.7.2 produced.
+  treeWalk}`, plus `capped: true` when the summary's own cap cut it short and
+  `truncated`, `truncatedBy` and `limits` when the document's limits dropped
+  cut sets (the box then reads `MCUB, truncated`); when the limits dropped all of them, or the cut sets
+  failed or ran out of time, it is `{method: "incomplete", reason}` (with
+  `truncatedBy` and `limits` for `limits`) and the box shows `n/a (incomplete)`;
+  otherwise it is `null` and the DOT is what 1.7.2 produced.
   `POST /api/render` draws the same DOT.
   - The rule is `engine.root_headline(summary)`: `headlineMethod` is `mcub`
-    and `capped` is false. A headline that is the tree walk (which includes
-    cut sets that failed or timed out), ETA mode and a summary cut short by
-    its own 2,000-set cap all leave the root's tree-walk label.
+    or `incomplete`. A headline that is the tree walk and ETA mode leave the
+    root's tree-walk label. A summary cut short by its own 2,000-set cap
+    gives the MCUB record with `capped: true` (marked `MCUB, capped`). With an
+    applied CCF group `rootHeadline` is `null`: the gate values cover the root.
   - Only the root. A cut-set value per gate would cost one expansion per
     gate and is a different quantity from the one the tree walk propagates
     along the edges.
@@ -998,6 +1120,8 @@ and stops at 1000 entries):
   between the check and the write is not lost either: a new name is taken
   with an exclusive create, and the finished document is then renamed onto it
   (saves stay atomic).
+- `POST /api/file/save` and `/save-as` answer `{currentPath, dirty, metadata}`;
+  `metadata` is the date and title the file now holds (a save fills an empty date).
 - `POST /api/file/save` writes to the path the document is already bound to and
   asks nothing. It is the only other endpoint that takes a file name from the
   client to write to; the exports (`/api/export/*`, the report) are downloads
@@ -1050,6 +1174,17 @@ rewrite as before, and does **not** install it. The answer has no tree:
 - The other answers are unchanged: `400 AI_INVALID_JSON`,
   `400 AI_UPDATE_REJECTED`, and `409 AI_DOCUMENT_CHANGED` when the document
   changed while the model was working.
+- The model is asked for as many output tokens as the tree needs (about one
+  per two characters of its JSON, at least 4096, at most 32000), within the
+  ceiling of the model's family, found in the last path segment of the model
+  name (`openai/gpt-4.1`) or inside a deployment name (`prod-gpt4o`). A model
+  of no known family is asked for the full amount. If the provider refuses the
+  amount as too large, whatever the model, the request is sent again with 4096
+  and then with 2000. When the answer ends at that limit the
+  call is `400 AI_REPLY_TRUNCATED` and nothing is changed.
+- `updateSummary` entries in `changed` carry `fields`: which of `name`,
+  `type`, `notes`, `parent`, `links`, `probability` (a leaf's, or any node's
+  in ETA mode), `gate` and `quant` differ.
 
 **`POST /api/ai/update/apply`** installs the waiting rewrite. Body: `{id}`,
 the `updateId` of the preview.
@@ -1091,7 +1226,9 @@ per-user folder).
   built-in request of an Analyze and both turns of an Update FTA (whose
   reply is the whole tree as JSON) carry no `content`.
 - `changes` are the proposals still pending **for the open document**, with
-  their `index`, as `POST /api/ai/chat` returns them.
+  their `index`, as `POST /api/ai/chat` returns them. A proposal that was
+  applied, unticked on an applied card, or dismissed is not listed again;
+  the indices of the others do not change.
 - `pendingUpdate` is `{updateId, updateSummary}` for the Update FTA preview
   still waiting, or null.
 - No credential is in the answer: there is no field for one, and the text is
@@ -1288,8 +1425,9 @@ parser and sends numbers; the server reads no text as a number.
   refused cell is listed as `{clipRow, column, code, message}`: `NOT_BASIC_EVENT`
   (column `""`; not a leaf event, or the root, a house event or a transfer),
   `ID_MISMATCH` (`id` differs from the row's id; an equal `id` is ignored),
-  `Q_COMPUTED` (`q` on a model other than `fixed` that differs from the
-  computed value; an equal one is ignored), `NOT_USED` (a value for a field the
+  `Q_COMPUTED` (`q` on a model other than `fixed` that equals neither the q
+  shown now nor the q the row's model and parameters compute once the row's own
+  cells are applied; an equal one is ignored), `NOT_USED` (a value for a field the
   row's model does not use: `lambda` on `fixed`, `T` unless `rate`, `tau`
   unless `standby`, `mu` unless `repairable`) and `INVALID_TEXT` (a name,
   source or tags text that cannot be saved, or an empty name). The refusals of
@@ -1407,11 +1545,14 @@ here.
   `null` when the baseline is 0 and `whatIf` is above 0, when either number is
   `null`, or when the quotient is not finite.
 - `method` is the headline's method, verbatim: `mcub`, `treeWalk` or
-  `incomplete`. `incomplete` happens only with an applied CCF group whose cut
-  sets could not be completed (time, an error, or the headline's own cap of
-  2,000 sets); then `baseline`, `whatIf` and `ratio` are `null` and `note` is
+  `incomplete`. `incomplete` happens when the cut sets could not be completed
+  (time, an error, the headline's own cap of 2,000 sets with an applied CCF
+  group) or when the document's limits dropped every cut set of an MCUB
+  headline; then `baseline`, `whatIf` and `ratio` are `null` and `note` is
   `"incomplete"`, and the event rows are still returned. A cut-set list that
-  an order or count limit of the document shortened still gives a number.
+  an order or count limit of the document shortened, with some sets left,
+  still gives a number; `truncatedBy` says it was shortened, and the page
+  marks the number `MCUB, truncated`.
 - `note` is one machine-readable value or `null`: `"incomplete"` as above, or
   `"cutsets_from_nominal"` when the method is `mcub` and the cutoff left out
   cut sets that have a probability above 0 at nominal values (a set that would
@@ -1545,6 +1686,25 @@ its `Q_t`. `POST /api/report/docx` writes a CCF section after Assumptions for
 a file with groups (also in ETA mode) and a sentence under the diagram about
 the gate values.
 
+**Marks in the exports (limits).** When the headline is an MCUB cut short by
+the document's limits, the Analysis sheet's headline row says
+`MCUB, truncated` and its note gives the explanation and which limits did it;
+when the limits dropped every cut set, the row says there is no top-event value
+and the note says why. The `FTA` sheet's root and gate `Calc:` text carries the
+same marks as the XML export below.
+
+**XML export (`GET /api/export/xml`).** The tree is written as before, with one
+change: the `calculatedProbability` attribute of the root, and of the gates and
+linking leaves above a member of an applied CCF group, is text instead of a
+number where the tree-walk number is not the answer, so a reader that parses the
+attribute as a number must accept it. The root reads `<number> (MCUB)` when its
+headline is the MCUB, `<number> (MCUB, truncated)` or `<number> (MCUB, capped)`
+when the limits or the summary's cap cut the cut sets short, and `n/a
+(incomplete)` where there is no number. A gate or a leaf with links above a CCF
+member reads `<number> (MCUB, CCF)` (`... (MCUB, CCF, truncated)` when truncated)
+or `n/a (CCF)`. Every other gate keeps its tree-walk value, which counts a
+repeated event once per branch, and so does every basic event without a link.
+
 ### New error codes
 
 | Code | HTTP | When | `detail` |
@@ -1554,6 +1714,7 @@ the gate values.
 | `ANALYSIS_TOO_LARGE` | 422 | A voting gate over 20,000 combinations, or the cut-set time budget ran out | `{reason: "kofn"\|"time", nodeId?, k?, n?, combinations?, limit?}` |
 | `EXPORT_UNAVAILABLE` | 503 | An optional package is missing: `python-docx` for the report, `openpyxl` for xlsx export or FMEA import | `{format, package, install, feature?}` |
 | `AI_DOCUMENT_CHANGED` | 409 | `POST /api/ai/update` finished, or `POST /api/ai/update/apply` was called, after the document was edited, undone, replaced by New or opened from another file | none |
+| `AI_REPLY_TRUNCATED` | 400 | `POST /api/ai/update` whose answer ended at the output limit | none |
 | `AI_UPDATE_EXPIRED` | 409 | `POST /api/ai/update/apply` with an `id` that is not the previewed rewrite still waiting | none |
 | `AI_CANCELLED` | 409 | The AI request was abandoned by `POST /api/ai/cancel` while it was waiting for the provider | none |
 | `UNSAVED_CHANGES` | 409 | New, Open, an example, an import or a recovery restore over unsaved changes without `force` | none |
@@ -1573,7 +1734,7 @@ text is the server's own message; `fta_web/i18n.py` supplies the Japanese:
 - `ANALYSIS_TOO_LARGE` has one generic text, plus specific texts keyed on
   `detail.reason` (`kofn`, `time`).
 - The DOCX `EXPORT_UNAVAILABLE` message gives the install command
-  `uv sync --extra report`.
+  `uv sync --inexact --extra report`.
 - The FMEA `.xlsx` case (`detail.feature: "fmea"`) has its own message that
   suggests saving the sheet as CSV instead.
 
@@ -2113,6 +2274,8 @@ clean = sanitize_name("  Spaced   Text  ")
 
 `ROOT_ID = "root"`: the id of the top-level node. `load_from_json` renames
 any other top-level id to it and records the change in `last_load_warnings`.
+In `WebCore` a different node that has the id `root` is renamed instead of the
+top node keeping its own id (`reserved_id`, see "Loading a file also repairs").
 
 ## Thread Safety
 

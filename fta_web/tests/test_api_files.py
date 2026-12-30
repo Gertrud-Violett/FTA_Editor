@@ -166,7 +166,7 @@ def dumps(document):
     """Serialize a test document the way the editor itself writes one.
 
     ``indent=2`` matches what ``save_to_json`` writes, so fixtures look like
-    real editor files. It used to matter for a second reason: at baseline the
+    real editor files. A second reason: the baseline
     loader stripped a brace from anything ending ``}}``, which mangled every
     minified document. Divergence D8 fixed that -- see
     ``test_minified_json_opens`` below.
@@ -511,7 +511,7 @@ def test_open_clears_the_undo_stack(client, sandbox):
     created = post(client, "/api/nodes", {"parentId": "root", "name": "Scratch"})
     assert body(created)["canUndo"] is True
 
-    # the added node is unsaved work: since 1.8.1 the open says to discard it
+    # the added node is unsaved work: the open says to discard it
     payload = body(post(client, "/api/file/open", {"path": str(target), "force": True}))
     assert payload["canUndo"] is False
     assert body(post(client, "/api/undo")) ["error"]["code"] == "NOTHING_TO_UNDO"
@@ -527,7 +527,7 @@ def test_open_leaves_the_document_untouched_when_the_file_is_bad(client, sandbox
     assert response.status_code == 400
     assert body(response)["error"]["code"] == "INVALID_JSON"
 
-    # Still the previously opened analysis, not a half-loaded one.
+    # Still the opened analysis, not a half-loaded one.
     state = body(client.get("/api/state"))
     assert state["metadata"]["title"] == "Pump failure"
     assert state["currentPath"] == str(good)
@@ -543,7 +543,8 @@ def test_save_as_then_save_round_trips(client, sandbox):
     target = sandbox / "saved.json"
 
     saved = body(post(client, "/api/file/save-as", {"path": str(target)}))
-    assert saved == {"ok": True, "currentPath": str(target), "dirty": False}
+    assert {k: v for k, v in saved.items() if k != "metadata"} == {
+        "ok": True, "currentPath": str(target), "dirty": False}
     on_disk = json.loads(target.read_text(encoding="utf-8"))
     # 1.7: the document's analysis settings are saved beside the tree.
     assert set(on_disk) == {"title", "date", "mode", "tree", "analysis"}
@@ -555,7 +556,8 @@ def test_save_as_then_save_round_trips(client, sandbox):
     assert body(client.get("/api/state"))["dirty"] is True
 
     saved_again = body(post(client, "/api/file/save"))
-    assert saved_again == {"ok": True, "currentPath": str(target), "dirty": False}
+    assert {k: v for k, v in saved_again.items() if k != "metadata"} == {
+        "ok": True, "currentPath": str(target), "dirty": False}
 
     reopened = body(post(client, "/api/file/open", {"path": str(target)}))
     assert reopened["metadata"]["title"] == "Renamed"

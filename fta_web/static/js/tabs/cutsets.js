@@ -1,5 +1,5 @@
 /**
- * tabs/cutsets.js -- the Cut Sets tab (1.7, workstream A).
+ * tabs/cutsets.js -- the Cut Sets tab.
  *
  * POST /api/analysis/cutsets with optional per-run limits. The limit inputs
  * start from the document's `analysis.cutsets` (blank also means the document
@@ -200,7 +200,7 @@ export function mount(panel, ctx) {
   function highlightRow(row) {
     selectedRank = row.rank;
     selectedKey = cutSetKey(row);
-    // A CCF event stands for every member of its group (F2).
+    // A CCF event stands for every member of its group.
     ctx.highlight(row.events.flatMap((e) => membersOfEvent(e)), SOURCE);
   }
 
@@ -341,7 +341,7 @@ export function mount(panel, ctx) {
       summary.append(stat(t('cutsets.treeWalk'), fmt(result.treeWalk)));
     } else {
       summary.append(
-        stat(t('cutsets.mcub'), fmt(result.mcub)),
+        stat(t('cutsets.mcub') + (result.truncated ? ' (' + t('limits.mark') + ')' : ''), fmt(result.mcub)),
         rareStat(),
         stat(t('cutsets.treeWalk'), fmt(result.treeWalk)),
         el('span', { class: 'anl-stat', text: t('cutsets.count', { shown: result.returned, total: result.total }) })
@@ -561,8 +561,8 @@ export function mount(panel, ctx) {
     onStale() {
       // Not run yet AND nothing in flight: only the document limits may have
       // changed. With the first run still in flight its answer describes the
-      // tree before this change, so fall through and run again (1.7.0 returned
-      // here and kept showing that stale first answer).
+      // tree before this change, so fall through and run again rather than
+      // keep showing that stale first answer.
       if (!hasRun && !running) {
         if (!isEta(ctx) && root.contains(toolbar)) paintToolbar(); // document limits may have changed
         return;

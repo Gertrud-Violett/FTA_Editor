@@ -17,7 +17,7 @@
  *     See divergence D5 in fta_web/core/DIVERGENCE.md.
  *   * `type` is a non-empty string.
  *
- * 1.7 (workstream B): the gate select offers every gate type when the Advanced
+ * The gate select offers every gate type when the Advanced
  * switch is on (AND/OR only when it is off) and PATCHes `gateType` for them;
  * KOFN reveals `k`, TRANSFER a target picker, a leaf an event-kind select and
  * a house event its ON/OFF state. In basic mode an advanced value is shown
@@ -36,7 +36,6 @@ import {
   createLinksEditor,
   el,
   ensureBaseStyles,
-  errorField,
   errorMessage,
   fillGateOptions,
   formatProbability,
@@ -122,7 +121,7 @@ const DETAILS_CSS = `
 }
 .fta-details-extras { display: flex; flex-direction: column; gap: 0.5rem; }
 .fta-details-note { margin: 0; font-size: 0.78rem; color: var(--fta-muted-fg); }
-/* A member of a CCF group (F2): its total probability and how it splits. */
+/* A member of a CCF group: its total probability and how it splits. */
 .fta-details-ccf { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; margin: 0 0 6px;
   border-left: 3px solid var(--accent, #2b6cb0); background: var(--accent-soft, #e6effa); font-size: 0.85rem; }
 .fta-details-ccf[hidden] { display: none; }
@@ -179,6 +178,8 @@ function displayValue(node, key) {
       return effectiveGate(node);
     case 'notes':
       return String(node.notes === undefined || node.notes === null ? '' : node.notes);
+    case 'k':
+      return node.k === undefined || node.k === null ? '' : String(node.k);
     default:
       return '';
   }
@@ -300,6 +301,19 @@ export function initDetails(container) {
   const form = el('form', { class: 'fta-details-form', novalidate: true, hidden: true });
   form.addEventListener('submit', (event) => event.preventDefault());
 
+  /*
+   * What a box remembers, to tell typing from what the panel itself wrote:
+   *   raw      the text the node was expected to hold when the box was last filled
+   *            (see expectedNode), as displayValue gives it;
+   *   base     `raw` as the control holds it (boxText: LF line ends in a textarea,
+   *            no line breaks in a one-line box). The box differs from `base` exactly
+   *            when the user has typed into it;
+   *   refused  the box holds an entry that was refused, with its message beside it.
+   * A control is marked data-dirty (main.js asks before the page is left) while it
+   * holds typing or a refused entry.
+   */
+  const newField = (spec, control, label, error) => ({ spec, control, label, error, raw: '', base: '', refused: false });
+
   const fields = Object.create(null);
   for (const spec of FIELDS) {
     let control;
@@ -318,25 +332,25 @@ export function initDetails(container) {
     const error = el('p', { class: 'fta-field-error', id: id + '-error', hidden: true });
     control.setAttribute('aria-describedby', error.id);
     form.appendChild(el('div', { class: 'fta-field' }, [label, control, error]));
-    // `baseline` is the value last written from the store; F-7 compares
-    // against it to flag unsaved typing for main.js's beforeunload check.
-    fields[spec.key] = { spec: spec, control: control, label: label, error: error, baseline: '' };
+    fields[spec.key] = newField(spec, control, label, error);
   }
 
   const linksEditor = createLinksEditor({
     selfId: null,
     links: [],
-    onChange: (links) => send({ links: links }),
+    onChange: (links) => save({ links: links }),
   });
-  /* ---- 1.7 gate / event extras, placed right after the gate select ---- */
+  /* ---- Gate / event extras, placed right after the gate select ---- */
 
   const extras = buildExtras();
+  // The vote count is an ordinary box: it sits in the extras, but is read and written like the others.
+  fields.k = newField({ key: 'k', label: 'gate.k', kind: 'count' }, extras.kInput, extras.kLabel, extras.kError);
   const gateWrapper = fields.logicGate.control.parentNode;
   gateWrapper.parentNode.insertBefore(extras.root, gateWrapper.nextSibling);
   const probNote = el('p', { class: 'fta-details-note', hidden: true });
   fields.probability.control.parentNode.appendChild(probNote);
 
-  /* ---- CCF groups (F2): created the first time a member is shown, so a
+  /* ---- CCF groups: created the first time a member is shown, so a
      document without groups gets no element at all ---- */
   let ccfRow = null;
   function updateCcfRow(node) {
@@ -440,7 +454,6 @@ export function initDetails(container) {
       trRow, transferSelect, trLabel, trNote,
       kindRow, kindSelect, kindLabel,
       houseRow, houseSelect, houseLabel,
-      kBaseline: '',
     };
   }
 
@@ -492,8 +505,7 @@ export function initDetails(container) {
     select.value = wanted;
   }
 
-  /** Show/hide and fill the extras for `node`; `force` repopulates the k box. */
-  function updateExtras(node, force) {
+  function updateExtras(node) {
     const advanced = isAdvancedMode();
     const gate = effectiveGate(node);
     const n = childCount(node);
@@ -505,14 +517,6 @@ export function initDetails(container) {
     extras.kRow.hidden = gate !== 'KOFN';
     extras.kInput.max = String(Math.max(1, n));
     extras.kInput.disabled = readOnly;
-    const kText = node.k === undefined || node.k === null ? '' : String(node.k);
-    if (force || document.activeElement !== extras.kInput) {
-      extras.kInput.value = kText;
-      extras.kBaseline = kText;
-      delete extras.kInput.dataset.dirty;
-      if (force) setKError('');
-    }
-
     extras.trRow.hidden = gate !== 'TRANSFER';
     extras.transferSelect.disabled = readOnly;
     if (gate === 'TRANSFER') fillTransferOptions(node);
@@ -540,49 +544,18 @@ export function initDetails(container) {
     else probNote.textContent = unused ? t('details.probabilityUnused') : '';
   }
 
-  function setKError(message) {
-    extras.kError.textContent = message || '';
-    extras.kError.hidden = !message;
-    extras.kInput.setAttribute('aria-invalid', message ? 'true' : 'false');
-  }
-
-  function commitK() {
-    const node = currentNode();
-    if (!node || extras.kInput.disabled) return;
-    const text = String(extras.kInput.value || '').trim();
-    if (text === extras.kBaseline) {
-      delete extras.kInput.dataset.dirty;
-      return;
-    }
-    const n = childCount(node);
+  /** Why `text` cannot be the vote count of a gate with `n` children, or '' when it can. */
+  function kProblem(text, n) {
+    if (n < 1) return t('gate.kNoChildren');
     const value = Number(text);
-    if (n < 1) {
-      setKError(t('gate.kNoChildren'));
-      return;
-    }
-    if (!Number.isInteger(value) || value < 1 || value > n) {
-      setKError(t('gate.kRange', { n: n }));
-      return;
-    }
-    setKError('');
-    const nodeId = String(node.id);
-    send({ k: value }).then(
-      () => {
-        const now = currentNode();
-        if (now && String(now.id) === nodeId) updateExtras(now, true);
-      },
-      () => {
-        /* reported by send(); the typed value stays (and stays dirty) */
-      }
-    );
+    if (!Number.isInteger(value) || value < 1 || value > n) return t('gate.kRange', { n: n });
+    return '';
   }
 
   extras.kInput.addEventListener('input', () => {
-    setKError('');
-    if (extras.kInput.value !== extras.kBaseline) extras.kInput.dataset.dirty = 'true';
-    else delete extras.kInput.dataset.dirty;
+    typed('k');
   });
-  extras.kInput.addEventListener('blur', commitK);
+  extras.kInput.addEventListener('blur', () => commitField('k'));
   extras.kInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -590,26 +563,23 @@ export function initDetails(container) {
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      const node = currentNode();
-      if (node) updateExtras(node, true);
+      discard('k');
     }
   });
-  // A refused change is reported by send(); the select then goes back to what
-  // is stored instead of showing a value the node does not have.
-  const revertExtras = () => {
-    const node = currentNode();
-    if (node) updateExtras(node, false);
-  };
+  // A refused change is reported by send(); when its answer is in, settle() redraws the
+  // select from what the node is expected to hold, so it goes back to the stored value
+  // and the rejection needs no handling here.
+  const refusedAlready = () => {};
   extras.transferSelect.addEventListener('change', () => {
     const value = extras.transferSelect.value;
-    send({ transferTo: value === '' ? null : value }).catch(revertExtras);
+    save({ transferTo: value === '' ? null : value }).catch(refusedAlready);
   });
   extras.kindSelect.addEventListener('change', () => {
     const value = extras.kindSelect.value;
-    send({ eventKind: value === 'basic' ? null : value }).catch(revertExtras);
+    save({ eventKind: value === 'basic' ? null : value }).catch(refusedAlready);
   });
   extras.houseSelect.addEventListener('change', () => {
-    send({ houseState: extras.houseSelect.value === 'on' }).catch(revertExtras);
+    save({ houseState: extras.houseSelect.value === 'on' }).catch(refusedAlready);
   });
 
   const linksTitle = el('h3', { class: 'fta-details-links-title' });
@@ -626,12 +596,25 @@ export function initDetails(container) {
       fields[key].label.textContent = t(fields[key].spec.label);
     }
     relabelExtras();
-    const node = currentNode();
+    const node = expectedNode();
     if (node) {
       syncGateOptions(fields.logicGate.control, displayValue(node, 'logicGate'));
-      updateExtras(node, false);
+      updateExtras(node);
+      relabelErrors();
     }
     linksEditor.relabel();
+  }
+
+  /**
+   * The message beside a refused entry is said again in the current language. A message
+   * the server wrote is left as it is: only a refusal this panel itself words is redone.
+   */
+  function relabelErrors() {
+    for (const key of Object.keys(fields)) {
+      if (!fields[key].refused) continue;
+      const result = validateField(key, fields[key].control.value);
+      if (!result.ok) setFieldError(key, result.message);
+    }
   }
 
   panel.appendChild(meta);
@@ -642,7 +625,19 @@ export function initDetails(container) {
 
   /* ---- state ---- */
 
+  /**
+   * The saves sent from this panel whose result the store does not show yet, oldest
+   * first. An entry holds the node and document it is for (`id`, `serial`), the
+   * `patch` that was sent, the text typed into each box it came from (`texts`, by
+   * field key), the node's name for messages, and `waiting` (true until its answer
+   * is in). send() installs only the newest answer, so an accepted entry stays listed
+   * until no save is waiting: the list and the store then agree again.
+   */
+  let onWay = [];
   let renderedId = null;
+  // The node as the form last drew it: the entries still in a box belong to it.
+  let renderedNode = null;
+  let renderedSerial;
   let listSignature = null;
 
   function currentId() {
@@ -673,20 +668,113 @@ export function initDetails(container) {
     field.control.setAttribute('aria-invalid', message ? 'true' : 'false');
   }
 
-  /** Flag the control when its text differs from what the store last gave it. */
-  function syncDirty(key) {
-    const field = fields[key];
-    if (field.control.value !== field.baseline) field.control.dataset.dirty = 'true';
-    else delete field.control.dataset.dirty;
+  const serialNow = () => (store.state ? store.state.documentSerial : undefined);
+
+  /**
+   * The node as it will be once the saves on their way are in: the stored node with
+   * the patches of `onWay` for this node and document applied. Everything editable
+   * reads this; only the calculated values come from the store itself.
+   */
+  function expectedNode() {
+    const node = currentNode();
+    if (!node) return null;
+    const out = { ...node };
+    for (const entry of onWay) {
+      if (entry.id === String(node.id) && entry.serial === serialNow()) Object.assign(out, entry.patch);
+    }
+    return out;
   }
 
-  /** Write a store value into the control and reset the dirty baseline. */
+  /** A number box that is never shown: it says what a number box holds after text is put into it. */
+  const numberProbe = el('input', { type: 'number' });
+
+  /**
+   * `text` as the box holds it: a textarea has LF line ends, a one-line box has no line
+   * breaks, a number box is empty when the text is no number.
+   */
+  function boxText(field, text) {
+    if (field.spec.kind === 'textarea') return lineEndsToLf(text);
+    if (field.spec.kind === 'count') {
+      numberProbe.value = text;
+      return numberProbe.value;
+    }
+    return field.spec.kind === 'text' ? String(text).replace(/[\r\n]/g, '') : text;
+  }
+
+  /**
+   * True when the user has typed into the box since it was last filled. A number box
+   * reports '' for letters that are no number ("2e"), so its own bad-input flag counts too.
+   */
+  const typing = (field) => field.control.value !== field.base
+    || (field.spec.kind === 'count' && !!field.control.validity && field.control.validity.badInput);
+
+  /** Flag a box that holds typing or a refused entry, and the form while a save is on its way. */
+  function mark(key) {
+    const field = fields[key];
+    if (typing(field) || field.refused) field.control.dataset.dirty = 'true';
+    else delete field.control.dataset.dirty;
+    markForm();
+  }
+
+  function markForm() {
+    if (onWay.length) form.dataset.dirty = 'true';
+    else delete form.dataset.dirty;
+  }
+
+  /** The user typed into a box: typing replaces a refused entry. */
+  function typed(key) {
+    fields[key].refused = false;
+    setFieldError(key, '');
+    mark(key);
+  }
+
+  /** Escape: the box goes back to what the node is expected to hold. */
+  function discard(key) {
+    const now = expectedNode();
+    if (now) populate(key, displayValue(now, key));
+  }
+
+  /** Fill a box with `value` (a displayValue) and make it clean. The control is written only when its text changes, so a caret stays where it is. */
   function populate(key, value) {
     const field = fields[key];
     if (field.spec.kind === 'gate') syncGateOptions(field.control, value);
-    else if (field.control.value !== value) field.control.value = value;
-    field.baseline = value;
-    delete field.control.dataset.dirty;
+    else if (value !== field.raw || typing(field)) field.control.value = value;
+    field.raw = value;
+    field.base = boxText(field, value);
+    field.refused = false;
+    setFieldError(key, '');
+    mark(key);
+  }
+
+  /** True when the node's own state decides the box (a derived probability, a vote count of a gate that is not a vote). */
+  function locked(key, now) {
+    return key === 'probability' ? derivedModel(now) !== null : key === 'k' && effectiveGate(now) !== 'KOFN';
+  }
+
+  /**
+   * One redraw rule for every box. A box that holds typing or a refused entry keeps it
+   * (`own` is true when the redraw is the answer to this panel's own save: the entry
+   * stays). It is replaced, and the entry reported, when the box is not in focus and
+   * the node's state decides it, or when a refused entry meets a value that changed
+   * for another reason (another tab, Undo). Any other box is filled with `now`.
+   */
+  function refresh(key, now, own) {
+    const field = fields[key];
+    const want = displayValue(now, key);
+    const kept = typing(field) || field.refused;
+    if (!kept || field.spec.kind === 'gate' || field.control.value === boxText(field, want)) {
+      populate(key, want);
+      return;
+    }
+    const elsewhere = document.activeElement !== field.control;
+    if (elsewhere && (locked(key, now) || (field.refused && !own && want !== field.raw))) {
+      reportDropped(key, field.control.value, now.name, !validateField(key, field.control.value).ok);
+      populate(key, want);
+      return;
+    }
+    field.raw = want;
+    field.base = boxText(field, want);
+    mark(key);
   }
 
   function clearErrors() {
@@ -720,19 +808,14 @@ export function initDetails(container) {
         return result;
       } catch (err) {
         // Earlier successes were held back for this, the newest commit. It
-        // was refused, so install the last of them: otherwise the store kept
+        // was refused, so install the last of them: otherwise the store would keep
         // a view the server had replaced (old name shown, badge "Saved").
         if (seq === sequence && heldBack) {
           const view = heldBack;
           heldBack = null;
           store.applyMutation(view);
         }
-        const fallback = t('details.saveFailed');
-        const message = errorMessage(err, fallback);
-        setBanner(message);
-        showError(err, fallback);
-        const field = errorField(err);
-        if (field && fields[field]) setFieldError(field, message);
+        showError(err, t('details.saveFailed'));
         throw err;
       }
     });
@@ -745,7 +828,53 @@ export function initDetails(container) {
   }
 
   /**
-   * F-4: let Save/export wait for the queue. The focused field is committed
+   * Send `patch` as a save that is on its way until its answer is in. `texts` holds the
+   * text typed into the box (by field key) so a refused entry can be put back.
+   */
+  function save(patch, texts) {
+    const entry = { id: currentId(), serial: serialNow(), patch, texts: texts || {}, name: fields.name.raw || '', waiting: true };
+    onWay.push(entry);
+    const request = send(patch);
+    request.then(() => settle(entry, null), (err) => settle(entry, err));
+    return request;
+  }
+
+  /**
+   * A save's answer is in (send() has installed the view it needed). A refused entry
+   * leaves the list at once; the form shows the node as it now is expected to be. A box
+   * the refused text came from shows the text again, with the message, unless the user
+   * typed on or a later save of the same box made the text moot. A refusal for a node
+   * or document other than the shown one puts nothing on the form: it is reported by name.
+   */
+  function settle(entry, err) {
+    entry.waiting = false;
+    if (err) onWay = onWay.filter((s) => s !== entry);
+    if (!onWay.some((s) => s.waiting)) onWay = [];
+    const now = expectedNode();
+    const here = Boolean(now) && entry.id === String(now.id) && entry.serial === serialNow() && renderedId === entry.id;
+    if (err && here) {
+      const message = errorMessage(err, t('details.saveFailed'));
+      setBanner(message);
+      for (const key of Object.keys(entry.texts)) {
+        const field = fields[key];
+        const want = displayValue(now, key);
+        if (typing(field) || want === field.raw) continue;
+        field.raw = want;
+        field.base = boxText(field, want);
+        field.control.value = entry.texts[key];
+        field.refused = true;
+        setFieldError(key, message);
+      }
+    } else if (err) {
+      // A sent entry passed the rules: it is lost, not invalid.
+      for (const key of Object.keys(entry.texts)) reportDropped(key, entry.texts[key], entry.name, false);
+    }
+    update(true);
+    markForm();
+  }
+
+  /**
+   * Let Save/export wait for the queue. The focused field is committed
    * first so a value typed but not yet blurred is included in the flush.
    */
   function onFlush(event) {
@@ -755,12 +884,14 @@ export function initDetails(container) {
     for (const key of Object.keys(fields)) {
       if (fields[key].control === active) commitField(key);
     }
-    if (active === extras.kInput) commitK();
     detail.promises.push(pending);
   }
 
-  /** Validate one field and return `{ok, value}` in the shape the API wants. */
-  function validateField(key, raw) {
+  /**
+   * Validate one field and return `{ok, value}` in the shape the API wants. The vote count
+   * is judged for `node` (default: the node the panel expects to show).
+   */
+  function validateField(key, raw, node) {
     switch (key) {
       case 'probability':
         return parseProbability(raw);
@@ -776,9 +907,19 @@ export function initDetails(container) {
         if (!type) return { ok: false, message: t('dialog.typeRequired') };
         return { ok: true, value: type };
       }
+      case 'k': {
+        const text = String(raw || '').trim();
+        const problem = kProblem(text, childCount(node === undefined ? expectedNode() : node));
+        return problem ? { ok: false, message: problem } : { ok: true, value: Number(text) };
+      }
       default:
         return { ok: true, value: String(raw === null || raw === undefined ? '' : raw) };
     }
+  }
+
+  /** A textarea reports line ends as LF; a stored text may have CRLF. */
+  function lineEndsToLf(text) {
+    return String(text).replace(/\r\n?/g, '\n');
   }
 
   /** True when the validated value is already what the node holds. */
@@ -787,8 +928,12 @@ export function initDetails(container) {
       case 'probability':
         // A derived value is read-only; its formatted text never "changes" it.
         return derivedModel(node) ? true : Number(node.probability) === value;
+      case 'k':
+        return node.k === value;
       case 'logicGate':
         return effectiveGate(node) === value;
+      case 'notes':
+        return lineEndsToLf(displayValue(node, key)) === lineEndsToLf(value);
       case 'name':
         return sanitizeName(node.name) === value;
       case 'type':
@@ -820,82 +965,66 @@ export function initDetails(container) {
   }
 
   /**
-   * After a refused commit, a text box keeps what was typed, also when the
-   * view send() installed for an earlier, held-back success repopulated it.
+   * The box was left (or its select changed): send what it holds when it differs from the
+   * node's expected state. The box then shows the normalised value at once, not at the
+   * answer, and the entry is on the way until the answer is in. A value the client
+   * refuses stays in the box with its message.
    */
-  function restoreTyping(key, nodeId, typed) {
-    const field = fields[key];
-    const now = currentNode();
-    if (field.spec.kind === 'gate' || !now || String(now.id) !== nodeId) return;
-    if (document.activeElement === field.control || field.control.value === typed) return;
-    field.control.value = typed;
-    syncDirty(key);
-  }
-
   function commitField(key) {
-    const node = currentNode();
+    const now = expectedNode();
     const field = fields[key];
-    if (!node || !field) return;
-
-    const result = validateField(key, field.control.value);
+    if (!now || !field || field.control.disabled) return;
+    if (!typing(field) && !field.refused) return;
+    if (!typing(field)) { typed(key); return; }
+    if (locked(key, now)) {
+      reportDropped(key, field.control.value, now.name, !validateField(key, field.control.value).ok);
+      populate(key, displayValue(now, key));
+      return;
+    }
+    const text = field.control.value;
+    const result = validateField(key, text);
     if (!result.ok) {
+      field.refused = true;
       setFieldError(key, result.message);
-      syncDirty(key);
+      mark(key);
       return;
     }
-    setFieldError(key, '');
-    if (unchanged(node, key, result.value)) {
-      // Re-normalise the box (whitespace collapsed, gate upper-cased) so what
-      // is displayed is what is stored.
-      populate(key, displayValue(node, key));
-      return;
+    if (!unchanged(now, key, result.value)) {
+      save(key === 'logicGate' ? gatePatch(now, result.value) : { [key]: result.value },
+        field.spec.kind === 'gate' ? {} : { [key]: text });
     }
-    const patch = key === 'logicGate' ? gatePatch(node, result.value) : { [key]: result.value };
-    const nodeId = String(node.id);
-    const typed = field.control.value;
-    send(patch).then(
-      () => {
-        // The store already holds the response, so the box is clean again
-        // unless the user has since moved on to another node.
-        const now = currentNode();
-        if (now && String(now.id) === nodeId) populate(key, displayValue(now, key));
-      },
-      () => {
-        // Reported by send(). Typed text stays (and stays dirty) so it can be
-        // corrected; a refused gate goes back to the stored one, so the select
-        // shows what the node has and choosing the gate again retries.
-        restoreTyping(key, nodeId, typed);
-        if (field.spec.kind !== 'gate') return;
-        const now = currentNode();
-        if (!now || String(now.id) !== nodeId) return;
-        populate(key, displayValue(now, key));
-        updateExtras(now, false);
-      }
-    );
+    populate(key, displayValue(expectedNode(), key));
+    if (key === 'logicGate') updateExtras(expectedNode());
   }
 
   /**
-   * The selection is moving on (or the node is gone) while a box still holds
-   * text that was refused: say what is being dropped, with the text, before
-   * the form is filled with the next node. Without this "0.5.1" typed for a
-   * probability vanished on the click that selected another row, and the old
-   * value stayed, with nothing to show the entry had not been taken.
+   * The selection is moving on (or the node is gone) while a box still holds typing or a
+   * refused entry: say what is being dropped, with the text, before the form is filled
+   * with the next node. Without this "0.5.1" typed for a probability would vanish on the click
+   * that selected another row, and the old value would stay, with nothing to show the entry
+   * had not been taken.
    */
   function warnDropped() {
+    const name = fields.name.raw || String(renderedId);
     for (const key of Object.keys(fields)) {
       const field = fields[key];
-      const control = field.control;
-      if (field.spec.kind === 'gate') continue;
-      if (control.dataset.dirty !== 'true' || control.getAttribute('aria-invalid') !== 'true') continue;
-      const message = t('details.notSaved', {
-        field: t(field.spec.label),
-        value: control.value,
-        name: fields.name.baseline || String(renderedId),
-      });
-      const shell = window.ftaShell;
-      if (shell && typeof shell.toast === 'function') shell.toast(message, 'warn');
-      else showNotice(message);
+      if (field.spec.kind === 'gate' || !(typing(field) || field.refused)) continue;
+      reportDropped(key, field.control.value, name, !validateField(key, field.control.value, renderedNode).ok);
     }
+  }
+
+  /**
+   * Say that an entry is not saved and is being replaced by what the node holds. The
+   * caller says whether the rules refuse the entry for the node it belongs to (`invalid`):
+   * it is then called an invalid value. Any other (a valid entry whose save failed or was
+   * overtaken) is only reported as dropped.
+   */
+  function reportDropped(key, value, name, invalid) {
+    const label = t(fields[key].spec.label);
+    const message = t(invalid ? 'details.notSaved' : 'details.notSavedText', { field: label, value: value, name: name });
+    const shell = window.ftaShell;
+    if (shell && typeof shell.toast === 'function') shell.toast(message, 'warn');
+    else showNotice(message);
   }
 
   /** The tree's lead row: where the focus goes once a field is committed by Enter. */
@@ -907,17 +1036,16 @@ export function initDetails(container) {
   for (const key of Object.keys(fields)) {
     const field = fields[key];
     const control = field.control;
+    if (key === 'k') continue;
 
     if (field.spec.kind === 'gate') {
       control.addEventListener('change', () => {
-        syncDirty(key);
         commitField(key);
       });
     } else {
       control.addEventListener('blur', () => commitField(key));
       control.addEventListener('input', () => {
-        setFieldError(key, '');
-        syncDirty(key);
+        typed(key);
       });
       control.addEventListener('keydown', (event) => {
         // Enter/Escape that confirm or cancel a Japanese conversion stay the IME's.
@@ -930,8 +1058,8 @@ export function initDetails(container) {
             return;
           }
           // Committed: the focus goes back to the node's row in the tree, so
-          // the arrows, F2, Ctrl+A and Ctrl+Z work at once. A bare blur left
-          // it on <body>, where the next key did nothing. Moving the focus
+          // the arrows, F2, Ctrl+A and Ctrl+Z work at once. A bare blur would
+          // leave it on <body>, where the next key does nothing. Moving the focus
           // is what commits (the blur listener above).
           const row = treeLeadRow();
           if (row) row.focus();
@@ -940,9 +1068,7 @@ export function initDetails(container) {
           // Escape here means "discard my typing", not "dismiss the toast".
           event.preventDefault();
           event.stopPropagation();
-          const node = currentNode();
-          if (node) populate(key, displayValue(node, key));
-          setFieldError(key, '');
+          discard(key);
         }
       });
     }
@@ -950,32 +1076,8 @@ export function initDetails(container) {
 
   /* ---- reading ---- */
 
-  function update() {
-    const id = currentId();
-    const node = currentNode();
-    const switched = id !== renderedId;
-    if (switched && renderedId !== null) warnDropped();
-
-    if (!node) {
-      renderedId = null;
-      if (ccfRow) ccfRow.hidden = true;
-      empty.hidden = false;
-      form.hidden = true;
-      linksSection.hidden = true;
-      idOut.textContent = '—';
-      calcOut.textContent = '—';
-      calcNote.hidden = true;
-      zeroFlag.hidden = true;
-      if (switched) clearErrors();
-      return;
-    }
-
-    empty.hidden = true;
-    form.hidden = false;
-    linksSection.hidden = false;
-    if (switched) clearErrors();
-
-    idOut.textContent = String(node.id);
+  /** The calculated value, the note beside it and the common-cause block for `node`. */
+  function renderCalculated(node) {
     const calculated =
       node.calculatedProbability === undefined || node.calculatedProbability === null
         ? node.probability
@@ -992,12 +1094,19 @@ export function initDetails(container) {
     // for this tree has not arrived yet, or it could not be checked): a dash, with the
     // tree walk named as such. A capped MCUB is an estimate and says so. While the
     // answer for the edited tree is on its way the previous state stays, marked updating.
+    // The document's limits cut the cut sets short: the note says so in every mode, and its
+    // title says which limits (no cut set left: no number).
+    const limited = Boolean(head) && !head.updating && (Boolean(head.truncated) || (Boolean(head.incomplete) && Boolean(head.noneLeft)));
     const headKey = !head ? ''
       : head.pending ? 'Pending'
       : head.unchecked ? 'Unchecked'
-      : head.incomplete ? 'Incomplete'
+      : head.incomplete ? (limited ? 'NoneLeft' : 'Incomplete')
+      : head.truncated ? 'Truncated'
       : head.capped ? 'Capped'
       : 'Mcub';
+    const limitsText = limited && shell && typeof shell.limitsNote === 'function'
+      ? shell.limitsNote({ ...head, noneLeft: Boolean(head.incomplete) })
+      : '';
     const noValue = head && (head.value === null || head.value === undefined);
     calcOut.textContent = noValue ? '—' : formatProbability(head ? head.value : calculated);
     calcNote.hidden = !head;
@@ -1005,38 +1114,81 @@ export function initDetails(container) {
       ? ' ' + t('details.calc' + headKey, { walk: formatProbability(calculated) })
         + (head.updating ? ' · ' + t('details.calcUpdating') : '')
       : '';
-    if (head) calcNote.title = t('details.calc' + headKey + 'Title');
+    if (limitsText) calcNote.title = limitsText;
+    else if (head) calcNote.title = t('details.calc' + headKey + 'Title');
     else calcNote.removeAttribute('title');
     // A gate above a CCF member shows the cut-set value including CCF, n/a
-    // (CCF), or a dash while that is loading -- never its tree-walk value (F2).
-    // A leaf with links is such a gate too (FN-66).
+    // (CCF), or a dash while that is loading -- never its tree-walk value.
+    // A leaf with links is such a gate too.
     const hasBelow = (node.children && node.children.length) || (Array.isArray(node.links) && node.links.length);
     if (shell && typeof shell.ccfGate === 'function' && hasBelow) {
       const gate = shell.ccfGate(node.id);
       if (gate) {
         calcOut.textContent = gate.method === 'mcub' ? formatProbability(gate.value) : t('details.ccfNa');
         calcNote.hidden = gate.method !== 'mcub';
-        calcNote.textContent = gate.method === 'mcub' ? ' ' + t('details.ccfMcub') : '';
-        calcNote.removeAttribute('title');
+        const gateLimits = gate.method === 'mcub' && gate.truncated && typeof shell.headlineLimitsNote === 'function'
+          ? shell.headlineLimitsNote() : '';
+        calcNote.textContent = gate.method === 'mcub'
+          ? ' ' + t(gate.truncated ? 'details.ccfMcubTruncated' : 'details.ccfMcub') : '';
+        if (gateLimits) calcNote.title = gateLimits;
+        else calcNote.removeAttribute('title');
       } else if (typeof shell.ccfGatePending === 'function' && shell.ccfGatePending(node.id)) {
         calcOut.textContent = '—';
       }
     }
     updateCcfRow(node);
+  }
+
+  /**
+   * Redraw the panel from the store. `own` is true when the redraw is the answer to one
+   * of this panel's own saves: a refused entry is then kept, not reported as replaced.
+   */
+  function update(own) {
+    const id = currentId();
+    const node = currentNode();
+    // Another document is a change of node too, whatever the id of its top event.
+    const serial = store.state ? store.state.documentSerial : undefined;
+    const switched = id !== renderedId || (renderedId !== null && serial !== renderedSerial);
+    if (switched && renderedId !== null) warnDropped();
+    renderedSerial = serial;
+
+    if (!node) {
+      renderedId = null;
+      renderedNode = null;
+      if (ccfRow) ccfRow.hidden = true;
+      empty.hidden = false;
+      form.hidden = true;
+      linksSection.hidden = true;
+      idOut.textContent = '—';
+      calcOut.textContent = '—';
+      calcNote.hidden = true;
+      zeroFlag.hidden = true;
+      if (switched) clearErrors();
+      markForm();
+      return;
+    }
+
+    empty.hidden = true;
+    form.hidden = false;
+    linksSection.hidden = false;
+    if (switched) clearErrors();
+
+    idOut.textContent = String(node.id);
+    renderCalculated(node);
 
     const zeroNodes = (store.state && store.state.zeroNodes) || [];
     zeroFlag.hidden = !(Array.isArray(zeroNodes) && zeroNodes.map(String).indexOf(String(node.id)) !== -1);
 
+    const now = expectedNode();
+    updateExtras(now);
     for (const key of Object.keys(fields)) {
-      const control = fields[key].control;
-      // Never clobber the box the user is typing in.
-      if (switched || document.activeElement !== control) populate(key, displayValue(node, key));
+      if (switched) populate(key, displayValue(now, key));
+      else refresh(key, now, own === true);
     }
-    updateExtras(node, switched);
 
     if (switched) linksEditor.setSelfId(node.id);
-    if (switched || linksKey(node.links) !== linksKey(linksEditor.getLinks())) {
-      linksEditor.setLinks(node.links);
+    if (switched || linksKey(now.links) !== linksKey(linksEditor.getLinks())) {
+      linksEditor.setLinks(now.links);
     }
 
     const signature = nodeListSignature();
@@ -1046,19 +1198,28 @@ export function initDetails(container) {
     }
 
     renderedId = id;
+    renderedNode = now;
   }
 
   relabel();
   const unsubscribe = store.subscribe(update);
   update();
-  window.addEventListener('fta:language', relabel);
+  // The texts built from the node (the note beside the calculated value, the
+  // common-cause block) follow the language as well as the labels. Only texts
+  // are rebuilt: a box holding an entry that was refused keeps it.
+  const onLanguage = () => {
+    relabel();
+    const node = currentNode();
+    if (node) renderCalculated(node);
+  };
+  window.addEventListener('fta:language', onLanguage);
   window.addEventListener('fta:flush', onFlush);
   // Advanced switch: rebuild the gate list and the read-only state.
   const onAdvanced = () => {
     const node = currentNode();
     if (!node) return;
-    populate('logicGate', displayValue(node, 'logicGate'));
-    updateExtras(node, false);
+    populate('logicGate', displayValue(expectedNode(), 'logicGate'));
+    updateExtras(expectedNode());
   };
   window.addEventListener('fta:advanced', onAdvanced);
   // The headline arrives ~0.4 s after the tree: the root's value follows it.
@@ -1069,14 +1230,14 @@ export function initDetails(container) {
     else if (node && memberMap(store.state && store.state.analysis).size) update();
   };
   window.addEventListener('fta:headline', onHeadline);
-  // CCF groups (F2): which groups are applied arrives after the tree does.
+  // CCF groups: which groups are applied arrives after the tree does.
   window.addEventListener('fta:ccf', onHeadline);
 
   return {
-    refresh: update,
+    refresh: () => update(),
     destroy() {
       if (typeof unsubscribe === 'function') unsubscribe();
-      window.removeEventListener('fta:language', relabel);
+      window.removeEventListener('fta:language', onLanguage);
       window.removeEventListener('fta:flush', onFlush);
       window.removeEventListener('fta:advanced', onAdvanced);
       window.removeEventListener('fta:headline', onHeadline);

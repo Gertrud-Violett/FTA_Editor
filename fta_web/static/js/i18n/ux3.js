@@ -51,6 +51,8 @@ export default {
     'unc.applyAllTitle': 'Gives every basic event that has no uncertainty distribution a lognormal one with error factor {ef}, around its own value. {n} event(s) have none. One Undo takes it back.',
     'unc.appliedAll': 'Gave {n} basic event(s) a lognormal uncertainty with error factor {ef}. Press Run to see the spread.',
     'unc.appliedNone': 'Every basic event already has an uncertainty distribution.',
+    'unc.noSpreadSet': 'Every sample gave the same value, so there is no distribution to draw: the events with an uncertainty are in none of the cut sets used for sampling, have no spread, or another event fixes the result at 0 or 1.',
+    'unc.noSpreadSetWarn': 'Every sample gave the same value, so there is no distribution to draw: the events with an uncertainty are in none of the cut sets used for sampling, have no spread, or another event fixes the result at 0 or 1 (see the warnings above).',
     'unc.noSpread': 'Every sample gave the same value, so there is no distribution to draw: no event the top event depends on has an uncertainty. Set one per event in the Quantification tab, or use "Lognormal EF={ef} for all events without one" above.',
 
     'cutsets.rareTitle': 'The sum of the cut-set probabilities (the rare-event approximation). It is an upper bound, not a probability, and can be greater than 1.',
@@ -127,6 +129,8 @@ export default {
     'unc.applyAllTitle': '不確かさ分布のないすべての基本事象に、その値を中心とする誤差係数 {ef} の対数正規分布を設定します。未設定の事象は {n} 件です。元に戻す操作 1 回で戻ります。',
     'unc.appliedAll': '{n} 件の基本事象に誤差係数 {ef} の対数正規分布を設定しました。実行を押すとばらつきを確認できます。',
     'unc.appliedNone': 'すべての基本事象に不確かさ分布が設定されています。',
+    'unc.noSpreadSet': 'すべてのサンプルが同じ値になったため、描く分布がありません。不確かさを設定した事象は、サンプリングに使うカットセットのどれにも含まれていないか、広がりがないか、別の事象によって結果が 0 または 1 に固定されています。',
+    'unc.noSpreadSetWarn': 'すべてのサンプルが同じ値になったため、描く分布がありません。不確かさを設定した事象は、サンプリングに使うカットセットのどれにも含まれていないか、広がりがないか、別の事象によって結果が 0 または 1 に固定されています（上の警告を参照）。',
     'unc.noSpread': 'すべてのサンプルが同じ値になったため、描く分布がありません。頂上事象に関わる事象に不確かさが設定されていません。定量化タブで事象ごとに設定するか、上の「未設定の全事象に対数正規 EF={ef}」を使ってください。',
 
     'cutsets.rareTitle': 'カットセット確率の合計（レアイベント近似）です。確率ではなく上限値で、1 を超えることがあります。',

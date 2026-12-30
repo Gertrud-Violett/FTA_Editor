@@ -1,4 +1,4 @@
-// GUI checks for the 1.7.1 frontend fixes (real Chrome, real input).
+// GUI checks for the frontend fixes (real Chrome, real input).
 // node s_fixes.js <url> <label> <root>
 'use strict';
 const fs = require('fs');
@@ -126,12 +126,12 @@ async function main(url, label, root) {
   await pathBox.press('Enter');
   await page.waitForSelector('#tabpanel-fmea .fmea-map', { timeout: 8000 });
   const unitSel = page.locator('#tabpanel-fmea select[aria-label="λ unit"]');
-  const suggested = await unitSel.inputValue();
-  L.info('server-suggested λ unit (1.7.0 backend says h; 1.7.1 backend should say FIT)', suggested);
+  L.check('a λ header without a unit leaves the unit empty: the values do not choose it', (await unitSel.inputValue()) === '', await unitSel.inputValue());
+  L.check('import is blocked until the unit is chosen', await page.locator('#tabpanel-fmea button.fmea-primary').isDisabled());
   await unitSel.selectOption('h');
   await page.waitForTimeout(100);
   let warn = await page.evaluate(() => { const w = document.querySelector('#tabpanel-fmea .fmea-unit-warning'); return w && !w.hidden ? w.textContent : null; });
-  L.check('λ 120/45 with /h: inline warning suggests FIT', !!warn && /too high/.test(warn) && /FIT/.test(warn), warn);
+  L.check('λ 120/45 with /h: inline warning says too high and names no unit the values would suggest', !!warn && /too high/.test(warn) && !/Did you mean/.test(warn), warn);
   await unitSel.selectOption('FIT');
   await page.waitForTimeout(100);
   warn = await page.evaluate(() => { const w = document.querySelector('#tabpanel-fmea .fmea-unit-warning'); return w && !w.hidden ? w.textContent : null; });

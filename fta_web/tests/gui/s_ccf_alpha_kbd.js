@@ -1,5 +1,5 @@
-// F2A T3 round 1: keyboard behaviour of the alpha editor in a real browser (BRIEF criterion 6, DESIGN 7.3 and 7.7).
-// The reviewers' findings that s_ccf_alpha.js (protected) does not cover:
+// Keyboard behaviour of the alpha editor in a real browser.
+// What s_ccf_alpha.js (protected) does not cover:
 //   (a) the focus stays in the editor after Save (click and Enter), and stays in the field when Enter has nothing to save;
 //   (b) Escape in an alpha field updates the sum line and the Save state at once, without a blur;
 //   (c) Escape restores the last SAVED text, also after a valid blur that sent nothing;
@@ -172,7 +172,7 @@ async function run(url, label, root) {
     L.check('(e) ... and the stored alpha was not changed by it', JSON.stringify((await group()).alpha) === JSON.stringify([0.955, 0.034, 0.011]));
   }, async () => { try { await page.unroute('**/api/ccf/groups/*'); } catch (_e) { /* not routed */ } });
 
-  // ===== (f): the highlight follows the members after one is removed (UI review F2A-ui-1 advice) ==========
+  // ===== (f): the highlight follows the members after one is removed ==========
   const marked = () => page.evaluate(() => ({
     tree: Array.from(document.querySelectorAll('#tree-root li.fta-tree-item.is-highlighted')).map((li) => li.dataset.id).sort(),
     diagram: Array.from(document.querySelectorAll('#diagram-root g.node.is-highlighted')).map((g) => ((g.querySelector('title') || {}).textContent || '').trim()).filter((t) => !/__(event|gate)$/.test(t)).length,

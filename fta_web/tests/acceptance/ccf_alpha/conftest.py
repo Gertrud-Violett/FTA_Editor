@@ -1,6 +1,6 @@
-"""Fixtures of the F2A (CCF groups, alpha factor) acceptance tests.
+"""Fixtures of the CCF alpha-factor (groups, alpha factor) acceptance tests.
 
-Same pattern as the F2 folder: every product module is imported inside a fixture
+Same pattern as the beta-factor folder: every product module is imported inside a fixture
 or a test function, never at the top of a test module, so that an alpha part that
 does not exist yet fails the tests that need it and does not stop pytest from
 collecting the others.

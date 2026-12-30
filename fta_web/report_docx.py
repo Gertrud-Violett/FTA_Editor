@@ -1,5 +1,5 @@
 """
-The DOCX analysis report (1.7).
+The DOCX analysis report.
 
 Two steps, so the slow part never runs under the state lock and the data can
 be tested without Word:
@@ -10,12 +10,12 @@ be tested without Word:
   sections need through :func:`try_call`, and returns plain dicts.
 * :func:`build_report` -- turns those dicts into ``.docx`` bytes with
   python-docx, which is imported inside the function: the package is an
-  optional extra (``uv sync --extra report``) and the rest of the app must
+  optional extra (``uv sync --inexact --extra report``) and the rest of the app must
   import without it.
 
-Cross-workstream analyses (``cutsets.compute``, ``importance.compute``,
+Analyses of other modules (``cutsets.compute``, ``importance.compute``,
 ``uncertainty.run``, ``lint.run``, ``engine.summary``) are reached through
-:func:`try_call`. A module that does not have the function yet, or raises
+:func:`try_call`. A module that does not have the function, or raises
 ``NotImplementedError``, makes its section say "unavailable" instead of
 failing the whole report.
 
@@ -36,12 +36,12 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 try:  # normal package import: ``import fta_web.report_docx``
     from . import ccf, ccf_text
     from .excel_events import event_row, iter_nodes, node_kind, xml_text
-    from .numfmt import clamp_sig_figs, format_prob
+    from .numfmt import clamp_sig_figs, format_prob, format_range
 except ImportError:  # fallback: ``fta_web/`` itself is on sys.path
     import ccf  # type: ignore[no-redef]
     import ccf_text  # type: ignore[no-redef]
     from excel_events import event_row, iter_nodes, node_kind, xml_text  # type: ignore[no-redef]
-    from numfmt import clamp_sig_figs, format_prob  # type: ignore[no-redef]
+    from numfmt import clamp_sig_figs, format_prob, format_range  # type: ignore[no-redef]
 
 #: Shown on the title page. The frozen build has no pyproject to read, so the
 #: release number lives here; the integrator bumps it with the release.
@@ -80,13 +80,29 @@ def _module(name: str):
     return importlib.import_module(name)
 
 
+class Failure(str):
+    """The reason of a section that failed: the exception's text, and ``kind`` (``kofn``,
+    ``time`` or ``deep``, else None) so a report in another language can say it in its words."""
+
+    kind: Optional[str] = None
+
+
+def _failure_kind(exc: BaseException) -> Optional[str]:
+    reason = getattr(exc, "reason", None)
+    if reason in ("kofn", "time"):
+        return reason
+    if isinstance(exc, (RecursionError, MemoryError)):
+        return "deep"
+    return None
+
+
 def try_call(module_name: str, fn_name: str, *args: Any, **kwargs: Any
              ) -> Tuple[Any, Optional[str]]:
     """``(result, None)`` or ``(None, reason)``.
 
     ``reason`` is ``"unavailable"`` when the module or function is missing or
-    raises ``NotImplementedError``/``AttributeError`` (a workstream that has
-    not landed yet), else ``"failed: <message>"``.
+    raises ``NotImplementedError``/``AttributeError`` (a module that is not
+    installed), else a :class:`Failure` reading ``"failed: <message>"``.
     """
     try:
         module = _module(module_name)
@@ -98,7 +114,9 @@ def try_call(module_name: str, fn_name: str, *args: Any, **kwargs: Any
     except (NotImplementedError, AttributeError):
         return None, "unavailable"
     except Exception as exc:  # the section fails, not the report
-        return None, "failed: %s" % exc
+        failure = Failure("failed: %s" % exc)
+        failure.kind = _failure_kind(exc)
+        return None, failure
 
 
 # ---- document snapshot -----------------------------------------------------------
@@ -233,14 +251,15 @@ def _truncation_signal(tree: Any, analysis: Dict[str, Any], cut_result: Optional
     return signal
 
 
-#: The reason of an incomplete headline -> its key in ``ccf_text.TEXT`` (FN-21).
+#: The reason of an incomplete headline -> its key in ``ccf_text.TEXT``.
 _INCOMPLETE_REASON_KEYS = {"time": "headline.reason.time", "error": "headline.reason.error",
-                           "summary cap": "headline.reason.cap"}
+                           "summary cap": "headline.reason.cap",
+                           "limits": "headline.reason.limits"}
 
 
 def _ccf_report_data(groups: List[Any], tree: Any, analysis: Dict[str, Any], mode: str,
                      names: Dict[str, str], summary: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """The CCF section's data (FN-25): one row per stored group with its status
+    """The CCF section's data: one row per stored group with its status
     in both languages, and the headline line's state. Pure; the groups are
     judged by ``ccf.assess`` (FTA or ETA mode), so a group that is not applied
     is listed with its reason whatever sections the report has."""
@@ -316,19 +335,24 @@ def collect_report_data(core, session_warnings: Optional[List[Dict[str, Any]]] =
     wanted = set(sections) - set(data["skippedEta"])
 
     summary = None
-    if not eta and wanted & {"headline", "assumptions", "diagram"}:
+    ccf_groups = ccf.groups_of(analysis)
+    # The events table shows the gate values of a document with CCF groups, so it needs the summary.
+    if not eta and (wanted & {"headline", "assumptions", "diagram"}
+                    or ("events" in wanted and ccf_groups)):
         summary, reason = try_call("engine", "summary", tree, analysis)
         if summary is None:
             data["unavailable"]["headline"] = reason
     data["summary"] = summary
+    data["boundsGone"] = bool(summary and not eta
+                              and try_call("engine", "bounds_left_out", tree, analysis, summary)[0])
+    data["exactHeadline"] = False  # set below, from the cut-set result
     # The diagram's top box shows the MCUB headline, not the root's tree-walk
     # value, when that is the headline: the caption under the picture says so.
     root_headline, _reason = try_call("engine", "root_headline", summary)
     data["rootHeadline"] = root_headline
-    # A document with CCF groups: the CCF section is always part of the report (DESIGN D7),
+    # A document with CCF groups: the CCF section is always part of the report,
     # also in ETA mode (every group "Not applied: ETA mode") and with any chosen sections.
-    # No group, no key: the report of a file without groups is the 1.8.1 report (FN-28).
-    ccf_groups = ccf.groups_of(analysis)
+    # No group, no key: the report of a file without groups has no CCF part.
     if ccf_groups:
         data["ccf"] = _ccf_report_data(ccf_groups, tree, analysis, mode, names, summary)
         data["ccfGates"] = bool((summary or {}).get("ccfGates"))
@@ -354,12 +378,30 @@ def collect_report_data(core, session_warnings: Optional[List[Dict[str, Any]]] =
         }
 
     if "events" in wanted:
-        data["events"] = [event_row(n, p, d) for n, p, d in iter_nodes(tree)
-                          if node_kind(n) == "event"]
+        gates = (summary or {}).get("ccfGates") or {}
+        data["events"] = []
+        for n, p, d in iter_nodes(tree):
+            if node_kind(n) != "event":
+                continue
+            row = event_row(n, p, d)
+            gate = gates.get(str(n.get("id")))
+            if gate is not None:
+                # A leaf with links to a CCF member is a gate: its cut-set value or n/a,
+                # never the tree walk (the same as the diagram and the Excel Events sheet).
+                if gate.get("method") == "mcub":
+                    row["Calculated probability"] = gate.get("value")
+                    row["Calculated mark"] = "MCUB, CCF" + (", truncated" if gate.get("truncated") else "")
+                else:
+                    row["Calculated probability"] = None
+                    row["Calculated mark"] = ccf.NA_TEXT
+            data["events"].append(row)
 
     cut_result = None
     if wanted & {"cutsets", "importance"}:
         cut_result, reason = try_call("cutsets", "compute", tree, analysis, opts.get("limits"))
+        data["exactHeadline"] = bool(
+            not eta and cut_result is not None
+            and _module("engine").exact_headline(tree, analysis, cut_result))
         if cut_result is None:
             for s in ("cutsets", "importance"):
                 if s in wanted:
@@ -374,6 +416,7 @@ def collect_report_data(core, session_warnings: Optional[List[Dict[str, Any]]] =
             "truncatedBy": cut_result.get("truncatedBy"),
             "mcub": cut_result.get("mcub"),
             "rareEvent": cut_result.get("rareEvent"),
+            "limits": copy.deepcopy(cut_result.get("limits") or {}),
         }
     if "importance" in wanted and cut_result is not None:
         measures, reason = try_call("importance", "compute", cut_result)
@@ -381,7 +424,11 @@ def collect_report_data(core, session_warnings: Optional[List[Dict[str, Any]]] =
             data["unavailable"]["importance"] = reason
         else:
             measures = sorted(list(measures), key=lambda m: -(m.get("fv") or 0.0))
-            data["importance"] = {"rows": measures[: opts["topImportance"]], "total": len(measures)}
+            data["importance"] = {"rows": measures[: opts["topImportance"]], "total": len(measures),
+                                  "cutSets": cut_result.get("total", len(cut_result.get("cutSets") or [])),
+                                  "truncated": bool(cut_result.get("truncated")),
+                                  "truncatedBy": list(cut_result.get("truncatedBy") or []),
+                                  "limits": copy.deepcopy(cut_result.get("limits") or {})}
 
     if "uncertainty" in wanted:
         result = opts.get("uncertainty")
@@ -397,6 +444,7 @@ def collect_report_data(core, session_warnings: Optional[List[Dict[str, Any]]] =
         if result is None:
             data["unavailable"]["uncertainty"] = reason or "notRun"
         data["uncertainty"] = result
+        data["uncertaintyNoneLeft"] = _module("engine").mc_none_left(result)
 
     if "validation" in wanted:
         extra = None
@@ -472,6 +520,9 @@ L10N: Dict[str, Dict[str, str]] = {
         "repeated.none": "No repeated events.",
         "repeated.incomplete": "Repeated events (shared by several branches): {list}. The cut sets "
                                "could not be completed, so there is no headline.",
+        "repeated.incomplete.limits": "Repeated events (shared by several branches): {list}. "
+                                      "The document's limits left out every cut set, so there is "
+                                      "no headline.",
         "cutLimits": "Cut-set limits: max order {o}, max count {c}, cutoff {x}.",
         "diagram": "Fault tree diagram", "diagram.none": "Diagram not available.",
         "diagram.rootMcub": "The top box shows the top-event probability by MCUB ({v}), which "
@@ -483,20 +534,45 @@ L10N: Dict[str, Dict[str, str]] = {
         "diagram.rootIncomplete": "The top box shows no number: the headline is incomplete (the "
                                   "tree-walk value, {w}, is not confirmed for this tree). Every "
                                   "other box shows its tree-walk value.",
+        "diagram.rootNoneLeft": "The top box shows no number. {note} The tree-walk value, {w}, is "
+                                "not confirmed for this tree. Every other box shows its "
+                                "tree-walk value.",
+        "diagram.rootTruncated": "The top box shows an estimate by MCUB ({v}) from the cut sets the "
+                                 "document's limits kept (truncated), with its tree-walk value ({w}) "
+                                 "beside it. {note} Every other box shows its tree-walk value.",
         "eventTable": "Basic events",
         "cutsets": "Minimal cut sets",
         "cutsets.summary": "Showing {shown} of {total} cut sets.",
         "cutsets.totals": "MCUB (all cut sets): {mcub}; rare-event approximation: {rare}.",
+        "cutsets.totals.truncated": "MCUB, truncated (the cut sets kept): {mcub}; rare-event "
+                                    "approximation: {rare}.",
         "cutsets.truncated": "The cut-set list was truncated ({by}).",
         "importance": "Importance measures",
         "importance.summary": "Showing {shown} of {total} events, by Fussell-Vesely.",
         "uncertainty": "Uncertainty (Monte Carlo)",
         "uncertainty.notRun": "Monte Carlo was not run for this report.",
         "uncertainty.partial": "Time limit reached: the result is partial.",
+        "warn.CUTSETS_TRUNCATED": "Cut sets were truncated by {by}. Values from the cut sets cover "
+                                  "only the sets kept and can read low or high.",
+        "warn.MC_NO_UNCERTAINTY": "No event has an uncertainty distribution, so every sample is "
+                                  "the same.",
+        "warn.MC_CUTSETS_TRUNCATED": "Sampling uses the {used} most probable of {total} cut sets.",
+        "warn.MC_CENTRE_OUTSIDE_RANGE": "{node}: the value {point} lies outside the 5 to 95 % "
+                                        "range of its distribution ({low} to {high}); "
+                                        "sampling is centred on the stored median {median}.",
+        "warn.MC_EVENT_NOT_SAMPLED": "{count} uncertain event(s) are in none of the cut sets used "
+                                     "for sampling, so their uncertainty is not in the result: "
+                                     "{names}.",
+        "warn.CYCLIC_LINK": "Link cycle at {node}: the looping link was skipped.",
+        "warn.TRANSFER_MISSING": "Transfer {node} has no valid target and counts as FALSE.",
+        "warn.TRANSFER_CYCLE": "Transfer {node} loops back on itself and counts as FALSE.",
+        "warn.other": "Unrecognised warning code {code}.",
         "histogram": "Histogram",
         "validation": "Validation issues", "validation.none": "No issues found.",
         "traceability": "Traceability", "traceability.none": "No traceability data.",
         "unavailable": "This section is not available in this build ({reason}).",
+        "failed": "This section could not be computed: {reason}",
+        "sev.error": "error", "sev.warning": "warning", "sev.info": "info",
         "etaSkipped": "Event tree (ETA) mode: this section applies to fault trees only.",
         "col.id": "Id", "col.name": "Name", "col.kind": "Kind", "col.model": "Model",
         "col.params": "Parameters", "col.q": "q", "col.calc": "Calculated",
@@ -546,6 +622,8 @@ L10N: Dict[str, Dict[str, str]] = {
         "repeated.none": "重複事象はありません。",
         "repeated.incomplete": "重複事象(複数の枝で共有): {list}。カットセットを完了できなかったため、"
                                "頂上事象の値はありません。",
+        "repeated.incomplete.limits": "重複事象(複数の枝で共有): {list}。文書の制限によりすべての"
+                                      "カットセットが除外されたため、頂上事象の値はありません。",
         "cutLimits": "カットセットの制限: 最大次数 {o}、最大数 {c}、カットオフ {x}。",
         "diagram": "故障の木の図", "diagram.none": "図はありません。",
         "diagram.rootMcub": "最上段の箱は、重複事象を1回だけ数える MCUB による頂上事象の発生確率 ({v}) と、"
@@ -555,20 +633,95 @@ L10N: Dict[str, Dict[str, str]] = {
         "diagram.rootIncomplete": "最上段の箱に数値はありません。頂上事象は不完全です"
                                   "(この木ではツリー計算値 {w} は確認できていません)。"
                                   "その他の箱はツリー計算値です。",
+        "diagram.rootNoneLeft": "最上段の箱に数値はありません。{note}この木のツリー計算値 {w} は確認できて"
+                                "いません。その他の箱はツリー計算値です。",
+        "diagram.rootTruncated": "最上段の箱は、文書の制限で打ち切られた後に残ったカットセットから求めた "
+                                 "MCUB の推定値 ({v}) と、その横にツリー計算値 ({w}) を示します。"
+                                 "{note}その他の箱はツリー計算値です。",
         "eventTable": "基本事象",
         "cutsets": "ミニマルカットセット",
         "cutsets.summary": "{total} 件中 {shown} 件を表示。",
         "cutsets.totals": "MCUB(全カットセット): {mcub}、レアイベント近似: {rare}。",
+        "cutsets.totals.truncated": "MCUB、打ち切り(残ったカットセット): {mcub}、レアイベント近似: {rare}。",
         "cutsets.truncated": "カットセットの一覧は打ち切られています({by})。",
         "importance": "重要度",
         "importance.summary": "{total} 事象中 {shown} 件を FV 順に表示。",
         "uncertainty": "不確かさ(モンテカルロ)",
         "uncertainty.notRun": "このレポートではモンテカルロ計算を実行していません。",
         "uncertainty.partial": "時間制限に達したため、結果は途中までのものです。",
+        "warn.CUTSETS_TRUNCATED": "カットセットは {by} で打ち切られています。カットセットから求めた値は"
+                                  "残ったセットのみを対象としており、実際の値より低くなることも高くなることもあります。",
+        "warn.MC_NO_UNCERTAINTY": "不確かさ分布を持つ事象がないため、すべてのサンプルが同じ値になります。",
+        "warn.MC_CUTSETS_TRUNCATED": "{total} 件のカットセットのうち、確率の高い {used} 件でサンプリングしています。",
+        "warn.MC_CENTRE_OUTSIDE_RANGE": "{node}: 値 {point} は分布の 5〜95 % 範囲({low}〜{high})の外にあります。"
+                                        "サンプリングは値ではなく保存された中央値 {median} を中心に行います。",
+        "warn.MC_EVENT_NOT_SAMPLED": "不確かさを持つ {count} 件の事象はサンプリングに使うどのカットセットにも"
+                                     "含まれないため、その不確かさは結果に反映されていません: {names}。",
+        "warn.CYCLIC_LINK": "{node} でリンクが循環しています。循環するリンクは無視しました。",
+        "warn.TRANSFER_MISSING": "転送 {node} に有効な転送先がないため、偽(FALSE)として扱います。",
+        "warn.TRANSFER_CYCLE": "転送 {node} が自身に戻る循環になっているため、偽(FALSE)として扱います。",
+        "warn.other": "未知の警告コード {code}。",
         "histogram": "ヒストグラム",
         "validation": "検証結果", "validation.none": "問題は見つかりませんでした。",
         "traceability": "トレーサビリティ", "traceability.none": "トレーサビリティ情報はありません。",
         "unavailable": "この版ではこの節は利用できません({reason})。",
+        "failed": "この節は計算できませんでした({reason})。",
+        "failed.deep": "木が深すぎます(最大 {n} 階層)",
+        "sev.error": "エラー", "sev.warning": "警告", "sev.info": "お知らせ",
+        "val.DANGLING_LINK": "リンク先のノード {targetId} が存在しません。",
+        "val.TRANSFER_MISSING": "このトランスファーゲートの参照先ノードがありません。",
+        "val.TRANSFER_CYCLE": "このトランスファーは({transferTo} を通って)自分自身に戻るため、0 として計算されます。",
+        "val.INHIBIT_ARITY": "INHIBIT ゲートには入力 1 つと条件事象 1 つがちょうど必要です(子 {n} 個、うち条件事象 {conditions} 個)。",
+        "val.KOFN_ARITY": "K-out-of-N の設定がありえない値です: 入力 {n} 個に対して k = {k}。",
+        "val.XOR_ARITY": "XOR ゲートには入力がちょうど 2 つ必要です(現在 {n} 個)。",
+        "val.QUANT_PARAM_MISSING": "{model}モデルの値が足りません: {missing}。代わりに以前の確率を使っています。",
+        "val.PROBABILITY_OUT_OF_RANGE": "この確率は 0 から 1 の間の数値ではないため、これを使う計算結果はすべて正しくありません。",
+        "val.CYCLIC_LINK": "{targetName} へのリンクがループになっています。計算ではこのリンクを飛ばすので、結果は近似値です。",
+        "val.TRANSFER_HAS_CHILDREN": "このトランスファーゲートには子が {n} 個あります。計算では無視されます。",
+        "val.HOUSE_HAS_CHILDREN": "この家形事象には子が {n} 個あるため、オン/オフの設定が無視されます。",
+        "val.SINGLE_INPUT_GATE": "この {gate} ゲートの入力は 1 つだけなので、ゲートの意味がありません。",
+        "val.DEFAULT_PROBABILITY": "確率が初期値の 1.0 のままです。まだ値を入れていない可能性があります。",
+        "val.PARENT_PROBABILITY_IGNORED": "ここに入力した確率 ({probability}) は使われません。値は下の入力から計算されます ({calculated})。",
+        "val.STANDBY_LARGE_LT": "待機系の λτ が {lambdaTau} で 0.2 を超えているため、λτ/2 の式は正確ではありません。",
+        "val.UNC_CENTRE_OUTSIDE_RANGE": "値 {point} は分布の 5〜95 % 範囲({low}〜{high}、中央値 {median})の外にあります。"
+                                        "モンテカルロは値ではなく保存された中央値を中心にサンプリングします。",
+        "val.RATE_IMPLAUSIBLE": "故障率 λ = {lambda}/h は大きすぎる可能性があります(q = {q})。単位を確認してください(1 FIT = 1e-9/h、/y は 8760 h で割った値)。",
+        "val.NONCOHERENT_XOR": "ツリーに XOR ゲートが {count} 個あります。カットセットの結果は近似値です。",
+        "val.CUTSETS_TRUNCATED": "カットセットの一覧が途中で打ち切られました ({reason})。カットセットから求めた値は、実際の値より低くなることも高くなることもあります。",
+        "val.ETA_BRANCH_SUM": "このノードの下の分岐確率の合計が 1 ではなく {sum} です。",
+        "val.LOAD_REPAIR": "ファイルに問題があり、開くときに修復しました。",
+        "val.LOAD_REPAIR.duplicate_id": "同じ ID {old_id} のノードが 2 つあったため、開くときにこのノードを {new_id} に変更しました。",
+        "val.LOAD_REPAIR.root_id": "開くときにトップ事象の ID {old_id} を {new_id} に変更しました。",
+        "val.LOAD_REPAIR.analysis_invalid": "無効な解析設定を初期値に戻しました: {fields}。",
+        "val.LOAD_REPAIR.gate_type_reset": "このゲートは {logicGate} ですが、保存されていたゲート種類は {gateType} でした(デスクトップ版で変更されたと思われます)。古いゲート種類を外し、{logicGate} で計算しています。",
+        "val.LOAD_REPAIR.gate_type_reset.ai": "AI アシスタントがこのゲートを {logicGate} に変更しましたが、保存されていたゲート種類は {gateType} でした。古いゲート種類を外し、{logicGate} で計算しています。AI の編集を元に戻すと、この通知も消えます。",
+        "val.LOAD_REPAIR.gate_type_promoted": "このゲートは、AND/OR 用の旧ゲート欄に {gateType} と保存されていました(手作業または他のプログラムによる編集)。{gateType} ゲートとして扱い、旧ゲート欄は {logicGate} にしました。",
+        "val.LOAD_REPAIR.gate_type_promoted.ai": "AI アシスタントが AND/OR 用の旧ゲート欄に {gateType} と書き込みました。{gateType} ゲートとして扱い、旧ゲート欄は {logicGate} にしました。AI の編集を元に戻すと、この通知も消えます。",
+        "val.LOAD_REPAIR.duplicate_link": "このノードから {targetName} への同じリンク({relation})が重複していました。二重に計算されていたため、開くときに重複分を削除しました。",
+        "val.LOAD_REPAIR.invalid_text": "保存できない文字(絵文字や記号の片割れ = 対になっていないサロゲート)があったため、開くときに置換文字に置き換えました: {fields}。",
+        "val.LOAD_REPAIR.reserved_id": "ID「{old_id}」はトップ事象用に予約されていますが、「{name}」が使っていました。開くときに {new_id} に変更し、このノードへのリンクも追従させました。",
+        "val.LOAD_REPAIR.house_state_repaired": "この確定事象の状態が {value} と書かれていました。開くときに {state} として読み取りました。",
+        "val.LOAD_REPAIR.house_state_invalid": "この確定事象の状態({value})は true でも false でもないため、オフとして扱います。設定し直してください。",
+        "val.LOAD_REPAIR.quant_model_unknown": "この事象の確率モデル({model})は未知のため、固定確率として計算しています。",
+        "val.LOAD_REPAIR.event_kind_repaired": "この事象の種類が {value} と書かれていました。開くときに {event_kind} として読み取りました。",
+        "val.LOAD_REPAIR.event_kind_unknown": "この事象の種類({event_kind})は未知のため、基本事象として計算しています。",
+        "val.LOAD_REPAIR.gate_type_unknown": "このノードのゲート種別({gate_type})は未知のため、AND/OR 欄から読み取っています(AND でなければ OR)。",
+        "val.LOAD_REPAIR.link_relation_invalid": "このノードのリンクの関係 {relation} は AND でも OR でもないため、OR として扱います。",
+        "val.LOAD_REPAIR.newer_format": "このファイルはより新しい版の FTA Editor で保存されました。保存するとデータが失われる可能性があります。",
+        "val.LOAD_REPAIR.ccf_invalid": "ファイルの ccfGroups が一覧ではないため、無視しました。",
+        "val.LOAD_REPAIR.ccf_group_id": "ファイル内の CCF グループ「{group_name}」には使える ID がありません。このセッションでは {group_id} と表示し、適用していません。削除して作り直してください。",
+        "val.by.order": "最大次数",
+        "val.by.count": "最大件数",
+        "val.by.cutoff": "カットオフ",
+        "val.by.time": "時間切れ",
+        "val.by.error": "計算失敗",
+        "val.model.fixed": "固定確率",
+        "val.model.rate": "故障率",
+        "val.model.standby": "定期試験される待機系",
+        "val.model.repairable": "修理可能",
+        "val.LINKS_REMOVED": "削除されたノード {targetId} へのリンクを、この事象から外しました。",
+        "val.UNDEVELOPED_EVENT": "未展開事象です。これより先の原因は解析していません。",
+        "val.PAND_APPROX": "優先 AND は AND × 1/{n}! で近似しています(事象の順序は厳密には扱いません)。",
         "etaSkipped": "イベントツリー(ETA)モード: この節は故障の木にのみ適用されます。",
         "col.id": "ID", "col.name": "名前", "col.kind": "種類", "col.model": "モデル",
         "col.params": "パラメータ", "col.q": "q", "col.calc": "計算値",
@@ -598,6 +751,112 @@ def _tr(lang: str) -> Callable[..., str]:
         return text
 
     return t
+
+
+def _severity_text(lang: str, issue: Dict[str, Any]) -> str:
+    """An issue's severity word in ``lang`` (an unknown severity is shown as it is)."""
+    severity = issue.get("severity")
+    key = "sev.%s" % severity
+    return _tr(lang)(key) if key in L10N["en"] else severity
+
+
+_PARAM_SYMBOLS = {"lambda": "λ", "T": "T", "tau": "τ", "mu": "μ", "mttr": "MTTR", "q": "q"}
+
+
+def _failure_text(lang: str, reason: Any) -> str:
+    """Why a section failed, in ``lang``: the exception's own text in English, and in
+    Japanese the page's sentence for a voting gate that is too large, the time limit or a tree
+    that is too deep (any other failure keeps its text)."""
+    text = str(reason)[len("failed:"):].strip()
+    kind = getattr(reason, "kind", None)
+    if lang != "ja" or kind is None:
+        return text
+    if kind == "deep":
+        return _tr(lang)("failed.deep", n=_module("config").MAX_TREE_DEPTH)
+    return _module("i18n").localize_message("ANALYSIS_TOO_LARGE:%s" % kind, text, lang)
+
+
+def _issue_params(code: Any, params: Dict[str, Any],
+                  names: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """An issue's parameters as the Validation tab words them in Japanese: lists joined, a
+    link's target named from its id (the id when the node has no name), the truncating limits
+    and the quantification model and its missing values in words."""
+    t = _tr("ja")
+    out: Dict[str, Any] = {}
+    for key, value in params.items():
+        if isinstance(value, bool):
+            out[key] = "true" if value else "false"
+        elif isinstance(value, (list, tuple)):
+            out[key] = ", ".join(str(v) for v in value)
+        elif value is None:
+            out[key] = "-"
+        elif not isinstance(value, dict):
+            out[key] = value
+    if "targetId" in out and "targetName" not in out:
+        target = str(out["targetId"])
+        out["targetName"] = (names or {}).get(target) or target
+    if code == "CUTSETS_TRUNCATED" and isinstance(out.get("reason"), str):
+        out["reason"] = ", ".join(
+            (t("val.by.%s" % token) if "val.by.%s" % token in L10N["ja"] else token)
+            for token in (part.strip() for part in out["reason"].split(",")) if token)
+    if code == "QUANT_PARAM_MISSING" and isinstance(params.get("model"), str):
+        model = params["model"]
+        missing = params.get("missing")
+        ids = missing if isinstance(missing, (list, tuple)) else [] if missing is None else [missing]
+        names = ["μ / MTTR" if i == "mu" and model == "repairable" else _PARAM_SYMBOLS.get(i, str(i))
+                 for i in ids]
+        out["model"] = t("val.model.%s" % model) if "val.model.%s" % model in L10N["ja"] else model
+        out["missing"] = ", ".join(names) if names else "-"
+    return out
+
+
+def _issue_message(lang: str, issue: Dict[str, Any],
+                   names: Optional[Dict[str, str]] = None) -> str:
+    """An issue's message in ``lang``. English is the message the checker wrote. In Japanese a
+    CCF issue brings its own Japanese text, any other code has its Japanese sentence in
+    ``L10N`` (the Validation tab's words, filled from the issue's parameters; a repair notice
+    has one for each kind, and for each cause of a kind), and a code or kind with none keeps the
+    checker's message. ``names`` maps a node id to its name, for a link's target."""
+    message = issue.get("message") or ""
+    if lang != "ja":
+        return message
+    params = issue.get("params") if isinstance(issue.get("params"), dict) else {}
+    own = params.get("text")
+    if isinstance(own, dict) and isinstance(own.get("ja"), dict) and own["ja"].get("message"):
+        return str(own["ja"]["message"])
+    code = issue.get("code")
+    kind = params.get("kind") if isinstance(params.get("kind"), str) else None
+    cause = params.get("cause") if isinstance(params.get("cause"), str) else None
+    keys = []
+    if kind:
+        if cause:
+            keys.append("val.%s.%s.%s" % (code, kind, cause))
+        keys.append("val.%s.%s" % (code, kind))
+    if not kind or code != "LOAD_REPAIR":
+        keys.append("val.%s" % code)
+    template = next((L10N["ja"][k] for k in keys if k in L10N["ja"]), None)
+    if template is None:
+        return message
+    return _module("lint").format_message(template, _issue_params(code, params, names))
+
+
+def warning_text(lang: str, warning: Dict[str, Any],
+                 names: Optional[Dict[str, str]] = None) -> str:
+    """One analysis warning (``{code, nodeId, params}`` of an uncertainty run) as a sentence
+    in ``lang``, the same words as the Uncertainty tab. ``names`` maps a node id to its
+    name, which stands in for ``{node}``; without a name the id is used."""
+    t = _tr(lang)
+    code = str(warning.get("code"))
+    params = format_range(dict(warning.get("params") or {}))
+    key = "warn." + code
+    if key not in L10N["en"]:
+        return t("warn.other", code=code)
+    if code == "CUTSETS_TRUNCATED":
+        params["by"] = _module("engine").limits_phrase(lang, params.get("by"), params)
+    node_id = warning.get("nodeId")
+    if node_id is not None:
+        params["node"] = (names or {}).get(str(node_id)) or str(node_id)
+    return t(key, **params)
 
 
 # ---- DOCX building -------------------------------------------------------------------------
@@ -677,6 +936,10 @@ def _xml_safe(value: Any) -> Any:
     a trace field, \\x01 or a lone surrogate from a hand-edited file -- so
     one such character anywhere lost the whole report.
     """
+    if isinstance(value, Failure):
+        safe = Failure(xml_text(str(value)))
+        safe.kind = value.kind
+        return safe
     if isinstance(value, str):
         return xml_text(value)
     if isinstance(value, dict):
@@ -686,7 +949,7 @@ def _xml_safe(value: Any) -> Any:
     return value
 
 
-#: The six sentences of UI-7 (SPEC 7.3), in the order of the Assumptions box.
+#: The six sentences of the Assumptions box, in its order.
 _ASSUMPTION_KEYS = ("assume.model", "assume.qt", "assume.beta", "assume.split",
                     "assume.headline", "assume.sampling")
 
@@ -705,7 +968,7 @@ def _beta_text(beta: Any) -> str:
 
 
 def _alpha_text(g: Dict[str, Any], tx: Callable[..., str]) -> str:
-    """The Parameters cell of an alpha group (F2A DESIGN 5): ``α = (0.955,
+    """The Parameters cell of an alpha group: ``α = (0.955,
     0.034, 0.011)`` with the stored numbers, and ``; sum 1.0005, each α
     divided by the sum`` when the group was normalised. The numbers print with
     12 significant digits (like the sum), so a 7-digit published value keeps
@@ -734,14 +997,14 @@ def _testing_text(g: Dict[str, Any], tx: Callable[..., str]) -> str:
 
 
 def _write_ccf_section(doc, ccf_data: Dict[str, Any], lang: str, t: Callable[..., str]) -> None:
-    """The CCF section of the report (FN-25, FN-67), written right after the
+    """The CCF section of the report, written right after the
     Assumptions: the per-group table (name, model, parameters, testing scheme,
     source, members, status), the line ``Not applied: <reason>. Results exclude
     this group.`` for each group that is not applied, the formulas with their
     sources and pages (and, once, ``assume.alpha`` with the alpha formulas when the
-    document has an alpha group), the six assumptions of UI-7, the note on
+    document has an alpha group), the six assumptions, the note on
     overlapping CCF events (and one line per applied alpha group of 3 or 4 members) and
-    the note of FN-67. Always written for a document with groups (also
+    the CCF note. Always written for a document with groups (also
     in ETA mode), so that a group that was left out cannot go unmentioned."""
     tx = lambda key, **kw: ccf_text.text(lang, key, **kw)  # noqa: E731
     doc.add_heading(tx("report.heading"), 1)
@@ -770,7 +1033,7 @@ def _write_ccf_section(doc, ccf_data: Dict[str, Any], lang: str, t: Callable[...
                             reason=reasons.get(lang) or reasons.get("en") or ""))
             fixes = g.get("fixes") or {}
             fix = fixes.get(lang) or fixes.get("en")
-            if fix:  # after the fixed FN-25 sentence, which stays intact
+            if fix:  # after the fixed headline sentence, which stays intact
                 para.add_run(("" if lang == "ja" else " ") + fix)
     alpha_groups = [g for g in ccf_data.get("groups") or [] if g.get("model") == "alpha"]
     doc.add_heading(tx("report.formulas"), 2)
@@ -782,7 +1045,7 @@ def _write_ccf_section(doc, ccf_data: Dict[str, Any], lang: str, t: Callable[...
     for key in _ASSUMPTION_KEYS:  # assume.alpha is under "Formulas" and is not repeated here
         doc.add_paragraph(tx(key), style="List Bullet")
     doc.add_paragraph(tx("report.overlap"))
-    for g in alpha_groups:  # SPEC 7.3: overlapping CCF events arise from 3 members on
+    for g in alpha_groups:  # overlapping CCF events arise from 3 members on
         if g.get("applied") and 3 <= len(g.get("members") or []) <= 4:
             doc.add_paragraph(tx("report.alpha.overlap", group=g.get("name"),
                                  n=len(g["members"])))
@@ -800,6 +1063,7 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
     lang = options.get("lang") or doc_data.get("lang") or "en"
     sf = clamp_sig_figs(options.get("sigFigs", doc_data.get("sigFigs", 3)))
     t = _tr(lang)
+    engine_mod = _module("engine")
 
     def fp(value: Any) -> str:
         return format_prob(value, sf)
@@ -808,7 +1072,7 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
     unavailable = doc_data.get("unavailable") or {}
     skipped = set(doc_data.get("skippedEta") or [])
     names = doc_data.get("names") or {}
-    ccf_data = doc_data.get("ccf") or {}  # only for a document with CCF groups (FN-25)
+    ccf_data = doc_data.get("ccf") or {}  # only for a document with CCF groups
 
     def ev_name(event: Dict[str, Any]) -> str:
         """An event's name in the report language (CCF events: ``CCF: <group>``)."""
@@ -836,6 +1100,8 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
             reason = unavailable[section]
             if section == "uncertainty" and reason == "notRun":
                 _note(doc, t("uncertainty.notRun"))
+            elif str(reason).startswith("failed:"):
+                _note(doc, t("failed", reason=_failure_text(lang, reason)))
             else:
                 _note(doc, t("unavailable", reason=reason))
             return True
@@ -866,19 +1132,26 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
             run.font.size = Pt(16)
             ccf_head = ccf_data.get("headline") or {}
             if ccf_head.get("state") == "incomplete":
-                # FN-25, FN-21: no number; the CCF-free tree walk is shown, labelled as such.
+                # No number; the CCF-free tree walk is shown, labelled as such.
                 para.add_run("   " + ccf_text.text(lang, "report.incomplete"))
                 reason_key = _INCOMPLETE_REASON_KEYS.get(str(ccf_head.get("reason")), "headline.reason.error")
                 doc.add_paragraph("%s: %s" % (
                     ccf_text.text(lang, "headline.walk", reason=ccf_text.text(lang, reason_key)),
                     fp(ccf_head.get("treeWalk"))))
+                if ccf_head.get("reason") == "limits":
+                    doc.add_paragraph(engine_mod.truncated_note(
+                        lang, summary.get("truncatedBy"), summary.get("limits"), none_left=True))
             elif method == "incomplete":
                 # The cut sets failed or timed out on a tree where the tree walk is wrong:
                 # no number, the reason, and the tree-walk value only as a labelled figure.
                 para.add_run("   [%s]" % t("method.incomplete"))
                 reason = summary.get("incompleteReason")
-                doc.add_paragraph(t("headline.incomplete", reason=t(
-                    "headline.incomplete." + ("time" if reason == "time" else "error"))))
+                if reason == "limits":
+                    doc.add_paragraph(engine_mod.truncated_note(
+                        lang, summary.get("truncatedBy"), summary.get("limits"), none_left=True))
+                else:
+                    doc.add_paragraph(t("headline.incomplete", reason=t(
+                        "headline.incomplete." + ("time" if reason == "time" else "error"))))
                 if summary.get("treeWalk") is not None:
                     doc.add_paragraph("%s: %s" % (t("alt.treeWalk"), fp(summary.get("treeWalk"))))
             elif ccf_head.get("state") == "includes":
@@ -886,14 +1159,27 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
                 includes = (ccf_text.text(lang, "headline.includes1") if n == 1
                             else ccf_text.text(lang, "headline.includes", n=n))
                 separator = "、" if lang == "ja" else ", "
-                para.add_run("   [%s%s%s]" % (t("method.mcub"), separator, includes))
+                mark = engine_mod.TRUNCATED_MARK.get(lang, engine_mod.TRUNCATED_MARK["en"]) \
+                    if summary.get("truncated") else t("method.mcub")
+                para.add_run("   [%s%s%s]" % (mark, separator, includes))
+                if summary.get("truncated"):
+                    doc.add_paragraph(engine_mod.truncated_note(
+                        lang, summary.get("truncatedBy"), summary.get("limits"),
+                        capped=bool(summary.get("capped"))))
             else:
-                para.add_run("   [%s]" % t("method." + ("mcub" if method == "mcub" else "treeWalk")))
+                truncated = method == "mcub" and bool(summary.get("truncated"))
+                para.add_run("   [%s]" % (
+                    engine_mod.TRUNCATED_MARK.get(lang, engine_mod.TRUNCATED_MARK["en"]) if truncated
+                    else t("method." + ("mcub" if method == "mcub" else "treeWalk"))))
                 alt_key = "treeWalk" if method == "mcub" else "mcub"
                 alt = summary.get(alt_key)
-                if alt is not None:
+                if alt is not None and not (alt_key == "mcub" and doc_data.get("boundsGone")):
                     doc.add_paragraph("%s: %s" % (t("alt." + alt_key), fp(alt)))
-                if summary.get("capped") and method == "mcub":
+                if truncated:
+                    doc.add_paragraph(engine_mod.truncated_note(
+                        lang, summary.get("truncatedBy"), summary.get("limits"),
+                        capped=bool(summary.get("capped"))))
+                elif summary.get("capped") and method == "mcub":
                     doc.add_paragraph(t("headline.capped"))
 
     # ---- assumptions ----
@@ -926,10 +1212,15 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
             doc.add_paragraph(t("nonCoherent"), style="List Bullet")
         rep = a.get("repeatedEvents") or []
         gone = (doc_data.get("summary") or {}).get("headlineMethod") == "incomplete"
-        doc.add_paragraph(t("repeated.incomplete" if gone else "repeated", list=", ".join(rep))
-                          if rep else t("repeated.none"), style="List Bullet")
+        summary_ = doc_data.get("summary") or {}
+        by_limits = gone and "limits" in (summary_.get("incompleteReason"),
+                                          summary_.get("ccfIncompleteReason"))
+        key = ("repeated.incomplete.limits" if by_limits
+               else "repeated.incomplete" if gone else "repeated")
+        doc.add_paragraph(t(key, list=", ".join(rep)) if rep else t("repeated.none"),
+                          style="List Bullet")
 
-    # ---- CCF groups (FN-25, FN-67) ----
+    # ---- CCF groups ----
     if ccf_data:
         _write_ccf_section(doc, ccf_data, lang, t)
 
@@ -947,22 +1238,38 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
         if not placed:
             _note(doc, t("diagram.none"))
         elif doc_data.get("ccfGates"):
-            # FN-66: the boxes above a CCF member show the cut-set MCUB, or n/a (CCF).
-            _note(doc, ccf_text.text(lang, "diagram.ccfGates"))
+            # The boxes above a CCF member show the cut-set MCUB, or n/a (CCF).
+            note = engine_mod.summary_limit_note(lang, doc_data.get("summary"))
+            _note(doc, ccf_text.text(lang, "diagram.ccfGates") + (" " if note and lang != "ja" else "")
+                  + note)
         elif doc_data.get("rootHeadline"):
             head = doc_data["rootHeadline"]
-            key = ("diagram.rootIncomplete" if head.get("method") == "incomplete"
-                   else "diagram.rootCapped" if head.get("capped") else "diagram.rootMcub")
-            _note(doc, t(key, v=fp(head.get("value")), w=fp(head.get("treeWalk"))))
+            by_limits = head.get("method") == "incomplete" and head.get("reason") == "limits"
+            if by_limits:
+                key, note = "diagram.rootNoneLeft", engine_mod.truncated_note(
+                    lang, head.get("truncatedBy"), head.get("limits"), none_left=True)
+            elif head.get("truncated"):
+                key, note = "diagram.rootTruncated", engine_mod.truncated_note(
+                    lang, head.get("truncatedBy"), head.get("limits"),
+                    capped=bool(head.get("capped")))
+            else:
+                key, note = ("diagram.rootIncomplete" if head.get("method") == "incomplete"
+                             else "diagram.rootCapped" if head.get("capped")
+                             else "diagram.rootMcub"), ""
+            _note(doc, t(key, v=fp(head.get("value")), w=fp(head.get("treeWalk")), note=note))
 
     # ---- events ----
     if "events" in sections and doc_data.get("events") is not None:
         doc.add_heading(t("eventTable"), 1)
         rows = []
         for r in doc_data["events"]:
+            calc = fp(r.get("Calculated probability"))
+            mark = r.get("Calculated mark")
+            if mark:
+                calc = mark if r.get("Calculated probability") is None else "%s (%s)" % (calc, mark)
             rows.append([r.get("Id"), r.get("Name"), r.get("Event kind") or "",
                          r.get("Model") or "", _params_text(r, fp),
-                         fp(r.get("Base probability")), fp(r.get("Calculated probability")),
+                         fp(r.get("Base probability")), calc,
                          r.get("Source") or ""])
         _table(doc, [t("col.id"), t("col.name"), t("col.kind"), t("col.model"), t("col.params"),
                      t("col.q"), t("col.calc"), t("col.source")], rows)
@@ -973,13 +1280,18 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
         cs = doc_data.get("cutsets")
         if not unavailable_note("cutsets") and cs:
             doc.add_paragraph(t("cutsets.summary", shown=cs.get("shown"), total=cs.get("total")))
-            if cs.get("mcub") is not None or cs.get("rareEvent") is not None:
-                doc.add_paragraph(t("cutsets.totals", mcub=fp(cs.get("mcub")),
+            gone = bool(cs.get("truncated")) and not cs.get("total")
+            if not gone and (cs.get("mcub") is not None or cs.get("rareEvent") is not None):
+                doc.add_paragraph(t("cutsets.totals.truncated" if cs.get("truncated")
+                                    else "cutsets.totals", mcub=fp(cs.get("mcub")),
                                     rare=fp(cs.get("rareEvent"))))
             if cs.get("truncated"):
                 by = cs.get("truncatedBy")
-                by = ", ".join(map(str, by)) if isinstance(by, (list, tuple)) else (by or "")
-                _note(doc, t("cutsets.truncated", by=by))
+                by_text = ", ".join(map(str, by)) if isinstance(by, (list, tuple)) else (by or "")
+                _note(doc, t("cutsets.truncated", by=by_text))
+                _note(doc, engine_mod.cut_set_gone_note(lang, by, cs.get("limits"),
+                                                        bool(doc_data.get("exactHeadline")))
+                      if gone else engine_mod.truncated_note(lang, by, cs.get("limits")))
             rows = []
             for c in cs.get("rows") or []:
                 events = " · ".join(ev_name(e) for e in c.get("events") or [])
@@ -996,6 +1308,14 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
         if not unavailable_note("importance") and imp:
             doc.add_paragraph(t("importance.summary", shown=len(imp.get("rows") or []),
                                 total=imp.get("total")))
+            if imp.get("truncated"):
+                if imp.get("cutSets"):
+                    _note(doc, engine_mod.truncated_note(lang, imp.get("truncatedBy"),
+                                                         imp.get("limits")))
+                else:
+                    _note(doc, engine_mod.cut_set_gone_note(
+                        lang, imp.get("truncatedBy"), imp.get("limits"),
+                        bool(doc_data.get("exactHeadline"))))
             # RRW is null with rrwInfinite when removing the event makes the
             # top event impossible: that is ∞, not "missing".
             rows = [[m.get("id"), ev_name(m) if ccf_data else m.get("name"),
@@ -1015,9 +1335,18 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
             # ``completed`` is the sample count, not a flag.
             if unc.get("truncatedByTime"):
                 _note(doc, t("uncertainty.partial"))
+            none_left = doc_data.get("uncertaintyNoneLeft")
+            if none_left:
+                _note(doc, engine_mod.truncated_note(lang, none_left.get("truncatedBy"),
+                                                     none_left.get("limits"), none_left=True))
+            for warning in unc.get("warnings") or []:
+                if isinstance(warning, dict):
+                    if none_left and warning.get("code") == "CUTSETS_TRUNCATED":
+                        continue  # its "values cover only the sets kept" has no sets to cover
+                    _note(doc, warning_text(lang, warning, names))
             rows = []
             for key in ("pointEstimate", "mean", "median", "p05", "p95", "std"):
-                if key in unc:
+                if key in unc and not none_left:
                     rows.append([t("stat." + key), fp(unc.get(key))])
             completed, requested = unc.get("completed"), unc.get("requested")
             if completed is not None:
@@ -1029,9 +1358,9 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
                 if unc.get(key) is not None:
                     rows.append([t("stat." + key), str(unc.get(key))])
             _table(doc, [t("col.stat"), t("col.value")], rows)
-            if unc.get("ccfSampling"):  # FN-24: say it where the numbers are
+            if unc.get("ccfSampling"):  # say it where the numbers are
                 _note(doc, ccf_text.text(lang, "assume.sampling"))
-            hist = unc.get("histogram") or {}
+            hist = {} if none_left else unc.get("histogram") or {}
             edges, counts = hist.get("edges") or [], hist.get("counts") or []
             if counts and len(edges) == len(counts) + 1:
                 doc.add_heading(t("histogram"), 2)
@@ -1047,7 +1376,8 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
             _note(doc, t("validation.none"), italic=False)
         else:
             _table(doc, [t("col.severity"), t("col.code"), t("col.node"), t("col.message")],
-                   [[i.get("severity"), i.get("code"), _node_label(i, names), i.get("message") or ""]
+                   [[_severity_text(lang, i), i.get("code"), _node_label(i, names),
+                     _issue_message(lang, i, names)]
                     for i in issues])
 
     # ---- traceability ----
@@ -1061,6 +1391,14 @@ def build_report(doc_data: Dict[str, Any], options: Optional[Dict[str, Any]] = N
                          t("col.status"), t("col.evidence"), t("col.tags")],
                    [[r["id"], r["name"], r["requirementId"], r["testRef"], r["owner"],
                      r["status"], r["evidence"], r["tags"]] for r in rows])
+
+    # The document's own properties name the analysis, not the library's template.
+    now = _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0, tzinfo=None)
+    props = doc.core_properties
+    props.title = (xml_text(meta.get("title")) or t("untitled"))[:255]
+    props.author = props.last_modified_by = "FTA Editor"
+    props.comments = ""
+    props.created = props.modified = now
 
     out = io.BytesIO()
     doc.save(out)

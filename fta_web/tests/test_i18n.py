@@ -181,7 +181,7 @@ class TestLocalizeError17:
     def test_docx_hint_names_uv_sync_extra_report(self):
         msg = self._ja(self._err("EXPORT_UNAVAILABLE",
                                  {"format": "docx", "package": "python-docx"}))
-        assert "uv sync --extra report" in msg
+        assert "uv sync --inexact --extra report" in msg
         assert "pip install" not in msg
 
     def test_fmea_xlsx_is_not_called_an_excel_export(self):

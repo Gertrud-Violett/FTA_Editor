@@ -1,5 +1,5 @@
 /**
- * tabs/host.js -- the bottom panel's tab strip (1.7).
+ * tabs/host.js -- the bottom panel's tab strip.
  *
  * The markup (twelve role="tab" buttons and twelve role="tabpanel" divs) is static
  * in index.html so it paints before any JS; this module wires it.
@@ -20,7 +20,7 @@
  *   dispose() runs only when the host itself is destroyed.
  *
  *   `details` is special: its panel wraps the existing #details-root, which
- *   main.js initialises with details.js exactly as before. Nothing is imported.
+ *   main.js initialises with details.js. Nothing is imported.
  *
  *   ctx (built by main.js, see buildTabContext there):
  *     store, api, t, toast, showError,
@@ -30,7 +30,7 @@
  *     jumpTo(nodeId), capabilities(), pickPath(opts), diagramPng(),
  *     flushEdits() -> Promise (commits what is typed and waits for the PATCHes),
  *     openTab(id, detail) -> boolean, takeTabRequest(id) -> detail|null,
- *     selection() -> ids of the rows selected in the tree  (F2)
+ *     selection() -> ids of the rows selected in the tree
  *
  * The selected tab persists in localStorage `fta.bottomTab`.
  */
@@ -65,8 +65,8 @@ export const ETA_UNAVAILABLE = Object.freeze(['quant', 'cutsets', 'importance', 
 
 /**
  * Tabs greyed in ETA mode that are not in ETA_UNAVAILABLE. The CCF groups tab
- * (F2) has its own reason: the groups stay in the file and can be edited, but
- * are not applied; its tooltip says so. The What-if tab (F4) reads the cut sets
+ * has its own reason: the groups stay in the file and can be edited, but
+ * are not applied; its tooltip says so. The What-if tab reads the cut sets
  * of a fault tree, and the Grid tab shows the ETA notice in its panel, so both
  * give the common reason (tab.etaUnavailable).
  */
